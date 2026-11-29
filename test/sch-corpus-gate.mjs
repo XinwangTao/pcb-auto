@@ -157,9 +157,13 @@ const unexpected = overflow.filter((r) => !A4_CAPACITY_EXCEEDED.has(r.f));
 ok(unexpected.length === 0,
   `**物理可行的设计里，除了已登记的超容量项，没有器件溢出**（分母 ${feasible.length} 个 / A4）`,
   unexpected.map((r) => `${r.f}(${r.outside.length})`).join(', '));
-ok(overflow.length === A4_CAPACITY_EXCEEDED.size,
-  `溢出项与登记表条数一致（${A4_CAPACITY_EXCEEDED.size} 个）—— 多一个就是没登记的回归`,
-  `实际 ${overflow.length} 个`);
+// 登记表里「语料中真的存在」的那些，必须**恰好**等于当前溢出项 —— 多一个就是没登记的回归。
+// 语料里不存在的条目（比如 v6a 设计还没入库）不算腐烂，只是这份语料覆盖不到；
+// 但它们必须被报出来，不能静默消失。
+const registeredPresent = [...A4_CAPACITY_EXCEEDED.keys()].filter((f) => rows.some((r) => r.f === f));
+ok(overflow.length === registeredPresent.length,
+  `溢出项与「语料中存在的登记项」条数一致（${registeredPresent.length} 个）—— 多一个就是没登记的回归`,
+  `实际溢出 ${overflow.length} 个，登记且存在 ${registeredPresent.length} 个`);
 if (overflow.length) {
   console.log('');
   console.log('  ── 已登记的 A4 超容量（不是静默豁免，是测量结论）──');
