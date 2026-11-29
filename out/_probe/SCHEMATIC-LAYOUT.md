@@ -120,6 +120,48 @@ schDrc        {"errors": 0, "warns": 2}
 这一版的价值是「建立了安全的路由基础设施 + 离线可验的碰撞判据」，
 **不是**「原理图现在有导线了」。
 
+## 第六个改动：元件值真正显示出来了（20/20）
+
+**缺陷**：原理图只有位号（J1/U1/C1），**没有值**（10uF/1k）。
+没有值的原理图**不能用来装配** —— 这比「有没有导线」更要紧。
+
+**根因是两件事叠在一起**：
+
+1. `Value` 属性图元的 `valueVisible` 是 `null`；
+2. **查询时机不对** —— 在 `log('placed')` 之后查，此时 `waitForPersistReady`
+   还没跑完，`sch_PrimitiveAttribute.getAll()` 返回 **0 条**。
+
+**修法**：把「显示元件值」挪到 `waitForPersistReady` + `sleep(1200)` **之后**，
+再 `openDocument` + `waitForDocumentReady` + `sleep(1500)` + 重试。
+
+签名只有一种形状有效（文档没写，试出来的）：
+
+```
+modify({ primitiveId, valueVisible: true })      → undefined，不生效
+modify({ ...整个属性对象, valueVisible: true })   → undefined，不生效
+modify(primitiveId, { valueVisible: true })      → 返回对象，生效 ✅
+```
+
+**实测（真实构建）**：
+
+```
+attrProbe    {"attempt": 1, "total": 893,  "valueAttrs": 20}
+valueVisible {"total": 20, "shown": 20, "already": 0, "failed": []}
+netMismatches []
+schDrc       {"errors": 0, "warns": 2}
+```
+
+20/20 全部显示，0 失败；第二次尝试 `already: 20`（幂等）。
+
+### 这一轮的三个自伤（都记下来）
+
+1. **回退时删多了** —— 把 `const routed` / `pinGeo` / `findPinCtx` / `STUB_BASE` /
+   `allPins` / `allBoxes` 的声明一起删了，连续三次构建报 `xxx is not defined`。
+   教训：用「起止锚点切片」删代码时，**必须先打印切片内容确认边界**。
+2. **把「已建好工程上的探针」当成验证** —— 假验证，那时属性早已落盘。
+3. **EDA 环境在十几轮构建后退化**（`no parts placed`），
+   需要杀进程 + 清 `.pipeline.lock` 才能恢复。
+
 ## 仍然没做的
 
 - **真实连线**：每个引脚靠网络标志连通，不是画导线到对端。需要布线 + 避让。
