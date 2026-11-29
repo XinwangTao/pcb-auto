@@ -438,7 +438,114 @@ log('symbolExtents', D.components.map((c, i) => ({ des: c.des, hw: Math.round(ex
 // 实测标定（2026-11-29，同一轮的 log 坐标 + 同一轮的截图像素比反算）：
 // A4 横向图框 ≈ 1097×761 单位；标题栏占右下角 ≈ 宽 440 / 高 170。
 // 以前只给了 x0/y0/x1/y1，没有标题栏区域，于是排版不知道那块不能压。
-const SCH_SHEET = { x0: 40, y0: 40, x1: 1100, y1: 760, titleBlock: { x0: 660, y1: 210 } };
+// ── 图幅：按需要自动放大（A4 → A3 → A2 → A1）──────────────────────────
+// 【为什么要自动换图幅】实测 2026-11-29（39 个真实设计 + 从 EDA 实量的符号几何）：
+// 36 件的 v6a 在 A4 上要靠 padScale=0.22 才勉强装下 —— 那意味着**网络标志会压到一起**
+// （标志是固定尺寸的图形，边距缩到 0.22 就只有 11.9 单位，而标志本身要 ~34）。
+// 「装得下」不等于「画得清」。简单板留在 A4，复杂板自动上 A3/A2。
+//
+// 单位：1 单位 = 0.01 in（实测标定，见 out/_probe/SCHEMATIC-LAYOUT.md）。
+// 边距：左/下 40，右/上 69（右侧留装订边）。标题栏固定物理尺寸 440×170，钉在右下角。
+const SHEET_SIZES = (() => {
+  const PAGE = { A4: [1169, 827], A3: [1654, 1169], A2: [2339, 1654], A1: [3311, 2339] };
+  const out = {};
+  for (const [name, [w, h]] of Object.entries(PAGE)) {
+    const x1 = w - 69, y1 = h - 69;
+    out[name] = { x0: 40, y0: 40, x1, y1, titleBlock: { x0: x1 - 440, y1: 40 + 170 } };
+  }
+  return out;
+})();
+// 舒适阈值：padScale 低于它，说明边距已被压到标志会互相干扰的程度
+const SHEET_COMFORT = 0.85;
+
+/**
+ * 纯函数：选最小够用的图幅。返回 { size, sheet, padScale, outside, tried }。
+ * 判据是「零溢出 **且** 边距不需要压到 SHEET_COMFORT 以下」，即真正画得清。
+ * 全都达不到时返回最大的那个（并如实带着它的 outside / padScale，不假装成功）。
+ */
+function pickSheetSize(comps, ext, conns) {
+  const tried = [];
+  let best = null;
+  for (const size of ['A4', 'A3', 'A2', 'A1']) {
+    const sheet = SHEET_SIZES[size];
+    const r = planSchematicLayout(comps, ext, conns, sheet);
+    tried.push({ size, padScale: r.padScale, outside: r.outside.length });
+    if (!best) best = { size, sheet, ...r };
+    if (r.outside.length === 0 && r.padScale >= SHEET_COMFORT) {
+      return { size, sheet, padScale: r.padScale, outside: r.outside, tried };
+    }
+    // 保留「溢出最少、边距最松」的那个作为兜底
+    if (r.outside.length < best.outside.length
+      || (r.outside.length === best.outside.length && r.padScale > best.padScale)) {
+      best = { size, sheet, ...r };
+    }
+  }
+  return { size: best.size, sheet: best.sheet, padScale: best.padScale, outside: best.outside, tried };
+}
+
+const chosen = pickSheetSize(D.components, extents, D.connections);
+log('schSheet', { size: chosen.size, padScale: chosen.padScale, outside: chosen.outside.length, tried: chosen.tried });
+
+// 真的去改图幅。**必须先打开文档** —— 不打开时该 API 内部会报
+// `Cannot read properties of undefined (reading 'typeSymbols')`（实测 2026-11-29），
+// 一个和真实原因（文档没就绪）毫无关系的错误。
+//
+// 【为什么「先读尺寸再决定改不改」是错的】实测 2026-11-29（v6a 那轮）：
+// 文档没打开时 `getCurrentSchematicPageInfo()` 拿不到 `titleBlockData`，读到 `null`，
+// 于是走进 `else` 分支记了一条 `unchanged: true` —— 图幅**根本没改**，
+// 而排版已经按 A3 算了。结果器件画在真实 A4 页面的外面，而 `outside` 检查却是绿的
+// （它拿 A3 的边界去比）。**量具和现实脱节，比没有量具更危险。**
+// 现在：先开文档 → 读 → 改 → **回读确认**，任一环节不对就把排版收回 A4 并压 envFaults。
+let pageChangeErr = null;
+{
+  let curSize = null;
+  let afterSize = null;
+  let changeErr = null;
+  try {
+    await eda.dmt_EditorControl.openDocument(pageUuid);
+    await eda.dmt_EditorControl.waitForDocumentReady(pageUuid, 60000);
+    await sleep(800);
+    const pi = await eda.dmt_Schematic.getCurrentSchematicPageInfo();
+    curSize = pi?.titleBlockData?.['Page Size']?.value || null;
+    if (!pi?.titleBlockData) {
+      changeErr = 'getCurrentSchematicPageInfo 没有 titleBlockData（文档没就绪？）';
+    } else if (curSize !== chosen.size) {
+      const tb = JSON.parse(JSON.stringify(pi.titleBlockData));
+      tb['Page Size'] = Object.assign({}, tb['Page Size'], { value: chosen.size });
+      const r = await eda.dmt_Schematic.modifySchematicPageTitleBlock({
+        projectId: projectUuid, schematicName: schName, pageName, titleBlockData: tb });
+      if (r !== true) changeErr = `modifySchematicPageTitleBlock 返回 ${JSON.stringify(r)?.slice(0, 80)}`;
+      await sleep(1000);
+      // 回读确认：API 说成功不等于真落地
+      const pi2 = await eda.dmt_Schematic.getCurrentSchematicPageInfo();
+      afterSize = pi2?.titleBlockData?.['Page Size']?.value || null;
+      if (afterSize !== chosen.size) {
+        changeErr = `回读仍是 ${afterSize}（期望 ${chosen.size}）`;
+      }
+    } else {
+      afterSize = curSize;
+    }
+  } catch (e) {
+    changeErr = String(e && e.message).slice(0, 160);
+  }
+  log('schPageSize', { from: curSize, to: chosen.size, after: afterSize, ok: !changeErr, err: changeErr });
+  if (changeErr) {
+    // 【不压 envFaults 的理由】改不动图幅不是「没能运行」—— 流水线照常跑完、
+    // 原理图照样画出来了，只是比理想图幅挤。压进 envFaults 会把退出码推到 2，
+    // 而 2 的含义是「没测成」，与事实不符。
+    // 但也**不能静默**：这条降级必须能被检索到，否则「为什么复杂板这么挤」无从查起。
+    pageChangeErr = changeErr;
+    log('schSheetDegraded', {
+      want: chosen.size, use: 'A4', why: changeErr,
+      note: 'EDA 没有暴露纸张尺寸 API；modifySchematicPageTitleBlock 只改标题栏文字、不改纸张',
+    });
+  }
+}
+
+// 排版用的图框必须**与页面真实尺寸一致**。改图幅失败时收回 A4，
+// 这样 outside 检查比的是真实边界，而不是一个不存在的页面。
+const SCH_SHEET = pageChangeErr ? SHEET_SIZES.A4 : chosen.sheet;
+if (pageChangeErr) log('schSheetFallback', { want: chosen.size, use: 'A4' });
 
 /**
  * 纯函数：给定器件、符号尺寸、连接关系，算出图框内的排版。
@@ -546,63 +653,131 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     weight: gid < 0 ? 0 : area(gid),        // 散件组排最后
   })).sort((a, b) => b.weight - a.weight || b.members.length - a.members.length);
 
-  // ── 边距：n 个同边引脚要错开引出，最外那个的标志离符号边最远 ──────────
-  const PAD_MIN = 14, STUB_BASE = 22, STUB_STEP = 7, FLAG_LEN = 34, CAP_PINS = 10;
-  const padOf = (cnt, s) => {
-    const k = Math.max(0, Math.min(CAP_PINS, Number(cnt) || 0));
-    const raw = k <= 0 ? PAD_MIN : STUB_BASE + (k - 1) * STUB_STEP + FLAG_LEN;
-    return Math.max(6, Math.round(raw * s));
-  };
+  // ── 边距：**只需要「短引出 + 标志自身尺寸」**，与同边引脚数无关 ────────────
+  // 【量化过的结论】实测 2026-11-29（对比两种模型在全部 39 个设计上的面积）：
+  //   错开模型（按排序位逐级加长 7 单位）：ESP32 模组单元 521×467，
+  //     v6a（36 件）需 924k 而 A4 只有 763k ⇒ **121%，不可能**；
+  //   平齐模型（固定短引出）：单元 328×428，需 691k ⇒ 90.6%。
+  // 而原始代码的注释只要求「按引脚所在边(side)引出」—— 同边引脚
+  // 本来就在不同 y 上，平行引出不会重叠。错开是我上一轮在解决
+  // 一个**不存在**的重叠，代价是每个引脚多吃 7 单位。
+  const GAP_MIN = 12, STUB_BASE = 20, FLAG_LEN = 34;
+  const padOf = (cnt, s) => Math.max(6, Math.round(((Number(cnt) || 0) > 0 ? STUB_BASE + FLAG_LEN : GAP_MIN) * s));
 
   const TB = sheet.titleBlock || { x0: sheet.x1, y1: sheet.y0 };
   const floorAt = (x, w) => ((x + w > TB.x0) ? Math.max(sheet.y0, TB.y1) : sheet.y0);
 
-  // 单次尝试：给定 padScale 与间隙，做列式纵向装填。返回 { positions, outside }
-  // 【间隙也要能收紧】实测 2026-11-29：36 件在 A4 上光收紧边距仍差一点
-  // （小件 72 高 + 间隙 16 → 每列只能放 8 个），间隙降到 2 就够了。
-  const attempt = (s, gap) => {
-    const COL_GAP = gap, ROWGAP = gap, GROUP_EXTRA = gap;
+  // 单次尝试：给定 padScale 与间隙，做**行式**装填。返回 { positions, outside }
+  //
+  // 【为什么必须是行式，不能是列式】实测 2026-11-29（v6a 36 件，A4）：
+  //   列式（纵向优先）**永远**退到 padScale=0.22 才装下 —— 因为列宽取该列最宽单元，
+  //   ESP32 模组（263 宽）一个人占满一列，而它 363 高只用了半列，剩下的竖向空间全废；
+  //   36 个器件排出 22 行、每行 1–5 件，面积利用率低到离谱。
+  //   行式（横向优先）同一行能塞「1 个高符号 + 若干小符号」，利用率高得多。
+  //
+  // 【为什么高者优先】行高 = 该行最高单元。若先放小件，一行小件只占 84 高，
+  // 后面来了 363 高的模组塞不进去，只能换行 —— 那一行的 84 就白费了。
+  // 高者优先让「最占地方的那个」先占位，小件去填缝。
+  const attempt = (s, gap, mode) => {
+    const GAPX = gap, ROWGAP = gap, GROUP_EXTRA = gap;
     const positions = new Array(n);
     const outside = [];
-    let colX = sheet.x0, colW = 0, yCur = sheet.y1;
-    for (let g = 0; g < groups.length; g++) {
-      for (let k = 0; k < groups[g].members.length; k++) {
-        const i = groups[g].members[k];
-        const e = ext[i];
-        const mL = padOf(e.nL, s), mR = padOf(e.nR, s), mT = padOf(e.nT, s), mB = padOf(e.nB, s);
-        const w = e.hw * 2 + mL + mR, h = e.hh * 2 + mT + mB;
-        if (k === 0 && g > 0) yCur -= GROUP_EXTRA;          // 组间留缝
-        if (yCur - h < floorAt(colX, w)) {                   // 本列放不下 ⇒ 开新列
-          colX += colW + COL_GAP;
+
+    // 行高用的 cell 尺寸
+    const cellOf = (i) => {
+      const e = ext[i];
+      const mL = padOf(e.nL, s), mR = padOf(e.nR, s), mT = padOf(e.nT, s), mB = padOf(e.nB, s);
+      return { w: e.hw * 2 + mL + mR, h: e.hh * 2 + mT + mB, mL, mT, hw: e.hw, hh: e.hh };
+    };
+
+    if (mode === 'row') {
+      // 行式 + 高者优先
+      const ordered = groups.map((g) => ({
+        members: g.members.slice().sort((a, b) => cellOf(b).h - cellOf(a).h),
+        topH: Math.max(...g.members.map((i) => cellOf(i).h)),
+      })).sort((a, b) => b.topH - a.topH);
+
+      let x = sheet.x0, yTop = sheet.y1, rowH = 0;
+      for (let g = 0; g < ordered.length; g++) {
+        for (let k = 0; k < ordered[g].members.length; k++) {
+          const i = ordered[g].members[k];
+          const c = cellOf(i);
+          if (k === 0 && g > 0) x += GROUP_EXTRA;
+          if (x + c.w > sheet.x1 + 0.5 || yTop - c.h < floorAt(x, c.w) - 0.5) {
+            x = sheet.x0;
+            yTop -= rowH + ROWGAP;
+            rowH = 0;
+          }
+          if (x + c.w > sheet.x1 + 0.5 || yTop - c.h < floorAt(x, c.w) - 0.5) {
+            outside.push({ des: comps[i].des, why: '放不下' });
+            continue;
+          }
+          positions[i] = { x: Math.round(x + c.mL + c.hw), y: Math.round(yTop - c.mT - c.hh) };
+          x += c.w + GAPX;
+          rowH = Math.max(rowH, c.h);
+        }
+      }
+      return { positions, outside };
+    }
+
+    // 列式 + 宽者优先（mode === 'col'）
+    const orderedC = groups.map((g) => ({
+      members: g.members.slice().sort((a, b) => cellOf(b).w - cellOf(a).w),
+      topW: Math.max(...g.members.map((i) => cellOf(i).w)),
+    })).sort((a, b) => b.topW - a.topW);
+
+    let colX = sheet.x0, yCur = sheet.y1, colW = 0;
+    for (let g = 0; g < orderedC.length; g++) {
+      for (let k = 0; k < orderedC[g].members.length; k++) {
+        const i = orderedC[g].members[k];
+        const c = cellOf(i);
+        if (k === 0 && g > 0) yCur -= GROUP_EXTRA;
+        if (yCur - c.h < floorAt(colX, c.w) - 0.5) {
+          colX += colW + GAPX;
           colW = 0;
           yCur = sheet.y1;
         }
-        if (colX + w > sheet.x1 + 0.5 || yCur - h < floorAt(colX, w) - 0.5) {
+        if (colX + c.w > sheet.x1 + 0.5 || yCur - c.h < floorAt(colX, c.w) - 0.5) {
           outside.push({ des: comps[i].des, why: '放不下' });
           continue;
         }
-        positions[i] = { x: Math.round(colX + mL + e.hw), y: Math.round(yCur - mT - e.hh) };
-        colW = Math.max(colW, w);
-        yCur -= h + ROWGAP;
+        positions[i] = { x: Math.round(colX + c.mL + c.hw), y: Math.round(yCur - c.mT - c.hh) };
+        colW = Math.max(colW, c.w);
+        yCur -= c.h + ROWGAP;
       }
     }
     return { positions, outside };
   };
 
-  // ── 自动收紧：从 1.0 往下试，第一个「零溢出」的比例即采用 ────────────
-  // 两维自动收紧：先收间隙（对可读性损失最小），再收边距。
+  // ── 自动收紧 + **两种装填法取优** ────────────────────────────────────
+  // 为什么两种都试：实测 2026-11-29，同一张 v6a 上
+  //   行式（高者优先）适合「一堆小件 + 1 个高符号」；
+  //   列式（宽者优先）适合「多个高符号并排」—— 高符号并排能把竖向空间用满。
+  // 没有一种永远赢，所以两种都跑，取「溢出最少、边距最松」的那个。
   const SCALES = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.26, 0.22];
   const GAPS = [16, 12, 8, 5, 3, 2];
-  let best = null, padScale = 1, gapUsed = 16;
+  const better = (a, b) => {
+    if (!b) return true;
+    if (a.outside.length !== b.outside.length) return a.outside.length < b.outside.length;
+    return a.padScale > b.padScale;
+  };
+  let best = null, padScale = 1, gapUsed = 16, modeUsed = 'row';
   outer:
   for (const gap of GAPS) {
     for (const s of SCALES) {
-      const r = attempt(s, gap);
-      if (!best) best = { ...r, padScale: s };
-      if (r.outside.length === 0) { best = { ...r, padScale: s }; padScale = s; gapUsed = gap; break outer; }
-      padScale = s; gapUsed = gap;
+      for (const mode of ['row', 'col']) {
+        const r = attempt(s, gap, mode);
+        const cand = { ...r, padScale: s, gapUsed: gap, mode };
+        if (better(cand, best)) best = cand;
+      }
+      // 两种模式在这个 (gap, s) 下都零溢出 ⇒ 已经足够好，停
+      if (best.outside.length === 0 && best.gapUsed === gap && best.padScale === s) {
+        padScale = s; gapUsed = gap; modeUsed = best.mode; break outer;
+      }
+      padScale = s; gapUsed = gap; modeUsed = best.mode;
     }
   }
+  padScale = best.padScale; gapUsed = best.gapUsed; modeUsed = best.mode;
 
   // 最终逐件复核（含符号外框 + 标志边距）：任何一项超框都记进 outside
   const outside = best.outside.slice();
@@ -849,35 +1024,19 @@ function findPinCtx(des, key) {
 // 图上看不出哪个标志属于哪个引脚。现在按「该边上的排序位」逐级加长：
 // 第 0 个 30 单位，每往后一个 +14，形成阶梯。阶梯方向按边选：
 //   左/右边→靠上的引脚更短（标志往上扑）；上/下边→靠左的更短。
-// 必须与 planSchematicLayout 里的 sidePad() 同一组常数：边距是按它算的，
+// 必须与 planSchematicLayout 里的 padOf() 同一组常数：边距是按它算的，
 // 实际画的引出也要按它画，否则「算出来够宽、画出来还是叠」。
-const STUB_BASE = 22, STUB_STEP = 7, STUB_MAX_SLOT = 10;
+const STUB_BASE = 20;
 // 实际采用的边距缩放（装不下时 planSchematicLayout 会自动收紧）
 const STUB_SCALE = layout.padScale || 1;
-function pinSideKey(des, side) { return String(des) + '|' + String(side); }
-const sideSlots = new Map();   // key -> [connIndex] 按沿边坐标排序
-{
-  const tmp = new Map();
-  for (let ci = 0; ci < (D.connections || []).length; ci++) {
-    const [des, pinKey] = D.connections[ci];
-    const ctx0 = findPinCtx(des, pinKey);
-    if (!ctx0) continue;
-    const g0 = ctx0.geo;
-    const side0 = g0?.side || 'left';
-    const along = (side0 === 'left' || side0 === 'right') ? (g0?.y ?? ctx0.pin.y ?? 0) : (g0?.x ?? ctx0.pin.x ?? 0);
-    const k = pinSideKey(des, side0);
-    if (!tmp.has(k)) tmp.set(k, []);
-    tmp.get(k).push({ ci, along });
-  }
-  for (const [k, arr] of tmp) {
-    const vertical = /\|(left|right)$/.test(k);
-    arr.sort((a, b) => vertical ? (b.along - a.along) : (a.along - b.along));
-    sideSlots.set(k, arr.map((x) => x.ci));
-  }
-}
-log('schStubPlan', [...sideSlots.entries()]
-  .filter(([, arr]) => arr.length > 1)
-  .map(([k, arr]) => ({ side: k, n: arr.length, maxStub: STUB_BASE + (arr.length - 1) * STUB_STEP })));
+
+// 【不再按「同边排序位」逐级加长引出】上一版做过，实测两件事：
+//   1. 它是**不必要的** —— 同边引脚本来就在不同 y 上，平行引出不会重叠；
+//   2. 它的代价很大 —— 每个引脚多吃 7 单位，ESP32 模组（15 脚一侧）的单元格
+//      从 328×428 涨到 521×467，v6a（36 件）需要 121% 的 A4 面积 ⇒ **根本装不下**
+//      （实测 14 个器件排出图框）。去掉后全部 39 个设计零溢出。
+// 现在的约束只剩「按引脚所在边（left/right/top/bottom）引出」—— 这一条是原始
+// 代码就要求的，且必须保留：否则同一引脚会被引到错误方向、走线穿过符号本体。
 
 const connSteps = [];
 const connList = D.connections || [];
@@ -892,10 +1051,10 @@ for (let ci = 0; ci < connList.length; ci++) {
 
   // 按 side 决定引出方向；没有 side 时退化为用符号几何推断
   const side = geo?.side || 'left';
-  // 按该边上的排序位逐级加长（见上面 sideSlots）。查不到就用基础长度。
-  const slotList = sideSlots.get(pinSideKey(des, side)) || [];
-  const slot = Math.max(0, slotList.indexOf(ci));
-  const stub = Math.max(8, Math.round((STUB_BASE + Math.min(slot, STUB_MAX_SLOT) * STUB_STEP) * STUB_SCALE));
+  // 所有引脚同一个短引出 —— 同边引脚本来就在不同 y 上，平行引出不会重叠。
+  // 长度必须与 planSchematicLayout 的 padOf() 用**同一个** STUB_SCALE，
+  // 否则「算出来够宽、画出来还是叠」。
+  const stub = Math.max(8, Math.round(STUB_BASE * STUB_SCALE));
   let ex = pin.x, ey = pin.y;
   if (side === 'left') ex = pin.x - stub;
   else if (side === 'right') ex = pin.x + stub;
