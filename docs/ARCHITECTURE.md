@@ -113,24 +113,24 @@ const isError = result.exitCode === 2
 
 | # | 阶段 | 位置 | 做什么 |
 |---|---|---|---|
-| 1 | `resolveParts` | `scripts/pipeline3.js:203` | 按 LCSC 号解析器件 |
-| 2 | `createProject` | `scripts/pipeline3.js:236` | 建工程 |
-| 3 | `createBoard` | `scripts/pipeline3.js:255` | 建板 |
-| 4 | `placeParts` | `scripts/pipeline3.js:318` | 放器件 / 应用 `_placement` |
-| 5 | `connect` | `scripts/pipeline3.js:517` | 连线 + 网络符号 |
-| 6 | `netlistCheck` | `scripts/pipeline3.js:609` | 网表一致性 |
-| 7 | `pcbImport` | `scripts/pipeline3.js:738` | 原理图 → PCB |
-| 8 | `autoLayout` | `scripts/pipeline3.js:678` | 自动布局 |
-| 9 | `preVia` | `scripts/pipeline3.js:1210` | 布线前打过孔 |
-| 10 | `copperPour` | `scripts/pipeline3.js:1285` | 铺铜（布线前一次） |
-| 11 | `autoRouting` | `scripts/pipeline3.js:1398` | 自动布线 |
-| 12 | `snapEnds` | `scripts/pipeline3.js:1810` | 端点吸附（1.5 mil 阈值，治浮点断连） |
-| 13 | `stitchGaps` | `scripts/pipeline3.js:2014` | 补线缝合 |
-| 14 | `fixClearance` | `scripts/pipeline3.js:2198` | 间距修复 |
-| 15 | `restitchEp` | `scripts/pipeline3.js:3972` | **条件执行**：`epViaRecs.length && left() > 120000` |
-| 16 | `patchDrc` | `scripts/pipeline3.js:4060` | 按 DRC 结果打补丁（会整轮撤回，见 `docs/FAILURES.md` 第 23 条） |
-| 17 | `drc` | `scripts/pipeline3.js:4454` | 详细 DRC + 布尔 DRC |
-| 18 | `export` | `scripts/pipeline3.js:4859` | Gerber / BOM / PnP / Netlist / TestPoints / PDF |
+| 1 | `resolveParts` | `scripts/pipeline3.js:255` | 按 LCSC 号解析器件 |
+| 2 | `createProject` | `scripts/pipeline3.js:300` | 建工程 |
+| 3 | `createBoard` | `scripts/pipeline3.js:319` | 建板 |
+| 4 | `placeParts` | `scripts/pipeline3.js:382` | 放器件 / 应用 `_placement` |
+| 5 | `connect` | `scripts/pipeline3.js:929` | 连线 + 网络符号 |
+| 6 | `netlistCheck` | `scripts/pipeline3.js:1043` | 网表一致性 |
+| 7 | `pcbImport` | `scripts/pipeline3.js:1081` | 原理图 → PCB |
+| 8 | `autoLayout` | `scripts/pipeline3.js:1112` | 自动布局 |
+| 9 | `preVia` | `scripts/pipeline3.js:1763` | 布线前打过孔 |
+| 10 | `copperPour` | `scripts/pipeline3.js:1883` | 铺铜（布线前一次） |
+| 11 | `autoRouting` | `scripts/pipeline3.js:2041` | 自动布线 |
+| 12 | `snapEnds` | `scripts/pipeline3.js:2491` | 端点吸附（1.5 mil 阈值，治浮点断连） |
+| 13 | `stitchGaps` | `scripts/pipeline3.js:2695` | 补线缝合 |
+| 14 | `fixClearance` | `scripts/pipeline3.js:2959` | 间距修复 |
+| 15 | `restitchEp` | `scripts/pipeline3.js:4830` | **条件执行**：`epViaRecs.length && left() > 120000` |
+| 16 | `patchDrc` | `scripts/pipeline3.js:4918` | 按 DRC 结果打补丁（会整轮撤回，见 `docs/FAILURES.md` 第 23 条） |
+| 17 | `drc` | `scripts/pipeline3.js:5312` | 详细 DRC + 布尔 DRC |
+| 18 | `export` | `scripts/pipeline3.js:5681` | Gerber / BOM / PnP / Netlist / TestPoints / PDF |
 
 两点容易读错：
 
