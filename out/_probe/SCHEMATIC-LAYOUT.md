@@ -162,6 +162,24 @@ schDrc       {"errors": 0, "warns": 2}
 3. **EDA 环境在十几轮构建后退化**（`no parts placed`），
    需要杀进程 + 清 `.pipeline.lock` 才能恢复。
 
+## 三个确认不可用的 EDA 接口（别再试了）
+
+这一轮把「看起来能用」的接口逐个试到底，三个都是**声明存在、实际未实现**：
+
+| 接口 | 返回值 | 影响 |
+|---|---|---|
+| `dmt_Schematic.modifySchematicPageTitleBlock` | `true`，但**连 `Company` 文本都没变**（用 `PROBE_<时间戳>` 验过） | 改不了图幅 ⇒ 只能用 A4 |
+| `dmt_Schematic.createSchematicPage` | 四种参数形状全部 `undefined`，页数不变 | 做不了多页 |
+| `sch_SourcePin.setNoConnect` | `{ok:false, code:INTERNAL_ERROR, message:"该接口尚未实现"}` | 标不了 No-Connect |
+
+第三条的后果：NC 引脚无法标记，`sch_Drc` 会一直报 `CHECKFLOATPIN`。
+当前 DRC 是 **0 error / 2 warn**，两条 warn 都是这类：
+
+- `CHECKFLOATPIN` —— U1（SHT30）的 1/4/6/7 脚**确实没有连接**，本该打 × 标记；
+- `ATTRMATCHCODE` —— C1/C5 的属性与库不一致（不影响连通性）。
+
+**这不是「没做」，是「做不了」。** 记在这里，省得下一个人再试一遍。
+
 ## 仍然没做的
 
 - **真实连线**：每个引脚靠网络标志连通，不是画导线到对端。需要布线 + 避让。
