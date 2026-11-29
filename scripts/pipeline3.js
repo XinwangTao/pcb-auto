@@ -583,6 +583,22 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   // 正确公式：STUB * s + FLAG_EXT。s=1 → 40，s=0.3 → 26（比 16 宽，反而更清楚）。
   const GAP_MIN = 12, STUB_BASE = 20;
   const FLAG_EXT = 20;          // 实测：netflag 相对锚点向外的延伸，固定不缩放
+  // 【原理图栅格】实测 2026-11-29：EDA 的 `sch_Drc` 报 130 条
+  // `NETOBJECTONGRID`（引脚坐标 476/724/714/704 都是 10 的倍数，而我排出来的
+  // 元件坐标 536/92/385 是任意值）。原理图必须栅格对齐：
+  // 不对齐既看着乱，也会让“对齐”这种事只能靠手拖。
+  const GRID = 10;
+  // 吸附后必须**夹回边界内**：Math.round 会向上取整，
+  // 贴边的单元会被推出图框（实测：吸附后 U1/U2/USB1/H1 跑出界）。
+  // 用 clamp 而不是“不吸附”：栅格对齐是硬约束，宁可在边界处少吸一格。
+  const snapRange = (v, lo, hi) => {
+    const s = Math.round(v / GRID) * GRID;
+    if (s < lo) return Math.ceil(lo / GRID) * GRID;
+    if (s > hi) return Math.floor(hi / GRID) * GRID;
+    return s;
+  };
+  const snapX = (v, c) => snapRange(v, sheet.x0 + c.mL + c.hw, sheet.x1 - c.mR - c.hw);
+  const snapY = (v, c) => snapRange(v, sheet.y0 + c.mB + c.hh, sheet.y1 - c.mT - c.hh);
   const padOf = (cnt, s) => Math.max(
     Math.round((GAP_MIN) * s),
     (Number(cnt) || 0) > 0 ? Math.round(STUB_BASE * s) + FLAG_EXT : Math.round(GAP_MIN * s),
@@ -650,7 +666,7 @@ function planSchematicLayout(comps, ext, conns, sheet) {
           outside.push({ des: comps[i].des, why: '放不下' });
           continue;
         }
-        positions[i] = { x: Math.round(x + c.mL + c.hw), y: Math.round(row.yTop - c.mT - c.hh) };
+        positions[i] = { x: snapX(x + c.mL + c.hw, c), y: snapY(row.yTop - c.mT - c.hh, c) };
         row.usedW = x - sheet.x0 + c.w;
       }
       return { positions, outside };
@@ -677,7 +693,7 @@ function planSchematicLayout(comps, ext, conns, sheet) {
           outside.push({ des: comps[i].des, why: '放不下' });
           continue;
         }
-        positions[i] = { x: Math.round(colX + c.mL + c.hw), y: Math.round(yCur - c.mT - c.hh) };
+        positions[i] = { x: snapX(colX + c.mL + c.hw, c), y: snapY(yCur - c.mT - c.hh, c) };
         colW = Math.max(colW, c.w);
         yCur -= c.h + ROWGAP;
       }
@@ -990,7 +1006,9 @@ for (let ci = 0; ci < connList.length; ci++) {
   // 所有引脚同一个短引出 —— 同边引脚本来就在不同 y 上，平行引出不会重叠。
   // 长度必须与 planSchematicLayout 的 padOf() 用**同一个** STUB_SCALE，
   // 否则「算出来够宽、画出来还是叠」。
-  const stub = Math.max(8, Math.round(STUB_BASE * STUB_SCALE));
+  // 引出长度也必须是栅格倍数，否则网络标志的锚点落在栅格外
+  // （实测：padScale=0.45 时 stub=9，锚点就算不在栅格上）。
+  const stub = Math.max(10, Math.round((STUB_BASE * STUB_SCALE) / 10) * 10);
   let ex = pin.x, ey = pin.y;
   if (side === 'left') ex = pin.x - stub;
   else if (side === 'right') ex = pin.x + stub;

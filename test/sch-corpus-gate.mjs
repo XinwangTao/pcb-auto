@@ -121,6 +121,7 @@ for (const f of files) {
     f, n: comps.length,
     padScale: r.padScale, gap: r.gapUsed,
     outside: r.outside,
+    positions: r.positions,
     noPos: r.positions.filter((p) => !p).length,
     groups: r.groups.length,
     maxGroup: Math.max(...r.groups.map((g) => g.length)),
@@ -134,6 +135,24 @@ ok(rows.length >= 30, `实际跑到的设计数足够（${rows.length} ≥ 30）
 const dropped = rows.filter((r) => r.noPos > 0);
 ok(dropped.length === 0, '**每个设计的每个器件都排上了位置**（不许静默丢件）',
   dropped.map((r) => `${r.f}(${r.noPos})`).join(', '));
+
+// ── 1b. 栅格对齐（离线可查的硬约束）────────────────────────────────
+// 为什么钉这一条：EDA 的 sch_Drc 会报 `NETOBJECTONGRID`。实测 2026-11-29
+// 有 130 条 —— 引脚坐标都是 10 的倍数，而排版算出来的元件坐标是任意值。
+// 原理图必须栅格对齐（既好看也能可靠连线），所以这里直接断言「所有坐标是 GRID 的倍数」，
+// 不用等跑完一轮 EDA 才知道。
+{
+  const GRID = 10;
+  const off = [];
+  for (const r of rows) {
+    for (const c of (r.positions || [])) {
+      if (!c) continue;
+      if (c.x % GRID !== 0 || c.y % GRID !== 0) { off.push(`${r.f}:${c.x},${c.y}`); break; }
+    }
+  }
+  ok(off.length === 0, `所有排出来的元件坐标都是 ${GRID} 单位的倍数（栅格对齐）`,
+    off.slice(0, 6).join(' '));
+}
 
 // ── 2. 分开「物理可行」与「物理不可能」 ──────────────────────────────
 const HUGE_RATIO = 0.60;
