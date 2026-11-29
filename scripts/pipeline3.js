@@ -1070,45 +1070,29 @@ if (!placed.length) throw new Error('no parts placed');
 await eda.sch_SourceDocument.waitForPersistReady(projectUuid, 60000);
 await sleep(1200);
 
-// ---------- 3.5 元件值显示：本轮**未能实现**（已知缺陷，记在这里）----------
-// 现象：原理图上只显示位号（J1/U1/C1），**不显示值**（10uF/1k）。
-// 没有值的原理图不能用来装配 —— 这比「有没有导线」更要紧。
-//
-// 已知的两件事（都是实测的）：
-//   1. 属性图元确实存在（`Value = "10uF"`），只是 `valueVisible: null`；
-//   2. `sch_PrimitiveAttribute.modify(primitiveId, { valueVisible: true })` **两参数形式**
-//      能真的打开它（在已建好的工程上验过：12 件显示 11 件，渲染确认。）
-//
-// 为什么没能落地：在**刚 `add()` 完** 的流水线里，
-// `sch_PrimitiveAttribute.getAll()` 连续 5 次返回 **0 条**（即使已经
-// `openDocument` + `waitForDocumentReady` + `cam('sch')`）。属性在哪一刻落盘
-// 还没测出来 —— 下一步应该在流水线更后的阶段重试（例如 netlistCheck 之后）。
-//
-// 不把断碎的修复留在这里：它会每次构建都往 envFaults 里压一条，
-// 而那一条又什么都修不了 —— 宁可诚实地标成已知缺陷。
+// ---------- 3.4 真实连线：两条脚的网络优先画导线 ----------
+// 为什么值得做：一张 20 件的板子原来有 55 个网络标志把整张图铺满 ——
+// 那是网表视图，不是原理图。导线才是电路结构的表达。
+// 为什么必须先算再画：导线压到别人的引脚就把两个网络短路了，而这种错
+// 在真机上只表现为「网表对不上」。routeWires() 是纯函数，按构造保证
+// 不穿元件本体、不与别的网络相交（test/sch-wire-route-gate.mjs 钉着）。
 
-
-
-// ---------- 4. 连通 ----------
-// 关键：必须按引脚所在边(side)引出，否则同边多引脚会走线重叠被合并成同一网络
-await cam('sch');   // 连接前原理图全图
-phase('connect');
-const pinGeo = {};   // primitiveId -> { pinNumber: {side,length,x,y} }
+// 引脚几何：primitiveId -> { pinNumber: { side, length, x, y } }
+// 布线与「按边引出」都依赖它；拿不到就是 null，由 findPinCtx 退化为 left。
+const pinGeo = {};
 for (const p of placed) {
   try {
     const g = await eda.sch_SourcePin.getGeometry({
       projectId: projectUuid, schematicName: schName, pageName, primitiveId: p.primitiveId });
     if (g?.ok && Array.isArray(g.value)) {
       pinGeo[p.primitiveId] = {};
-      for (const item of g.value) {
-        pinGeo[p.primitiveId][String(item.pinNumber)] = item;
-      }
+      for (const item of g.value) pinGeo[p.primitiveId][String(item.pinNumber)] = item;
     }
-  } catch (e) { log('pinGeoErr', { des: p.des, m: String(e && e.message) }); }
+  } catch (e) { log('pinGeoErr', { des: p.des, m: String(e && e.message).slice(0, 120) }); }
 }
-log('pinGeoSample', pinGeo[placed[0]?.primitiveId] ? Object.entries(pinGeo[placed[0].primitiveId])
-  .slice(0, 4).map(([k, v]) => ({ n: k, side: v.side, len: v.length, x: v.x, y: v.y })) : null);
 
+// 按位号 + 引脚号/引脚名找引脚上下文。引脚号优先，引脚名做兜底
+// （设计文件里两种写法都出现过）。找不到返回 null，由调用方记 errors。
 function findPinCtx(des, key) {
   const c = placed.find(p => p.des === des);
   if (!c) return null;
@@ -1121,39 +1105,15 @@ function findPinCtx(des, key) {
   return { c, pin, geo };
 }
 
-// 【同一边的引脚必须错开引出】实测 2026-11-29：原来每个引脚都用同一个
-// 20 单位的短引出，于是 U1（ESP32，两侧各十几个引脚）的网络标志全堆在一起，
-// 图上看不出哪个标志属于哪个引脚。现在按「该边上的排序位」逐级加长：
-// 第 0 个 30 单位，每往后一个 +14，形成阶梯。阶梯方向按边选：
-//   左/右边→靠上的引脚更短（标志往上扑）；上/下边→靠左的更短。
-// 必须与 planSchematicLayout 里的 padOf() 同一组常数：边距是按它算的，
-// 实际画的引出也要按它画，否则「算出来够宽、画出来还是叠」。
-const STUB_BASE = 20;
-// 实际采用的边距缩放（装不下时 planSchematicLayout 会自动收紧）
-const STUB_SCALE = layout.padScale || 1;
-
-// 【不再按「同边排序位」逐级加长引出】上一版做过，实测两件事：
-//   1. 它是**不必要的** —— 同边引脚本来就在不同 y 上，平行引出不会重叠；
-//   2. 它的代价很大 —— 每个引脚多吃 7 单位，ESP32 模组（15 脚一侧）的单元格
-//      从 328×428 涨到 521×467，v6a（36 件）需要 121% 的 A4 面积 ⇒ **根本装不下**
-//      （实测 14 个器件排出图框）。去掉后全部 39 个设计零溢出。
-// 现在的约束只剩「按引脚所在边（left/right/top/bottom）引出」—— 这一条是原始
-// 代码就要求的，且必须保留：否则同一引脚会被引到错误方向、走线穿过符号本体。
-
-// 【真实连线】两条脚的网络优先画导线，其余回落成网络标志。
-// 为什么值得做：一张 20 件的板子原来有 55 个网络标志把整张图铺满 ——
-// 那是网表视图，不是原理图。导线才是电路结构的表达。
-// 为什么必须先算再画：导线压到别人的引脚就把两个网络短路了，而这种错
-// 在真机上只表现为「网表对不上」。routeWires() 是纯函数，按构造保证
-// 不穿元件本体、不与别的网络相交（test/sch-wire-route-gate.mjs 钉着）。
 const connList = D.connections || [];
 const allPins = [];
 const allBoxes = [];
 for (const p of placed) {
   const g = pinGeo[p.primitiveId] || {};
-  const posP = positions[placed.indexOf(p)];
+  const idx = D.components.findIndex(c => c.des === p.des);
+  const posP = idx >= 0 ? positions[idx] : null;
   if (posP) {
-    const e = extents[D.components.findIndex(c => c.des === p.des)] || { hw: 40, hh: 30 };
+    const e = idx >= 0 ? (extents[idx] || { hw: 40, hh: 30 }) : { hw: 40, hh: 30 };
     allBoxes.push({ des: p.des, x0: posP.x - e.hw, y0: posP.y - e.hh, x1: posP.x + e.hw, y1: posP.y + e.hh });
   }
   for (const [pinNumber, info] of Object.entries(g)) {
@@ -1165,7 +1125,7 @@ log('schWiring', { nets: new Set(connList.map(c => c[2])).size,
   wires: routed.routed, flags: routed.fallback,
   pts: routed.wires.reduce((s, w) => s + w.pts.length - 1, 0) });
 
-// 1) 画导线（每条可能多段）
+// 画导线（每条可能多段）
 const wireOkBy = new Map();
 for (const w of routed.wires) {
   let segOk = true;
@@ -1180,8 +1140,75 @@ for (const w of routed.wires) {
   wireOkBy.set(w.net, segOk);
 }
 
-// 2) 其余引脚挂网络标志
+// ---------- 3.5 元件值必须显示出来 ----------
+// 【为什么必须做】实测 2026-11-29：原理图只显示位号（J1/U1/C1），**不显示值**（10uF/1k）。
+// 没有值的原理图**不能用来装配** —— 你无法从「C1」知道该焊 10uF 还是 100nF。
+// 这比「有没有导线」更要紧：导线是审美，值是可用性。
+//
+// 【签名只有一种形状有效】文档没写，试出来的：
+//   modify({ primitiveId, valueVisible: true })             → undefined，不生效
+//   modify({ ...整个属性对象, valueVisible: true })          → undefined，不生效
+//   modify(primitiveId, { valueVisible: true })             → 返回对象，生效 ✅
+//
+// 【为什么放在这里】属性可见性只在**画布层**（`sch_PrimitiveAttribute`）；源数据层的
+// `properties` 是扁平 {名: 值}，没有可见性字段（实测 33 个属性全是纯值）。
+// 而画布层属性图元要等页面真就绪才出现 —— 所以先 openDocument + 等就绪 + 重试。
+{
+  try {
+    await eda.dmt_EditorControl.openDocument(pageUuid);
+    await eda.dmt_EditorControl.waitForDocumentReady(pageUuid, 60000);
+    await sleep(1500);
+  } catch (e) { log('valuePageOpenFail', { m: String(e && e.message).slice(0, 140) }); }
+
+  let attrs = [];
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try { attrs = await eda.sch_PrimitiveAttribute.getAll(); }
+    catch (e) { log('attrListFail', { attempt, m: String(e && e.message).slice(0, 140) }); }
+    const nVal = (attrs || []).filter(a => String(a.key) === 'Value' && a.parentPrimitiveId).length;
+    log('attrProbe', { attempt, total: (attrs || []).length, valueAttrs: nVal });
+    if (nVal > 0) break;
+    if (attempt < 6) await sleep(1500);
+  }
+
+  const byParent = new Map();
+  for (const a of (attrs || [])) {
+    if (!a.parentPrimitiveId) continue;
+    if (!byParent.has(a.parentPrimitiveId)) byParent.set(a.parentPrimitiveId, []);
+    byParent.get(a.parentPrimitiveId).push(a);
+  }
+  let shown = 0, already = 0;
+  const failed = [];
+  for (const p of placed) {
+    const list = byParent.get(p.primitiveId) || [];
+    const val = list.find(a => String(a.key) === 'Value');
+    if (!val) { failed.push(p.des + ':noAttr'); continue; }
+    if (val.valueVisible === true) { already++; continue; }
+    const idx = D.components.findIndex(c => c.des === p.des);
+    const e = idx >= 0 ? (extents[idx] || { hw: 40, hh: 30 }) : { hw: 40, hh: 30 };
+    const pos = idx >= 0 ? positions[idx] : null;
+    if (!pos) { failed.push(p.des + ':noPos'); continue; }
+    try {
+      const r = await eda.sch_PrimitiveAttribute.modify(val.primitiveId, {
+        valueVisible: true,
+        x: pos.x,
+        y: pos.y - e.hh - 12,     // 放在符号下方，避开位号
+        rotation: 0, alignMode: 5, fontSize: 15,
+      });
+      if (r === undefined) failed.push(p.des + ':noEffect'); else shown++;
+    } catch (err) { failed.push(p.des + ':' + String(err && err.message).slice(0, 60)); }
+  }
+  log('valueVisible', { total: placed.length, shown, already, failed: failed.slice(0, 8) });
+  if (placed.length && shown + already === 0) {
+    log('valueVisibleNone', { note: '一个元件值都没显示出来 —— 原理图不能用来装配' });
+  }
+}
+
 const connSteps = [];
+// 短引出的基准长度与边距缩放。必须与 planSchematicLayout 的 padOf() 用**同一组常数**，
+// 否则「算出来够宽、画出来还是叠」。
+// 引出长度取整到 10 的倍数，否则网络标志的锚点落在栅格外（实测 padScale=0.45 时 stub=9）。
+const STUB_BASE = 20;
+const STUB_SCALE = layout.padScale || 1;
 for (const f of routed.flags) {
   const ctx = findPinCtx(f.des, f.pin);
   if (!ctx) { errors.push(`pin missing ${f.des}.${f.pin}`); continue; }
@@ -1272,6 +1299,58 @@ try {
   log('schDrc', { errors: schDrcErrors, warns: schDrcWarns,
     rules: [...new Set(schDrcViolations.map(v => v?.rule))] });
 } catch (e) { errors.push('schDrc: ' + (e && e.message)); }
+
+// ---------- 5.5 让**元件值**显示出来 ----------
+// 【为什么放在这里】实测 2026-11-29：在刚 `add()` 完的位置查
+// `sch_PrimitiveAttribute.getAll()`，连续 5 次都返回 **0 条**（即使已
+// `openDocument` + `waitForDocumentReady` + `cam('sch')`）。而在**已建好的工程**上
+// 同一个 API 返回 1320 条 —— 说明属性图元是在某个后续阶段才被算出来的。
+// 这里在 netlist + DRC 都跑完之后再查，并且**把结果发言**到日志里，
+// 不用再猜。
+//
+// 属性可见性只在**画布层**（`sch_PrimitiveAttribute`）；源数据层的
+// `properties` 是扁平 `{名: 值}`，没有可见性字段（实测：33 个属性全是纯值）。
+{
+  let attrs = [];
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try { attrs = await eda.sch_PrimitiveAttribute.getAll(); }
+    catch (e) { log('attrListFail', { attempt, m: String(e && e.message).slice(0, 140) }); }
+    const nVal = (attrs || []).filter(a => String(a.key) === 'Value' && a.parentPrimitiveId).length;
+    log('attrProbe', { attempt, total: (attrs || []).length, valueAttrs: nVal });
+    if (nVal > 0) break;
+    if (attempt < 6) await sleep(1500);
+  }
+  const byParent = new Map();
+  for (const a of (attrs || [])) {
+    if (!a.parentPrimitiveId) continue;
+    if (!byParent.has(a.parentPrimitiveId)) byParent.set(a.parentPrimitiveId, []);
+    byParent.get(a.parentPrimitiveId).push(a);
+  }
+  let shown = 0, already = 0;
+  const failed = [];
+  for (const p of placed) {
+    const list = byParent.get(p.primitiveId) || [];
+    const val = list.find(a => String(a.key) === 'Value');
+    if (!val) { failed.push(p.des + ':noAttr'); continue; }
+    if (val.valueVisible === true) { already++; continue; }
+    const idx = D.components.findIndex(c => c.des === p.des);
+    const e = idx >= 0 ? (extents[idx] || { hw: 40, hh: 30 }) : { hw: 40, hh: 30 };
+    const pos = idx >= 0 ? positions[idx] : null;
+    if (!pos) { failed.push(p.des + ':noPos'); continue; }
+    try {
+      // 两参数形式才生效（另三种形状都返回 undefined）
+      const r = await eda.sch_PrimitiveAttribute.modify(val.primitiveId, {
+        valueVisible: true, x: pos.x, y: pos.y - e.hh - 12,
+        rotation: 0, alignMode: 5, fontSize: 15,
+      });
+      if (r === undefined) failed.push(p.des + ':noEffect'); else shown++;
+    } catch (err) { failed.push(p.des + ':' + String(err && err.message).slice(0, 60)); }
+  }
+  log('valueVisible', { total: placed.length, shown, already, failed: failed.slice(0, 8) });
+  if (placed.length && shown + already === 0) {
+    log('valueVisibleNone', { note: '一个元件值都没显示出来 —— 原理图不能用来装配', failed: failed.slice(0, 6) });
+  }
+}
 
 // ---------- 6. PCB 导入 + 板框 ----------
 phase('pcbImport');
