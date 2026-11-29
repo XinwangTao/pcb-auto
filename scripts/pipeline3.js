@@ -1065,6 +1065,55 @@ for (let i = 0; i < D.components.length; i++) {
 }
 log('placed', placed.map(p => ({ des: p.des, lcsc: p.lcsc,
   pins: p.pins.map(x => `${x.pinNumber}:${x.pinName}`) })));
+
+// ---------- 3.5 让**元件值**显示出来 ----------
+// 【为什么必须做】实测 2026-11-29：原理图上只显示位号（J1/U1/C1），**没有值**（10uF/1k）。
+// 没有值的原理图**不能用来装配** —— 你无法从「C1」知道该焊 10uF 还是 100nF。
+// 这是一个比「有没有导线」更要紧的缺陷：导线是审美，值是可用性。
+//
+// 为什么以前没显示：属性图元存在（`Value = "10uF"`），但 `valueVisible` 是 null。
+// `sch_PrimitiveAttribute.modify()` 的**两参数形式**才有效（实测：
+//   modify({primitiveId, valueVisible:true})      → 返回 undefined，不生效
+//   modify({...整个属性对象, valueVisible:true})  → 返回 undefined，不生效
+//   modify(primitiveId, { valueVisible: true })   → 返回对象，生效 ✅
+// 这类「文档没写、只有试出来」的签名差异必须留在这里，否则下一个人还会踩。
+{
+  let attrs = [];
+  try { attrs = await eda.sch_PrimitiveAttribute.getAll(); }
+  catch (e) { log('attrListFail', { m: String(e && e.message).slice(0, 120) }); }
+  const byParent = new Map();
+  for (const a of (attrs || [])) {
+    if (!a.parentPrimitiveId) continue;
+    if (!byParent.has(a.parentPrimitiveId)) byParent.set(a.parentPrimitiveId, []);
+    byParent.get(a.parentPrimitiveId).push(a);
+  }
+  let shown = 0, already = 0;
+  const failed = [];
+  for (const p of placed) {
+    const list = byParent.get(p.primitiveId) || [];
+    const val = list.find(a => String(a.key) === 'Value');
+    if (!val) { failed.push(p.des + ':noAttr'); continue; }
+    if (val.valueVisible === true) { already++; continue; }
+    const idx = D.components.findIndex(c => c.des === p.des);
+    const e = idx >= 0 ? (extents[idx] || { hw: 40, hh: 30 }) : { hw: 40, hh: 30 };
+    const pos = idx >= 0 ? positions[idx] : null;
+    if (!pos) { failed.push(p.des + ':noPos'); continue; }
+    try {
+      const r = await eda.sch_PrimitiveAttribute.modify(val.primitiveId, {
+        valueVisible: true,
+        x: pos.x,
+        y: pos.y - e.hh - 12,     // 放在符号下方，避开位号
+        rotation: 0, alignMode: 5, fontSize: 15,
+      });
+      if (r === undefined) failed.push(p.des + ':noEffect'); else shown++;
+    } catch (err) { failed.push(p.des + ':' + String(err && err.message).slice(0, 60)); }
+  }
+  log('valueVisible', { total: placed.length, shown, already, failed: failed.slice(0, 8) });
+  // 一个都没显示出来 = 这条修复没生效，必须让闸门看见
+  if (placed.length && shown + already === 0) {
+    envFaults.push(`元件值一个都没显示出来（${placed.length} 个元件）—— 原理图不能用来装配`);
+  }
+}
 if (!placed.length) throw new Error('no parts placed');
 await eda.sch_SourceDocument.waitForPersistReady(projectUuid, 60000);
 await sleep(1200);
