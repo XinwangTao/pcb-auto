@@ -43,6 +43,34 @@ FFD 让「小件去填前面的缝隙」：v6a 的 padScale 从 0.26 提到 **0.
 
 所以 A3 与多页都做不了，排版必须在 A4 内解决。
 
+## 第四个改动：栅格对齐（警告 132 → 2）
+
+跑 `sch_Drc.check()` 拿到 132 条警告，其中 **130 条是 `NETOBJECTONGRID`**。
+查 DRC 条目的 `primitives` 字段 —— **报的是元件**（U1@536, R1@92, U2@385…），
+而引脚坐标（476/724/714/704）都是 10 的倍数：
+
+> **符号在栅格上，我排的元件位置不在。**
+
+原理图必须栅格对齐：既看着乱，也让「对齐」这件事只能靠手拖。
+
+修法：`GRID = 10` + `snap()`。两个坑：
+
+1. **吸附后要夹回边界**：`Math.round` 向上取整，贴边的单元会被推出图框
+   （实测吸附后 U1/U2/USB1/H1 跑出界）。宁可少吸一格。
+2. **引出长度也要取整**：`padScale=0.45` 时 stub=9，标志锚点就落在栅格外。
+
+真跑验证（同一设计、同一轮）：
+
+```
+改前  schDrc: {errors: 0, warns: 132, rules: [NETOBJECTONGRID, ATTRMATCHCODE, CHECKFLOATPIN]}
+改后  schDrc: {errors: 0, warns: 2,   rules: [ATTRMATCHCODE, CHECKFLOATPIN]}
+```
+
+`NETOBJECTONGRID` 130 条全消失。同轮 `outside: []` · `connect 55 条 wireFail 0` · `netMismatches: []`。
+
+闸门新增一条**离线可查**的断言：所有排出来的元件坐标必须是 GRID 的倍数 ——
+不用等跑完一轮 EDA 才知道有没有离栅。
+
 ## 结果
 
 | | |
