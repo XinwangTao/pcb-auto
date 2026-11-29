@@ -508,6 +508,136 @@ log('schSheet', { size: 'A4', sheet: SCH_SHEET,
  *   - **装不下就按面积自动收紧边距**（padScale 0.95 → 0.3），而不是画到框外。
  *     收紧到最小仍装不下时才记 outside —— 那时是图纸真的不够大，必须让人看见。
  */
+/**
+ * 纯函数：给两个引脚之间**按构造无碰撞**地布线。
+ *
+ * 为什么必须是纯函数：导线最危险的失败方式是「压到别的网络的引脚 ⇒ 把两个网络短路」，
+ * 而这种错在真机上表现为「网表对不上」，排查成本极高。抽成纯函数后可以离线断言
+ * 「没有线段穿过任何元件本体」「不同网络的线段互不相交」——见 test/sch-wire-route-gate.mjs。
+ *
+ * 输入：
+ *   pins  = [{ des, pin, x, y, side }]        引脚连接点（EDA 给的绝对坐标，10 单位栅格）
+ *   boxes = [{ des, x0, y0, x1, y1 }]         每个元件**符号本体**的矩形
+ *   conns = [[des, pinKey, net], ...]         设计里的连接关系
+ *
+ * 输出 { wires: [{net, from, to, pts}], flags: [{des, pin, net, side}], routed, fallback }
+ *   两条脚的网络优先画导线；走不通（被挡死）就**回落到网络标志**，绝不丢引脚。
+ *   电源/地网络不走导线路由 —— 那是电源符号的活。
+ */
+function routeWires(pins, boxes, conns) {
+  const GRID = 10;
+  const isPwr = (n) => /^(GND|VSS|VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|AGND|DGND)/i.test(String(n || ''));
+  const snap = (v) => Math.round(v / GRID) * GRID;
+
+  const pinOf = new Map();
+  for (const p of pins || []) pinOf.set(String(p.des) + '#' + String(p.pin), p);
+  const boxOf = new Map();
+  for (const b of boxes || []) boxOf.set(String(b.des), b);
+
+  // 按网络归组
+  const nets = new Map();
+  for (const c of conns || []) {
+    if (!c || c.length < 3) continue;
+    const des = String(c[0]), pin = String(c[1]), net = String(c[2] ?? '');
+    if (!net) continue;
+    if (!nets.has(net)) nets.set(net, []);
+    nets.get(net).push({ des, pin });
+  }
+
+  // 轴对齐线段是否穿过某个矩形（开区间：贴边不算穿过）
+  const through = (x1, y1, x2, y2, b) => {
+    const pad = 1;
+    const xa = Math.min(x1, x2), xb = Math.max(x1, x2);
+    const ya = Math.min(y1, y2), yb = Math.max(y1, y2);
+    return xb > b.x0 + pad && xa < b.x1 - pad && yb > b.y0 + pad && ya < b.y1 - pad;
+  };
+  // 两条轴对齐线段是否相交（同网络允许，另判）
+  const cross = (s1, s2) => {
+    const [a, b] = s1, [c, d] = s2;
+    const o = (p, q, r) => {
+      const v = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+      return v > 1e-9 ? 1 : (v < -1e-9 ? -1 : 0);
+    };
+    const on = (p, q, r) => Math.min(p[0], r[0]) - 1e-9 <= q[0] && q[0] <= Math.max(p[0], r[0]) + 1e-9
+      && Math.min(p[1], r[1]) - 1e-9 <= q[1] && q[1] <= Math.max(p[1], r[1]) + 1e-9;
+    const o1 = o(a, b, c), o2 = o(a, b, d), o3 = o(c, d, a), o4 = o(c, d, b);
+    if (o1 !== o2 && o3 !== o4) return true;
+    return (o1 === 0 && on(a, c, b)) || (o2 === 0 && on(a, d, b))
+      || (o3 === 0 && on(c, a, d)) || (o4 === 0 && on(c, b, d));
+  };
+
+  const wires = [];
+  const flags = [];
+  const used = [];     // [{net, a, b}] 已布线段
+  const routedPins = new Set();
+
+  // 短的先布（越短越容易走通，也越不容易挡别人）
+  const todo = [...nets.entries()]
+    .filter(([net, arr]) => !isPwr(net) && arr.length === 2
+      && pinOf.has(arr[0].des + '#' + arr[0].pin) && pinOf.has(arr[1].des + '#' + arr[1].pin))
+    .map(([net, arr]) => {
+      const A2 = pinOf.get(arr[0].des + '#' + arr[0].pin);
+      const B2 = pinOf.get(arr[1].des + '#' + arr[1].pin);
+      return { net, a: A2, b: B2, d: Math.abs(A2.x - B2.x) + Math.abs(A2.y - B2.y) };
+    })
+    .sort((x, y) => x.d - y.d);
+
+  for (const { net, a, b } of todo) {
+    const x1 = snap(a.x), y1 = snap(a.y), x2 = snap(b.x), y2 = snap(b.y);
+    if (x1 === x2 && y1 === y2) continue;          // 退化：同一点
+    const xm = snap((x1 + x2) / 2);
+    const cands = [
+      [[x1, y1], [x2, y1], [x2, y2]],               // L 型（先横后纵）
+      [[x1, y1], [x1, y2], [x2, y2]],               // L 型（先纵后横）
+    ];
+    if (xm !== x1 && xm !== x2) cands.push([[x1, y1], [xm, y1], [xm, y2], [x2, y2]]);   // Z 型
+    // 去重（相邻点相同则合并）
+    const norm = (pts) => pts.filter((p, i) => i === 0 || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
+
+    let chosen = null;
+    for (const raw of cands) {
+      const pts = norm(raw);
+      if (pts.length < 2) continue;
+      const segs = [];
+      let okAll = true;
+      for (let i = 0; i + 1 < pts.length && okAll; i++) {
+        const s = [pts[i], pts[i + 1]];
+        // 1) 不许穿过任何元件本体（两端自己的元件除外 —— 引脚就在它的边界上）
+        for (const [des, bx] of boxOf) {
+          if (des === a.des || des === b.des) continue;
+          if (through(s[0][0], s[0][1], s[1][0], s[1][1], bx)) { okAll = false; break; }
+        }
+        if (!okAll) break;
+        // 2) 不许与**别的网络**的线段相交（同网络重叠是连通，允许）
+        for (const u of used) {
+          if (u.net === net) continue;
+          if (cross(s, [u.a, u.b])) { okAll = false; break; }
+        }
+        segs.push(s);
+      }
+      if (okAll) { chosen = pts; break; }
+    }
+
+    if (chosen) {
+      wires.push({ net, from: a.des, to: b.des, pts: chosen });
+      for (let i = 0; i + 1 < chosen.length; i++) used.push({ net, a: chosen[i], b: chosen[i + 1] });
+      routedPins.add(a.des + '#' + a.pin);
+      routedPins.add(b.des + '#' + b.pin);
+    }
+  }
+
+  // 其余引脚一律回落成网络标志（含走不通的两脚网络、多脚网络、电源网络）
+  for (const [net, arr] of nets) {
+    for (const { des, pin } of arr) {
+      if (routedPins.has(des + '#' + pin)) continue;
+      const p = pinOf.get(des + '#' + pin);
+      flags.push({ des, pin, net, side: (p && p.side) || 'left' });
+    }
+  }
+  // 设计里引用了但找不到几何的引脚，也必须留下痕迹（由调用方记 errors）
+  return { wires, flags, routed: wires.length, fallback: flags.length };
+}
+
 function planSchematicLayout(comps, ext, conns, sheet) {
   const isPwr = (n) => /^(GND|VSS|VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|AGND|DGND)/i.test(String(n || ''));
   const n = comps.length;
@@ -990,24 +1120,56 @@ const STUB_SCALE = layout.padScale || 1;
 // 现在的约束只剩「按引脚所在边（left/right/top/bottom）引出」—— 这一条是原始
 // 代码就要求的，且必须保留：否则同一引脚会被引到错误方向、走线穿过符号本体。
 
-const connSteps = [];
+// 【真实连线】两条脚的网络优先画导线，其余回落成网络标志。
+// 为什么值得做：一张 20 件的板子原来有 55 个网络标志把整张图铺满 ——
+// 那是网表视图，不是原理图。导线才是电路结构的表达。
+// 为什么必须先算再画：导线压到别人的引脚就把两个网络短路了，而这种错
+// 在真机上只表现为「网表对不上」。routeWires() 是纯函数，按构造保证
+// 不穿元件本体、不与别的网络相交（test/sch-wire-route-gate.mjs 钉着）。
 const connList = D.connections || [];
-for (let ci = 0; ci < connList.length; ci++) {
-  const [des, pinKey, net] = connList[ci];
-  const ctx = findPinCtx(des, pinKey);
-  if (!ctx) { errors.push(`pin missing ${des}.${pinKey}`); continue; }
+const allPins = [];
+const allBoxes = [];
+for (const p of placed) {
+  const g = pinGeo[p.primitiveId] || {};
+  const posP = positions[placed.indexOf(p)];
+  if (posP) {
+    const e = extents[D.components.findIndex(c => c.des === p.des)] || { hw: 40, hh: 30 };
+    allBoxes.push({ des: p.des, x0: posP.x - e.hw, y0: posP.y - e.hh, x1: posP.x + e.hw, y1: posP.y + e.hh });
+  }
+  for (const [pinNumber, info] of Object.entries(g)) {
+    allPins.push({ des: p.des, pin: String(pinNumber), x: info.x, y: info.y, side: info.side || 'left' });
+  }
+}
+const routed = routeWires(allPins, allBoxes, connList);
+log('schWiring', { nets: new Set(connList.map(c => c[2])).size,
+  wires: routed.routed, flags: routed.fallback,
+  pts: routed.wires.reduce((s, w) => s + w.pts.length - 1, 0) });
+
+// 1) 画导线（每条可能多段）
+const wireOkBy = new Map();
+for (const w of routed.wires) {
+  let segOk = true;
+  for (let i = 0; i + 1 < w.pts.length; i++) {
+    try {
+      const r = await eda.sch_SourcePrimitiveWire.add({
+        projectId: projectUuid, schematicName: schName, pageName,
+        line: [w.pts[i][0], w.pts[i][1], w.pts[i + 1][0], w.pts[i + 1][1]], net: w.net });
+      if (!r?.ok) segOk = false;
+    } catch (e) { segOk = false; errors.push(`wire ${w.net} seg${i}: ${e && e.message}`); }
+  }
+  wireOkBy.set(w.net, segOk);
+}
+
+// 2) 其余引脚挂网络标志
+const connSteps = [];
+for (const f of routed.flags) {
+  const ctx = findPinCtx(f.des, f.pin);
+  if (!ctx) { errors.push(`pin missing ${f.des}.${f.pin}`); continue; }
   const { pin, geo } = ctx;
-  const up = String(net).toUpperCase();
+  const up = String(f.net).toUpperCase();
   const isGnd = up.startsWith('GND') || up === 'VSS';
   const type = isGnd ? 'Ground' : 'Power';
-
-  // 按 side 决定引出方向；没有 side 时退化为用符号几何推断
-  const side = geo?.side || 'left';
-  // 所有引脚同一个短引出 —— 同边引脚本来就在不同 y 上，平行引出不会重叠。
-  // 长度必须与 planSchematicLayout 的 padOf() 用**同一个** STUB_SCALE，
-  // 否则「算出来够宽、画出来还是叠」。
-  // 引出长度也必须是栅格倍数，否则网络标志的锚点落在栅格外
-  // （实测：padScale=0.45 时 stub=9，锚点就算不在栅格上）。
+  const side = geo?.side || f.side || 'left';
   const stub = Math.max(10, Math.round((STUB_BASE * STUB_SCALE) / 10) * 10);
   let ex = pin.x, ey = pin.y;
   if (side === 'left') ex = pin.x - stub;
@@ -1015,34 +1177,30 @@ for (let ci = 0; ci < connList.length; ci++) {
   else if (side === 'top') ey = pin.y + stub;
   else if (side === 'bottom') ey = pin.y - stub;
   else ex = pin.x + stub;
-
-  // 网络符号放在引出线端点；rotation 由符号方向决定
-  //  - 引出线水平（left/right）→ 符号需旋转 90/270 使引脚朝向器件
-  //  - 引出线垂直（top/bottom）→ rotation 0（电源朝上/地朝下）
   const horizontal = (side === 'left' || side === 'right');
   let rotation = 0;
   if (horizontal) rotation = (side === 'left') ? 90 : 270;
-  else rotation = (isGnd ? 0 : 180);   // 引脚在下方(向上引出)→180；向下引出→0
+  else rotation = (isGnd ? 0 : 180);
 
   let wireOk = false, flagOk = false;
   try {
     const w = await eda.sch_SourcePrimitiveWire.add({
       projectId: projectUuid, schematicName: schName, pageName,
-      line: [pin.x, pin.y, ex, ey], net });
+      line: [pin.x, pin.y, ex, ey], net: f.net });
     wireOk = !!w?.ok;
-  } catch (e) { errors.push(`wire ${des}.${pinKey}: ${e && e.message}`); }
+  } catch (e) { errors.push(`wire ${f.des}.${f.pin}: ${e && e.message}`); }
   try {
-    const f = await eda.sch_SourcePrimitiveComponent.addNetFlag({
+    const r2 = await eda.sch_SourcePrimitiveComponent.addNetFlag({
       projectId: projectUuid, schematicName: schName, pageName,
-      type, net, x: ex, y: ey, rotation });
-    flagOk = !!f?.ok;
-  } catch (e) { errors.push(`flag ${des}.${pinKey}: ${e && e.message}`); }
-  connSteps.push({ des, pinKey, net, side, seg: [pin.x, pin.y, ex, ey], rotation, wireOk, flagOk });
+      type, net: f.net, x: ex, y: ey, rotation });
+    flagOk = !!r2?.ok;
+  } catch (e) { errors.push(`flag ${f.des}.${f.pin}: ${e && e.message}`); }
+  connSteps.push({ des: f.des, pinKey: f.pin, net: f.net, side, seg: [pin.x, pin.y, ex, ey], rotation, wireOk, flagOk });
 }
 log('connect', { total: connSteps.length,
-  wireFail: connSteps.filter(c => !c.wireOk).length,
+  routedNets: routed.routed, flagPins: connSteps.length,
+  wireFail: [...wireOkBy.values()].filter(v => !v).length + connSteps.filter(c => !c.wireOk).length,
   flagFail: connSteps.filter(c => !c.flagOk).length });
-await eda.sch_SourceDocument.waitForPersistReady(projectUuid, 60000);
 await sleep(1800);
 
 // ---------- 5. 网表校验 + 原理图 DRC ----------
