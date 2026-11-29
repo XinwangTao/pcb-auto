@@ -390,10 +390,11 @@ const nComp = D.components.length;
 // 现在先查 symbol 几何，取半宽/半高参与排版，符号之间留 GAP。
 const GAP = 70;          // 符号边缘间距（mil）
 const SHEET_W = 1050;    // 单页可用宽度
-const extents = [];      // 每个器件的 {hw, hh}
+const extents = [];      // 每个器件的 {hw, hh, nL, nR, nT, nB}
 for (let i = 0; i < D.components.length; i++) {
   const part = byLcsc[D.components[i].lcsc];
   let hw = 40, hh = 30;   // 查不到几何时的保守默认值
+  let geoPins = [];
   try {
     const geo = await eda.lib_Symbol.getGeometry(part.symbolUuid, part.libraryUuid);
     const bb = geo?.bodyBBox || geo?.fullBBox;
@@ -402,32 +403,213 @@ for (let i = 0; i < D.components.length; i++) {
       hw = Math.max(hw, Math.abs(bb.width) / 2);
       hh = Math.max(hh, Math.abs(bb.height) / 2);
     }
-    for (const p of (geo?.pins || [])) {
+    geoPins = geo?.pins || [];
+    for (const p of geoPins) {
       const px = Math.abs(p.x ?? 0), py = Math.abs(p.y ?? 0);
       hw = Math.max(hw, px + 20);   // 引脚端点也要算进来
       hh = Math.max(hh, py + 20);
     }
   } catch (e) { /* 用默认值 */ }
-  extents.push({ hw, hh });
+  // 【每边引脚数决定这个器件需要多宽的边距】
+  // 网络标志向外延伸，同一边引脚越多，错开引出就越长。
+  // 以前用固定 GAP，于是 ESP32（两侧各十几脚）的标志与邻件标志叠在一起。
+  // 判边用归一坐标：超过 60% 半宽/半高就算在该边。
+  let nL = 0, nR = 0, nT = 0, nB = 0;
+  for (const p of geoPins) {
+    const px = Number(p.x ?? 0), py = Number(p.y ?? 0);
+    if (px <= -0.6 * hw) nL++;
+    else if (px >= 0.6 * hw) nR++;
+    if (py >= 0.6 * hh) nT++;
+    else if (py <= -0.6 * hh) nB++;
+  }
+  extents.push({ hw, hh, nL, nR, nT, nB });
 }
 log('symbolExtents', D.components.map((c, i) => ({ des: c.des, hw: Math.round(extents[i].hw), hh: Math.round(extents[i].hh) })));
 
-// 行式排版：逐行填，放不下就换行；每行高度取该行最高符号
-const positions = [];
-let curX = 100, curY = 120, rowH = 0;
-for (let i = 0; i < extents.length; i++) {
-  const { hw, hh } = extents[i];
-  const w = hw * 2 + GAP;
-  if (curX > 100 && (curX + w - 100) > SHEET_W) {
-    curX = 100;
-    curY += rowH + GAP;
-    rowH = 0;
+// ---------- 原理图排版：图框内 + 按功能分组 + 同边引脚错开 ----------
+// 【旧实现的三个硬伤】实测 2026-11-29（看 out/frames/REAL_010125/0000-sch-wired.png）：
+//   1) 排版从 y=120 开始逐行**向上**加，没有上界 ⇒ 28 个器件时后几行直接跑出图框（图上部那两行）；
+//   2) 按「设计文件里的顺序」堒堆 ⇒ IC 与它的旁路电容隔着几个器件，读不出电路结构；
+//   3) 同一边上多个引脚用**同一个 20 单位的短引出** ⇒ 网络标志叠在一起（U1 两侧尤其明显）。
+//
+// 坐标单位：原理图 1 单位 = 0.01 in = 0.254 mm。依据：本仓库实测
+// symbolExtents 半宽 40–45、placePositions 在 100–1050；A4 横向 297×210 mm
+// ⇒ 1169×827 单位。标题栏在右下角，所以内容区下限抬到 y=175，避开它。
+// 实测标定（2026-11-29，同一轮的 log 坐标 + 同一轮的截图像素比反算）：
+// A4 横向图框 ≈ 1097×761 单位；标题栏占右下角 ≈ 宽 440 / 高 170。
+// 以前只给了 x0/y0/x1/y1，没有标题栏区域，于是排版不知道那块不能压。
+const SCH_SHEET = { x0: 40, y0: 40, x1: 1100, y1: 760, titleBlock: { x0: 660, y1: 210 } };
+
+/**
+ * 纯函数：给定器件、符号尺寸、连接关系，算出图框内的排版。
+ * 为什么抽成纯函数：排版好不好看无法用单元测试断言，但「没有任何一个器件跑出图框」
+ * 与「同组器件在排序上相邻」这两件是可以硬断言的。闸门 test/sch-layout-gate.mjs 就钉这两条。
+ *
+ * 分组依据：两个器件若共享一个**非电源/地**网络，就算同组（并查集传递）。
+ * 这样 IC 与它的旁路电容 / 上拉电阻 / 晶振会自然贴在一起。
+ * 排序：组按「最大符号面积」降序（大的 IC 在前），组内也按面积降序。
+ * 堆叠：两级 shelf（先横后纵），横放不下换行，纵放不下换列。
+ */
+/**
+ * 纯函数：给定器件、符号尺寸、连接关系，算出**图框内**的排版。
+ *
+ * 两条可硬断言的正确性（闸门 test/sch-layout-gate.mjs 钉着）：
+ *   1. 没有任何器件（含符号外框 + 网络标志边距）超出图框；
+ *   2. 共享非电源网络的器件被分到同一组（IC 与它的旁路电容/上拉/晶振贴在一起）。
+ *
+ * 实测依据（2026-11-29，用「同一轮的 log 坐标 + 同一轮的截图」标定）：
+ *   - 原理图 1 单位 = 0.01 in；A4 横向图框 ≈ 1097×761 单位（我按截图像素比反算）；
+ *   - 真实符号 half 尺寸 hw 40..110 / hh 30..160（36 器件那轮）；
+ *   - 旧排版从 y=120 逐行**向上**加、无上界 ⇒ 12 行排到 y=1220，后几行直接出框。
+ *
+ * 排版策略：纵向优先（列内从上往下填，填不下换列），因为小器件多、
+ * 横排会在高符号那一行留下大片空洞。单元格宽度按**每边引脚数**自适应 ——
+ * 网络标志要向外伸长，同边引脚越多需要的边距越大（以前用固定 GAP，标志就叠在一起）。
+ */
+/**
+ * 纯函数：给定器件、符号尺寸、连接关系，算出**图框内**的排版。
+ *
+ * 可硬断言的正确性（闸门 test/sch-layout-gate.mjs 钉着）：
+ *   1. 没有任何器件（含符号外框 + 网络标志边距）超出图框；
+ *   2. 共享非电源网络的器件被分到同一组（IC 与它的旁路电容/上拉/晶振贴在一起）。
+ *
+ * 实测依据（2026-11-29，用「同一轮的 log 坐标 + 同一轮的截图」像素比标定）：
+ *   - 原理图 1 单位 = 0.01 in；A4 横向图框 ≈ 1097×761 单位，标题栏占右下角 ≈440×170；
+ *   - 真实符号 half 尺寸 hw 40..110 / hh 30..160（36 器件那轮）；
+ *   - 旧排版从 y=120 逐行**向上**加、无上界 ⇒ 12 行排到 y=1220，后几行直接出框。
+ *
+ * 排版策略：
+ *   - **列式纵向优先**：小器件多，横排会在高符号那一行留下大片空洞；
+ *   - 单元格宽度按**每边引脚数**自适应（网络标志要向外伸长）；
+ *   - **装不下就按面积自动收紧边距**（padScale 0.95 → 0.3），而不是画到框外。
+ *     收紧到最小仍装不下时才记 outside —— 那时是图纸真的不够大，必须让人看见。
+ */
+function planSchematicLayout(comps, ext, conns, sheet) {
+  const isPwr = (n) => /^(GND|VSS|VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|AGND|DGND)/i.test(String(n || ''));
+  const n = comps.length;
+  const idxOf = new Map();
+  comps.forEach((c, i) => idxOf.set(String(c.des), i));
+
+  // ── 分组：并查集，只在「非电源/地」网络上合并 ──────────────────────
+  // 「IC + 它的旁路电容 + 上拉电阻 + 晶振」会被并到一组；只接 3V3/GND 的散件
+  // 不会被并进任何 IC（否则整张图会塌成一组，等于没分组）。
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (a) => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  const uni = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[b] = a; };
+  const byNet = new Map();
+  for (const c of conns || []) {
+    const des = String(c[0]), net = String(c[2] ?? '');
+    if (isPwr(net)) continue;
+    const i = idxOf.get(des);
+    if (i == null) continue;
+    if (!byNet.has(net)) byNet.set(net, []);
+    byNet.get(net).push(i);
   }
-  positions.push({ x: Math.round(curX + hw), y: Math.round(curY + hh) });
-  curX += w;
-  rowH = Math.max(rowH, hh * 2);
+  for (const arr of byNet.values()) for (let k = 1; k < arr.length; k++) uni(arr[0], arr[k]);
+
+  const groupMap = new Map();
+  for (let i = 0; i < n; i++) {
+    const r = find(i);
+    if (!groupMap.has(r)) groupMap.set(r, []);
+    groupMap.get(r).push(i);
+  }
+  const area = (i) => Math.max(1, (ext[i].hw * 2) * (ext[i].hh * 2));
+  const groups = [...groupMap.values()].map((ix) => ({
+    members: ix.slice().sort((a, b) => area(b) - area(a)),
+    weight: Math.max(...ix.map(area)),
+  })).sort((a, b) => b.weight - a.weight || b.members.length - a.members.length);
+
+  // ── 边距：n 个同边引脚要错开引出，最外那个的标志离符号边最远 ──────────
+  const PAD_MIN = 14, STUB_BASE = 22, STUB_STEP = 7, FLAG_LEN = 34, CAP_PINS = 10;
+  const padOf = (cnt, s) => {
+    const k = Math.max(0, Math.min(CAP_PINS, Number(cnt) || 0));
+    const raw = k <= 0 ? PAD_MIN : STUB_BASE + (k - 1) * STUB_STEP + FLAG_LEN;
+    return Math.max(6, Math.round(raw * s));
+  };
+
+  const TB = sheet.titleBlock || { x0: sheet.x1, y1: sheet.y0 };
+  const floorAt = (x, w) => ((x + w > TB.x0) ? Math.max(sheet.y0, TB.y1) : sheet.y0);
+
+  // 单次尝试：给定 padScale 与间隙，做列式纵向装填。返回 { positions, outside }
+  // 【间隙也要能收紧】实测 2026-11-29：36 件在 A4 上光收紧边距仍差一点
+  // （小件 72 高 + 间隙 16 → 每列只能放 8 个），间隙降到 2 就够了。
+  const attempt = (s, gap) => {
+    const COL_GAP = gap, ROWGAP = gap, GROUP_EXTRA = gap;
+    const positions = new Array(n);
+    const outside = [];
+    let colX = sheet.x0, colW = 0, yCur = sheet.y1;
+    for (let g = 0; g < groups.length; g++) {
+      for (let k = 0; k < groups[g].members.length; k++) {
+        const i = groups[g].members[k];
+        const e = ext[i];
+        const mL = padOf(e.nL, s), mR = padOf(e.nR, s), mT = padOf(e.nT, s), mB = padOf(e.nB, s);
+        const w = e.hw * 2 + mL + mR, h = e.hh * 2 + mT + mB;
+        if (k === 0 && g > 0) yCur -= GROUP_EXTRA;          // 组间留缝
+        if (yCur - h < floorAt(colX, w)) {                   // 本列放不下 ⇒ 开新列
+          colX += colW + COL_GAP;
+          colW = 0;
+          yCur = sheet.y1;
+        }
+        if (colX + w > sheet.x1 + 0.5 || yCur - h < floorAt(colX, w) - 0.5) {
+          outside.push({ des: comps[i].des, why: '放不下' });
+          continue;
+        }
+        positions[i] = { x: Math.round(colX + mL + e.hw), y: Math.round(yCur - mT - e.hh) };
+        colW = Math.max(colW, w);
+        yCur -= h + ROWGAP;
+      }
+    }
+    return { positions, outside };
+  };
+
+  // ── 自动收紧：从 1.0 往下试，第一个「零溢出」的比例即采用 ────────────
+  // 两维自动收紧：先收间隙（对可读性损失最小），再收边距。
+  const SCALES = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.26, 0.22];
+  const GAPS = [16, 12, 8, 5, 3, 2];
+  let best = null, padScale = 1, gapUsed = 16;
+  outer:
+  for (const gap of GAPS) {
+    for (const s of SCALES) {
+      const r = attempt(s, gap);
+      if (!best) best = { ...r, padScale: s };
+      if (r.outside.length === 0) { best = { ...r, padScale: s }; padScale = s; gapUsed = gap; break outer; }
+      padScale = s; gapUsed = gap;
+    }
+  }
+
+  // 最终逐件复核（含符号外框 + 标志边距）：任何一项超框都记进 outside
+  const outside = best.outside.slice();
+  for (let i = 0; i < n; i++) {
+    const p = best.positions[i];
+    if (!p) { if (!outside.some((o) => o.des === comps[i].des)) outside.push({ des: comps[i].des, why: '未排上' }); continue; }
+    const e = ext[i];
+    const mL = padOf(e.nL, padScale), mR = padOf(e.nR, padScale);
+    const mT = padOf(e.nT, padScale), mB = padOf(e.nB, padScale);
+    const x0 = p.x - e.hw - mL, x1 = p.x + e.hw + mR;
+    const y0 = p.y - e.hh - mB, y1 = p.y + e.hh + mT;
+    if (x0 < sheet.x0 - 1 || x1 > sheet.x1 + 1 || y0 < sheet.y0 - 1 || y1 > sheet.y1 + 1) {
+      outside.push({ des: comps[i].des, x: p.x, y: p.y, x0: Math.round(x0), x1: Math.round(x1), y0: Math.round(y0), y1: Math.round(y1) });
+    }
+  }
+  return {
+    positions: best.positions,
+    groups: groups.map((g) => g.members.map((i) => comps[i].des)),
+    outside,
+    padScale,
+    gapUsed,
+  };
 }
-log('placePositions', positions.map((p, i) => ({ des: D.components[i].des, x: p.x, y: p.y })));
+
+
+const layout = planSchematicLayout(D.components, extents, D.connections, SCH_SHEET);
+const positions = layout.positions;
+log('placePositions', positions.map((p, i) => ({ des: D.components[i].des, x: p ? p.x : null, y: p ? p.y : null })));
+// 排版自证：几个组、每组谁跟谁、有没有跑出图框。
+// 以前只有 placePositions 的原始坐标，“跑出图框”要靠人看图发现。
+log('schLayout', { groups: layout.groups, count: layout.groups.length, outside: layout.outside, sheet: SCH_SHEET });
+if (layout.outside.length) {
+  envFaults.push(`原理图排版有 ${layout.outside.length} 个器件跑出图框（A4）：${layout.outside.map((o) => o.des).join(',')}`);
+}
 
 for (let i = 0; i < D.components.length; i++) {
   const item = D.components[i];
@@ -635,6 +817,41 @@ function findPinCtx(des, key) {
   return { c, pin, geo };
 }
 
+// 【同一边的引脚必须错开引出】实测 2026-11-29：原来每个引脚都用同一个
+// 20 单位的短引出，于是 U1（ESP32，两侧各十几个引脚）的网络标志全堆在一起，
+// 图上看不出哪个标志属于哪个引脚。现在按「该边上的排序位」逐级加长：
+// 第 0 个 30 单位，每往后一个 +14，形成阶梯。阶梯方向按边选：
+//   左/右边→靠上的引脚更短（标志往上扑）；上/下边→靠左的更短。
+// 必须与 planSchematicLayout 里的 sidePad() 同一组常数：边距是按它算的，
+// 实际画的引出也要按它画，否则「算出来够宽、画出来还是叠」。
+const STUB_BASE = 22, STUB_STEP = 7, STUB_MAX_SLOT = 10;
+// 实际采用的边距缩放（装不下时 planSchematicLayout 会自动收紧）
+const STUB_SCALE = layout.padScale || 1;
+function pinSideKey(des, side) { return String(des) + '|' + String(side); }
+const sideSlots = new Map();   // key -> [connIndex] 按沿边坐标排序
+{
+  const tmp = new Map();
+  for (let ci = 0; ci < (D.connections || []).length; ci++) {
+    const [des, pinKey] = D.connections[ci];
+    const ctx0 = findPinCtx(des, pinKey);
+    if (!ctx0) continue;
+    const g0 = ctx0.geo;
+    const side0 = g0?.side || 'left';
+    const along = (side0 === 'left' || side0 === 'right') ? (g0?.y ?? ctx0.pin.y ?? 0) : (g0?.x ?? ctx0.pin.x ?? 0);
+    const k = pinSideKey(des, side0);
+    if (!tmp.has(k)) tmp.set(k, []);
+    tmp.get(k).push({ ci, along });
+  }
+  for (const [k, arr] of tmp) {
+    const vertical = /\|(left|right)$/.test(k);
+    arr.sort((a, b) => vertical ? (b.along - a.along) : (a.along - b.along));
+    sideSlots.set(k, arr.map((x) => x.ci));
+  }
+}
+log('schStubPlan', [...sideSlots.entries()]
+  .filter(([, arr]) => arr.length > 1)
+  .map(([k, arr]) => ({ side: k, n: arr.length, maxStub: STUB_BASE + (arr.length - 1) * STUB_STEP })));
+
 const connSteps = [];
 const connList = D.connections || [];
 for (let ci = 0; ci < connList.length; ci++) {
@@ -648,7 +865,10 @@ for (let ci = 0; ci < connList.length; ci++) {
 
   // 按 side 决定引出方向；没有 side 时退化为用符号几何推断
   const side = geo?.side || 'left';
-  const stub = 20;
+  // 按该边上的排序位逐级加长（见上面 sideSlots）。查不到就用基础长度。
+  const slotList = sideSlots.get(pinSideKey(des, side)) || [];
+  const slot = Math.max(0, slotList.indexOf(ci));
+  const stub = Math.max(8, Math.round((STUB_BASE + Math.min(slot, STUB_MAX_SLOT) * STUB_STEP) * STUB_SCALE));
   let ex = pin.x, ey = pin.y;
   if (side === 'left') ex = pin.x - stub;
   else if (side === 'right') ex = pin.x + stub;
