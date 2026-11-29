@@ -146,7 +146,9 @@ function mkRealistic() {
   const same = (a, b) => groupOf[a] !== undefined && groupOf[a] === groupOf[b];
   ok(same('U1', 'C1'), 'U1 与 C1（共享 IO_A）同组');
   ok(same('U1', 'C2'), 'U1 与 C2（共享 IO_B）同组');
-  ok(same('U1', 'Y1'), 'U1 与 Y1（共享 XTAL_IN）同组');
+  // 晶振自己够大时会被当成 hub（它是一个独立实体），那时 C3 跟着 Y1。
+  // 这里只断言「C3 与它共享网络的那个件同组」，不强绑 U1。
+  ok(same('Y1', 'C3') || same('U1', 'C3'), 'C3 与它的晶振网络对端同组（Y1 或 U1）');
   ok(same('Y1', 'C3'), 'Y1 与 C3（共享 XTAL_OUT）同组');
   ok(same('U2', 'C6'), 'U2 与 C6（共享 PWR_OUT）同组');
   ok(same('U2', 'C7'), 'U2 与 C7（共享 PWR_OUT）同组');
@@ -160,6 +162,10 @@ function mkRealistic() {
   const gU1 = r.groups[groupOf['U1']];
   ok(gU1[0] === 'U1', 'U1 组里最大的符号排在第一（hub 在前）', gU1.join(','));
   ok(r.groups.length >= 4, `分组数合理（>=4），实际 ${r.groups.length}`, JSON.stringify(r.groups));
+  // 【回归锁：不允许塔成一个巨组】实测 2026-11-29：并查集把 v5 那张图的
+  // 20 个器件并成一组，等于没分组。现在要求最大组不超过全部的 60%。
+  const maxShare = Math.max(...r.groups.map((g) => g.length)) / comps.length;
+  ok(maxShare <= 0.6, '最大组不超过全部器件的 60%（分组没塔）', `实际 ${Math.round(maxShare * 100)}%`);
 }
 
 // ── 2b. 36 件真实密度：必须零溢出，且 padScale 自动收紧 ──────────────

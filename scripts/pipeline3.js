@@ -490,33 +490,60 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   const idxOf = new Map();
   comps.forEach((c, i) => idxOf.set(String(c.des), i));
 
-  // ── 分组：并查集，只在「非电源/地」网络上合并 ──────────────────────
-  // 「IC + 它的旁路电容 + 上拉电阻 + 晶振」会被并到一组；只接 3V3/GND 的散件
-  // 不会被并进任何 IC（否则整张图会塌成一组，等于没分组）。
-  const parent = Array.from({ length: n }, (_, i) => i);
-  const find = (a) => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
-  const uni = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[b] = a; };
-  const byNet = new Map();
+  // ── 分组：每个小件「认它连接最多的那个大件当 hub」──────────────────
+  // 【为什么不用并查集】实测 2026-11-29（v5 那轮）：并查集把它们并成了
+  // **20 个器件的一个巨组** —— 因为中间件（U3/U4/U5/USB1）把大家串连起来了，
+  // 传递一层就全连上。那等于没分组。
+  // 现在改成「归属」：先挑出 hub（面积大的），每个非 hub 只归给与它共享
+  // 非电源网络**最多**的那一个 hub；一个都不占的进「散件」组。
+  // 这样每个 IC 只带自己的旁路/上拉/晶振，不会把整张图吸成一团。
+  const area = (i) => Math.max(1, (ext[i].hw * 2) * (ext[i].hh * 2));
+  const areas = Array.from({ length: n }, (_, i) => area(i)).sort((a, b) => a - b);
+  const medArea = areas.length ? areas[Math.floor(areas.length / 2)] : 1;
+  const isHub = (i) => area(i) >= Math.max(medArea * 2, 4000);
+
+  // 每个器件在哪些非电源网络上
+  const netsOf = new Map();
   for (const c of conns || []) {
     const des = String(c[0]), net = String(c[2] ?? '');
     if (isPwr(net)) continue;
     const i = idxOf.get(des);
     if (i == null) continue;
-    if (!byNet.has(net)) byNet.set(net, []);
-    byNet.get(net).push(i);
+    if (!netsOf.has(i)) netsOf.set(i, new Set());
+    netsOf.get(i).add(net);
   }
-  for (const arr of byNet.values()) for (let k = 1; k < arr.length; k++) uni(arr[0], arr[k]);
+  const hubs = [];
+  for (let i = 0; i < n; i++) if (isHub(i)) hubs.push(i);
+  hubs.sort((a, b) => area(b) - area(a));
 
-  const groupMap = new Map();
+  const groupOf = new Map();          // i -> hub index（或 -1 表示散件组）
+  const orphans = [];
   for (let i = 0; i < n; i++) {
-    const r = find(i);
-    if (!groupMap.has(r)) groupMap.set(r, []);
-    groupMap.get(r).push(i);
+    if (hubs.includes(i)) { groupOf.set(i, i); continue; }
+    const mine = netsOf.get(i);
+    let bestHub = -1, bestScore = 0;
+    if (mine && mine.size) {
+      for (const h of hubs) {
+        const theirs = netsOf.get(h);
+        if (!theirs) continue;
+        let s = 0;
+        for (const net of mine) if (theirs.has(net)) s++;
+        // 同分时取面积更大的 hub（hubs 已按面积降序，所以不取等号即可）
+        if (s > bestScore) { bestScore = s; bestHub = h; }
+      }
+    }
+    if (bestHub >= 0) groupOf.set(i, bestHub); else { groupOf.set(i, -1); orphans.push(i); }
   }
-  const area = (i) => Math.max(1, (ext[i].hw * 2) * (ext[i].hh * 2));
-  const groups = [...groupMap.values()].map((ix) => ({
+
+  const bucket = new Map();
+  for (let i = 0; i < n; i++) {
+    const gid = groupOf.get(i);
+    if (!bucket.has(gid)) bucket.set(gid, []);
+    bucket.get(gid).push(i);
+  }
+  const groups = [...bucket.entries()].map(([gid, ix]) => ({
     members: ix.slice().sort((a, b) => area(b) - area(a)),
-    weight: Math.max(...ix.map(area)),
+    weight: gid < 0 ? 0 : area(gid),        // 散件组排最后
   })).sort((a, b) => b.weight - a.weight || b.members.length - a.members.length);
 
   // ── 边距：n 个同边引脚要错开引出，最外那个的标志离符号边最远 ──────────
