@@ -446,106 +446,23 @@ log('symbolExtents', D.components.map((c, i) => ({ des: c.des, hw: Math.round(ex
 //
 // 单位：1 单位 = 0.01 in（实测标定，见 out/_probe/SCHEMATIC-LAYOUT.md）。
 // 边距：左/下 40，右/上 69（右侧留装订边）。标题栏固定物理尺寸 440×170，钉在右下角。
-const SHEET_SIZES = (() => {
-  const PAGE = { A4: [1169, 827], A3: [1654, 1169], A2: [2339, 1654], A1: [3311, 2339] };
-  const out = {};
-  for (const [name, [w, h]] of Object.entries(PAGE)) {
-    const x1 = w - 69, y1 = h - 69;
-    out[name] = { x0: 40, y0: 40, x1, y1, titleBlock: { x0: x1 - 440, y1: 40 + 170 } };
-  }
-  return out;
-})();
-// 舒适阈值：padScale 低于它，说明边距已被压到标志会互相干扰的程度
-const SHEET_COMFORT = 0.85;
-
-/**
- * 纯函数：选最小够用的图幅。返回 { size, sheet, padScale, outside, tried }。
- * 判据是「零溢出 **且** 边距不需要压到 SHEET_COMFORT 以下」，即真正画得清。
- * 全都达不到时返回最大的那个（并如实带着它的 outside / padScale，不假装成功）。
- */
-function pickSheetSize(comps, ext, conns) {
-  const tried = [];
-  let best = null;
-  for (const size of ['A4', 'A3', 'A2', 'A1']) {
-    const sheet = SHEET_SIZES[size];
-    const r = planSchematicLayout(comps, ext, conns, sheet);
-    tried.push({ size, padScale: r.padScale, outside: r.outside.length });
-    if (!best) best = { size, sheet, ...r };
-    if (r.outside.length === 0 && r.padScale >= SHEET_COMFORT) {
-      return { size, sheet, padScale: r.padScale, outside: r.outside, tried };
-    }
-    // 保留「溢出最少、边距最松」的那个作为兜底
-    if (r.outside.length < best.outside.length
-      || (r.outside.length === best.outside.length && r.padScale > best.padScale)) {
-      best = { size, sheet, ...r };
-    }
-  }
-  return { size: best.size, sheet: best.sheet, padScale: best.padScale, outside: best.outside, tried };
-}
-
-const chosen = pickSheetSize(D.components, extents, D.connections);
-log('schSheet', { size: chosen.size, padScale: chosen.padScale, outside: chosen.outside.length, tried: chosen.tried });
-
-// 真的去改图幅。**必须先打开文档** —— 不打开时该 API 内部会报
-// `Cannot read properties of undefined (reading 'typeSymbols')`（实测 2026-11-29），
-// 一个和真实原因（文档没就绪）毫无关系的错误。
+// ── 图框：只能是 A4（EDA 没有更改纸张尺寸的 API）──────────────────
+// 尺寸来自实量（2026-11-29，`sch_Primitive.getPrimitivesBBox()` 量 A4 图桃元）：
+//   A4 图框 = 0..1170 × 0..825（1 单位 = 0.01 in）
+//   可用区 = 图框内收 40（左/下）/ 69（右/上，留装订边）；
+//   右下角标题栏 440×170 不许压。
 //
-// 【为什么「先读尺寸再决定改不改」是错的】实测 2026-11-29（v6a 那轮）：
-// 文档没打开时 `getCurrentSchematicPageInfo()` 拿不到 `titleBlockData`，读到 `null`，
-// 于是走进 `else` 分支记了一条 `unchanged: true` —— 图幅**根本没改**，
-// 而排版已经按 A3 算了。结果器件画在真实 A4 页面的外面，而 `outside` 检查却是绿的
-// （它拿 A3 的边界去比）。**量具和现实脱节，比没有量具更危险。**
-// 现在：先开文档 → 读 → 改 → **回读确认**，任一环节不对就把排版收回 A4 并压 envFaults。
-let pageChangeErr = null;
-{
-  let curSize = null;
-  let afterSize = null;
-  let changeErr = null;
-  try {
-    await eda.dmt_EditorControl.openDocument(pageUuid);
-    await eda.dmt_EditorControl.waitForDocumentReady(pageUuid, 60000);
-    await sleep(800);
-    const pi = await eda.dmt_Schematic.getCurrentSchematicPageInfo();
-    curSize = pi?.titleBlockData?.['Page Size']?.value || null;
-    if (!pi?.titleBlockData) {
-      changeErr = 'getCurrentSchematicPageInfo 没有 titleBlockData（文档没就绪？）';
-    } else if (curSize !== chosen.size) {
-      const tb = JSON.parse(JSON.stringify(pi.titleBlockData));
-      tb['Page Size'] = Object.assign({}, tb['Page Size'], { value: chosen.size });
-      const r = await eda.dmt_Schematic.modifySchematicPageTitleBlock({
-        projectId: projectUuid, schematicName: schName, pageName, titleBlockData: tb });
-      if (r !== true) changeErr = `modifySchematicPageTitleBlock 返回 ${JSON.stringify(r)?.slice(0, 80)}`;
-      await sleep(1000);
-      // 回读确认：API 说成功不等于真落地
-      const pi2 = await eda.dmt_Schematic.getCurrentSchematicPageInfo();
-      afterSize = pi2?.titleBlockData?.['Page Size']?.value || null;
-      if (afterSize !== chosen.size) {
-        changeErr = `回读仍是 ${afterSize}（期望 ${chosen.size}）`;
-      }
-    } else {
-      afterSize = curSize;
-    }
-  } catch (e) {
-    changeErr = String(e && e.message).slice(0, 160);
-  }
-  log('schPageSize', { from: curSize, to: chosen.size, after: afterSize, ok: !changeErr, err: changeErr });
-  if (changeErr) {
-    // 【不压 envFaults 的理由】改不动图幅不是「没能运行」—— 流水线照常跑完、
-    // 原理图照样画出来了，只是比理想图幅挤。压进 envFaults 会把退出码推到 2，
-    // 而 2 的含义是「没测成」，与事实不符。
-    // 但也**不能静默**：这条降级必须能被检索到，否则「为什么复杂板这么挤」无从查起。
-    pageChangeErr = changeErr;
-    log('schSheetDegraded', {
-      want: chosen.size, use: 'A4', why: changeErr,
-      note: 'EDA 没有暴露纸张尺寸 API；modifySchematicPageTitleBlock 只改标题栏文字、不改纸张',
-    });
-  }
-}
-
-// 排版用的图框必须**与页面真实尺寸一致**。改图幅失败时收回 A4，
-// 这样 outside 检查比的是真实边界，而不是一个不存在的页面。
-const SCH_SHEET = pageChangeErr ? SHEET_SIZES.A4 : chosen.sheet;
-if (pageChangeErr) log('schSheetFallback', { want: chosen.size, use: 'A4' });
+// 【为什么不做「自动换 A3」】拟过两条路，都是死路：
+//   1. `dmt_Schematic.modifySchematicPageTitleBlock` —— **彻底空操作**：
+//      返回 true，但连 `Company` 文本都没变（实测用 PROBE_时间戳验过）；
+//   2. `dmt_Schematic.createSchematicPage` —— 四种参数形状全部返回
+//      undefined 且页数不变 ⇒ 同样未通电。
+// 所以多页与大图幅都做不了，排版必须在 A4 内解决。
+// 确实放不下的设计由 `outside` 如实报出（见
+// test/sch-corpus-gate.mjs 的 A4_CAPACITY_EXCEEDED 登记表）。
+const SCH_SHEET = { x0: 40, y0: 40, x1: 1101, y1: 756, titleBlock: { x0: 661, y1: 210 } };
+log('schSheet', { size: 'A4', sheet: SCH_SHEET,
+  note: 'EDA 未暴露纸张尺寸 API，A3/多页均不可用' });
 
 /**
  * 纯函数：给定器件、符号尺寸、连接关系，算出图框内的排版。
@@ -653,16 +570,23 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     weight: gid < 0 ? 0 : area(gid),        // 散件组排最后
   })).sort((a, b) => b.weight - a.weight || b.members.length - a.members.length);
 
-  // ── 边距：**只需要「短引出 + 标志自身尺寸」**，与同边引脚数无关 ────────────
-  // 【量化过的结论】实测 2026-11-29（对比两种模型在全部 39 个设计上的面积）：
-  //   错开模型（按排序位逐级加长 7 单位）：ESP32 模组单元 521×467，
-  //     v6a（36 件）需 924k 而 A4 只有 763k ⇒ **121%，不可能**；
-  //   平齐模型（固定短引出）：单元 328×428，需 691k ⇒ 90.6%。
-  // 而原始代码的注释只要求「按引脚所在边(side)引出」—— 同边引脚
-  // 本来就在不同 y 上，平行引出不会重叠。错开是我上一轮在解决
-  // 一个**不存在**的重叠，代价是每个引脚多吃 7 单位。
-  const GAP_MIN = 12, STUB_BASE = 20, FLAG_LEN = 34;
-  const padOf = (cnt, s) => Math.max(6, Math.round(((Number(cnt) || 0) > 0 ? STUB_BASE + FLAG_LEN : GAP_MIN) * s));
+  // ── 边距：**短引出按比例缩，标志固定尺寸不缩** ──────────────────────────
+  // 【实测数据】2026-11-29 用 `sch_Primitive.getPrimitivesBBox()` 量的：
+  //   图框 A4      = 0..1170 × 0..825（1 单位 = 0.01 in）
+  //   netflag 图元 = 10 × 21 单位，相对锚点向外 ~20 单位，**且不随任何缩放变**
+  //   0603 元件体  = 21 × 17 单位
+  //
+  // 【上一版公式错在哪】原来写 `(STUB_BASE + FLAG_LEN) * s` —— 把「标志」也乘了缩放。
+  // 但标志是固定尺寸的图形，缩放只影响「引脚到标志之间那段短引出」：
+  //   s=1.0 时 54（过大 35%，白占面积，v6a 因此装不下）
+  //   s=0.3 时 16（过小，标志必然压到邻格 —— 这就是密集板看起来乱的原因）
+  // 正确公式：STUB * s + FLAG_EXT。s=1 → 40，s=0.3 → 26（比 16 宽，反而更清楚）。
+  const GAP_MIN = 12, STUB_BASE = 20;
+  const FLAG_EXT = 20;          // 实测：netflag 相对锚点向外的延伸，固定不缩放
+  const padOf = (cnt, s) => Math.max(
+    Math.round((GAP_MIN) * s),
+    (Number(cnt) || 0) > 0 ? Math.round(STUB_BASE * s) + FLAG_EXT : Math.round(GAP_MIN * s),
+  );
 
   const TB = sheet.titleBlock || { x0: sheet.x1, y1: sheet.y0 };
   const floorAt = (x, w) => ((x + w > TB.x0) ? Math.max(sheet.y0, TB.y1) : sheet.y0);
@@ -691,31 +615,43 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     };
 
     if (mode === 'row') {
-      // 行式 + 高者优先
-      const ordered = groups.map((g) => ({
-        members: g.members.slice().sort((a, b) => cellOf(b).h - cellOf(a).h),
-        topH: Math.max(...g.members.map((i) => cellOf(i).h)),
-      })).sort((a, b) => b.topH - a.topH);
+      // 行式 **FFD（First-Fit Decreasing）**：按高度降序，每个单元塞进**第一个放得下**的行。
+      //
+      // 【为什么行高必须在创建时就定死】因为已按高度降序，一行里第一个放进去的
+      // 就是这一行最高的 —— 后面只会更矮。所以 `row.h = c.h` 在创建时就是终值，
+      // 后续行的 yTop 可以一次性算准。上一版在放置后再 `row.h = max(...)`，
+      // 于是「行高后来变高」把后面所有行的 yTop 算错，行与行重叠。
+      //
+      // 【为什么不能只往当前行放】纯 shelf 在 v6a 上级联失败：yTop 一旦掉到 y0 以下，
+      // 后面每个器件都「放不下」。实测 66.3% 的面积利用率却有 1 件排不上 ——
+      // 那不是面积不够，是装填器不会填缝。FFD 让「小件去填前面的缝隙」。
+      const ordered = [];
+      for (const g of groups) for (const i of g.members) ordered.push({ i, group: g });
+      ordered.sort((a, b) => cellOf(b.i).h - cellOf(a.i).h);
 
-      let x = sheet.x0, yTop = sheet.y1, rowH = 0;
-      for (let g = 0; g < ordered.length; g++) {
-        for (let k = 0; k < ordered[g].members.length; k++) {
-          const i = ordered[g].members[k];
-          const c = cellOf(i);
-          if (k === 0 && g > 0) x += GROUP_EXTRA;
-          if (x + c.w > sheet.x1 + 0.5 || yTop - c.h < floorAt(x, c.w) - 0.5) {
-            x = sheet.x0;
-            yTop -= rowH + ROWGAP;
-            rowH = 0;
-          }
-          if (x + c.w > sheet.x1 + 0.5 || yTop - c.h < floorAt(x, c.w) - 0.5) {
-            outside.push({ des: comps[i].des, why: '放不下' });
-            continue;
-          }
-          positions[i] = { x: Math.round(x + c.mL + c.hw), y: Math.round(yTop - c.mT - c.hh) };
-          x += c.w + GAPX;
-          rowH = Math.max(rowH, c.h);
+      const maxW = sheet.x1 - sheet.x0;
+      const rows = [];      // { yTop, h, usedW }
+      for (const { i } of ordered) {
+        const c = cellOf(i);
+        let row = null;
+        for (const r of rows) {
+          const need = r.usedW + (r.usedW > 0 ? GAPX : 0) + c.w;
+          if (need <= maxW + 0.5) { row = r; break; }
         }
+        if (!row) {
+          const prev = rows[rows.length - 1];
+          const yTop = prev ? prev.yTop - prev.h - ROWGAP : sheet.y1;
+          row = { yTop, h: c.h, usedW: 0 };     // 行高 = 本行第一个（也是最高）的单元高
+          rows.push(row);
+        }
+        const x = sheet.x0 + row.usedW + (row.usedW > 0 ? GAPX : 0);
+        // 标题栏禁区：这一行的横向区间不能压到标题栏
+        if (row.yTop - c.h < floorAt(x, c.w) - 0.5) {
+          outside.push({ des: comps[i].des, why: '放不下' });
+          continue;
+        }
+        positions[i] = { x: Math.round(x + c.mL + c.hw), y: Math.round(row.yTop - c.mT - c.hh) };
+        row.usedW = x - sheet.x0 + c.w;
       }
       return { positions, outside };
     }

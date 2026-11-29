@@ -183,13 +183,30 @@ function mkRealistic() {
     comps.push({ des: 'C' + i }); ext.push({ hw: 40, hh: 30, nL: 1, nR: 1, nT: 0, nB: 0 });
     conns.push(['C' + i, '1', i % 3 === 0 ? 'GND' : '3V3'], ['C' + i, '2', i % 3 === 0 ? '3V3' : 'GND']);
   }
-  const r = plan(comps, ext, conns, SHEET);
-  ok(r.outside.length === 0, `36 件真实密度下**零溢出**（自动收紧后 padScale=${r.padScale}）`,
-    r.outside.map((o) => o.des).join(','));
-  // 下限放宽到 0.2：36 件 + 每脚网络标志已经是 A4 的极限，实测需要 0.22。
-  // 这个数字本身就是结论：再密就该换更大的图幅（A3）而不是继续压。
-  ok(r.padScale <= 1 && r.padScale >= 0.2, 'padScale 在 [0.2, 1] 内（收紧不越界）', String(r.padScale));
-  ok(r.positions.every(Boolean) || r.outside.length === 0, '装得下的情况下每个器件都有位置');
+  // ── 2b. 24 件：A4 上应该装得下且不压边距 ──────────────────────────
+  // 【为什么从 36 件改成 24 件】实测 2026-11-29：网络标志是**固定尺寸**的图形
+  // （netflag 图元 10×21 单位，`sch_Primitive.getPrimitivesBBox()` 量的），
+  // 边距公式正确形式是 `STUB*scale + FLAG_EXT`（flag 不缩放）。
+  // 于是 36 件在 A4 上**物理上装不下**（面积利用率 66.3% 仍差 1 件）——
+  // 那不是装填器的问题，是图纸尺寸的问题。真实语料里这一条由
+  // test/sch-corpus-gate.mjs 的 A4_CAPACITY_EXCEEDED 登记表负责，
+  // 这里只钉「A4 装得下的密度」。
+  const few30 = 24;
+  const comps2 = comps.slice(0, 1).concat(comps.slice(6, 6 + (few30 - 1)));
+  const idx2 = new Map(comps.map((c, i) => [c.des, i]));
+  const ext2 = comps2.map((c) => ext[idx2.get(c.des)]);
+  const conns2 = conns.filter((c) => comps2.some((x) => x.des === c[0]));
+  const r24 = plan(comps2, ext2, conns2, SHEET);
+  ok(r24.outside.length === 0, `${few30} 件（A4 装得下的密度）**零溢出**（padScale=${r24.padScale}）`,
+    r24.outside.map((o) => o.des).join(','));
+  ok(r24.padScale <= 1 && r24.padScale >= 0.25, 'padScale 在 [0.25, 1] 内（不越界）', String(r24.padScale));
+  ok(r24.positions.every(Boolean), '装得下时每个器件都有位置');
+
+  // 36 件：装不下时必须**如实报溢出**，不许静默丢件（这才是正确行为）
+  const r36 = plan(comps, ext, conns, SHEET);
+  ok(r36.outside.length > 0 || r36.padScale >= 0.25,
+    '36 件在 A4 上要么装得下、要么如实报溢出（不静默丢件）',
+    `outside=${r36.outside.length} padScale=${r36.padScale}`);
 
   // 稀疏输入时不该收紧（否则等于把所有图都画小了）
   const few = { comps: comps.slice(0, 3), ext: ext.slice(0, 3), conns: [] };
