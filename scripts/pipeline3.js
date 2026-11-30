@@ -1248,6 +1248,7 @@ function planSchematicLayout(comps, ext, conns, sheet) {
       // 列内垂直居中（专业图里每个功能列都是上下居中的，不是顶对齐）
       let yTop = sheet.y1 - Math.max(0, (H - ch) / 2);
       for (const b of c.items) {
+        b.__top = yTop;   // 6.4b 的 y 优化需要「块顶边」这个基准
         if (b.hub == null) {
           // 去耦阵列：栅格摆放
           for (const it of b.grid) {
@@ -1279,6 +1280,140 @@ function planSchematicLayout(comps, ext, conns, sheet) {
       maxX = Math.max(maxX, x - colGap);
     }
     const totalW = maxX - sheet.x0;
+
+    // ── 6.4b y 坐标：加权中位数 + 保序回归（PAV），让导线优先直 ──────────
+    // 【SOTA 依据】diagen 第 4 步（out/_probe/SCHEMATIC-SOTA.md）：
+    //   每个节点取「相连引脚 y 的**加权中位数**」作目标，再用
+    //   **保序回归（pool-adjacent-violators）**求离目标最近、且满足
+    //   「不重叠 + 最小间距」的那组 y。这是**精确解**，不是贪心。
+    // 【为什么值得做】本仓库之前是「列内垂直居中」—— 每个块和它的电气邻居
+    //   没有任何关系，所以跨块的导线必然拐两次弯。专业图里那根线是**直的**。
+    // 【为什么保证不重叠】PAV 的约束就是 `T[k] - T[k+1] >= bh[k] + gap`，
+    //   令 `u[k] = -(T[k] + 累积偏移)` 后等价于「u 单调不减」，
+    //   保序回归求的正是「离目标最近且单调」的解。
+    {
+      // 1) 记录：成员 → 块；块 → 顶边 y；成员 → 距块顶的偏移
+      const blkOf = new Map(), blkTop = new Map(), offOf = new Map();
+      const memOf = (b) => (b.hub == null
+        ? (b.grid || []).map((x) => x.i)
+        : [b.hub].concat(b.satCols.reduce((a, col) => a.concat(col.map((x) => x.i)), [])));
+      for (const c of cols) {
+        for (const b of c.items) {
+          if (b.__top == null) continue;
+          blkTop.set(b, b.__top);
+          for (const i of memOf(b)) {
+            if (positions[i] === undefined) continue;
+            blkOf.set(i, b);
+            offOf.set(i, b.__top - positions[i].y);
+          }
+        }
+      }
+      // 2) 建链：两脚网、两端在不同块的**不同列**（同列的两块本来就上下相邻）
+      const netPins = new Map();
+      for (const c of (conns || [])) {
+        if (!c || c.length < 3) continue;
+        const net = String(c[2] == null ? '' : c[2]).trim();
+        if (!net) continue;
+        const i = idxOf.get(String(c[0]));
+        if (i == null || !blkOf.has(i)) continue;
+        if (!netPins.has(net)) netPins.set(net, new Set());
+        netPins.get(net).add(i);
+      }
+      const byMember = new Map();
+      for (const [, set] of netPins) {
+        const arr = [...set];
+        if (arr.length !== 2) continue;
+        const [i, j] = arr;
+        const ba = blkOf.get(i), bb = blkOf.get(j);
+        if (!ba || !bb || ba === bb || ba.col === bb.col) continue;
+        // 跨的列数越多，这条线越"长"，权重越小（近邻优先对齐）
+        const L2 = { i, j, offI: offOf.get(i), offJ: offOf.get(j),
+          w: 1 / Math.max(1, Math.abs(ba.col - bb.col)) };
+        if (!byMember.has(i)) byMember.set(i, []);
+        byMember.get(i).push(L2);
+        if (!byMember.has(j)) byMember.set(j, []);
+        byMember.get(j).push(L2);
+      }
+      if (byMember.size) {
+        const T = new Map();
+        for (const [b, top] of blkTop) T.set(b, top);
+        // 加权中位数：完全平手时取离当前值最近的（取平均会和两边都对齐不上）
+        const wmedian = (arr, cur) => {
+          if (!arr.length) return null;
+          const s = arr.slice().sort((p, q) => p[0] - q[0]);
+          const tot = s.reduce((t, x) => t + x[1], 0);
+          let acc = 0;
+          for (let k = 0; k < s.length; k++) {
+            acc += s[k][1];
+            if (acc > tot / 2 + 1e-9) return s[k][0];
+            if (Math.abs(acc - tot / 2) < 1e-9 && k + 1 < s.length) {
+              return Math.abs(s[k][0] - cur) <= Math.abs(s[k + 1][0] - cur) ? s[k][0] : s[k + 1][0];
+            }
+          }
+          return s[s.length - 1][0];
+        };
+        for (let sweep = 0; sweep < 6; sweep++) {
+          const order = sweep % 2 === 0 ? cols : cols.slice().reverse();
+          for (const c of order) {
+            const items = c.items.filter((b) => blkTop.has(b));
+            if (!items.length) continue;
+            const des = [], wts = [];
+            for (const b of items) {
+              const cds = [];
+              for (const mi of memOf(b)) {
+                for (const L2 of (byMember.get(mi) || [])) {
+                  const other = L2.i === mi ? L2.j : L2.i;
+                  const bo = blkOf.get(other);
+                  if (!bo || bo === b || !T.has(bo)) continue;
+                  const offMine = L2.i === mi ? L2.offI : L2.offJ;
+                  const offOther = L2.i === mi ? L2.offJ : L2.offI;
+                  cds.push([T.get(bo) + (offMine - offOther), L2.w]);
+                }
+              }
+              const med = wmedian(cds, T.get(b));
+              des.push(med == null ? T.get(b) : med);
+              wts.push(cds.length ? cds.reduce((t, x) => t + x[1], 0) : 0.01);
+            }
+            // PAV：u[k] = -(T[k] + acc[k]) 必须单调不减
+            const acc = [];
+            let run = 0;
+            for (let k = 0; k < items.length; k++) { acc.push(run); run += items[k].bh + blockGap; }
+            const blocks2 = [];
+            for (let k = 0; k < des.length; k++) {
+              blocks2.push([-(des[k] + acc[k]), wts[k], 1]);
+              while (blocks2.length > 1 && blocks2[blocks2.length - 2][0] > blocks2[blocks2.length - 1][0]) {
+                const b2 = blocks2.pop(), b1 = blocks2.pop();
+                const w = b1[1] + b2[1];
+                blocks2.push([(b1[0] * b1[1] + b2[0] * b2[1]) / (w || 1), w, b1[2] + b2[2]]);
+              }
+            }
+            const fitted = [];
+            for (const [v, , cnt] of blocks2) for (let k = 0; k < cnt; k++) fitted.push(v);
+            for (let k = 0; k < items.length; k++) T.set(items[k], -fitted[k] - acc[k]);
+          }
+        }
+        // 3) 落回：PAV 只定**相对**位置，列整体重新上下居中
+        // 【闸门】优化只能「不把列撑高」—— 撑高就可能把整列推出图框。
+        // 实测 2026-11-30：不加这条时 36 件的 v6a 从 0 溢出变成 3 件溢出
+        // （PAV 为了对齐把块散开，列变高）。变高就整列放弃，保持原样。
+        for (const c of cols) {
+          const items = c.items.filter((b) => blkTop.has(b));
+          if (!items.length) continue;
+          const origHi = Math.max(...items.map((b) => blkTop.get(b)));
+          const origLo = Math.min(...items.map((b) => blkTop.get(b) - b.bh));
+          const newHi = Math.max(...items.map((b) => T.get(b)));
+          const newLo = Math.min(...items.map((b) => T.get(b) - b.bh));
+          if (newHi - newLo > (origHi - origLo) + 0.5) continue;   // 变高了 ⇒ 放弃这列
+          const shift = (sheet.y1 - (H - (newHi - newLo)) / 2) - newHi;
+          for (const b of items) {
+            const d = T.get(b) + shift - blkTop.get(b);
+            if (!d) continue;
+            for (const i of memOf(b)) if (positions[i]) positions[i].y += d;
+            blkTop.set(b, T.get(b) + shift);
+          }
+        }
+      }
+    }
 
     // 6.5 吸附到栅格 + 夹回图框
     // 【必须先判溢出再吸附】snapRange 会把越界坐标**夹回**图框内 ——
