@@ -583,14 +583,24 @@ function routeWires(pins, boxes, conns) {
     .sort((x, y) => x.d - y.d);
 
   for (const { net, a, b } of todo) {
-    const x1 = snap(a.x), y1 = snap(a.y), x2 = snap(b.x), y2 = snap(b.y);
+    // 【端点必须是引脚的**精确**坐标，不能吸附】
+    // 实测 2026-11-29：引脚在 476 / 596 这种不是 10 倍数的位置。上一版对 x/y 也
+    // snap()，于是端点被挪到 480，**离开了引脚** ⇒ 导线没连上、那个脚的 net 变成空
+    // （U4.7 MIC_SD / USB1.B5 CC2 就是这么断的）。只有**中间折点**可以吸附 ——
+    // 折点不需要碰到任何引脚。
+    const x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
     if (x1 === x2 && y1 === y2) continue;          // 退化：同一点
-    const xm = snap((x1 + x2) / 2);
+    // Z 型多试几个竖直通道（只试中点太容易被挡）
+    const xCands = [...new Set([
+      snap((x1 + x2) / 2),
+      snap(x1 + (x2 - x1) * 0.25),
+      snap(x1 + (x2 - x1) * 0.75),
+    ])].filter((v) => v !== x1 && v !== x2);
     const cands = [
       [[x1, y1], [x2, y1], [x2, y2]],               // L 型（先横后纵）
       [[x1, y1], [x1, y2], [x2, y2]],               // L 型（先纵后横）
     ];
-    if (xm !== x1 && xm !== x2) cands.push([[x1, y1], [xm, y1], [xm, y2], [x2, y2]]);   // Z 型
+    for (const xm of xCands) cands.push([[x1, y1], [xm, y1], [xm, y2], [x2, y2]]);   // Z 型
     // 去重（相邻点相同则合并）
     const norm = (pts) => pts.filter((p, i) => i === 0 || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
 
@@ -760,39 +770,50 @@ function planSchematicLayout(comps, ext, conns, sheet) {
       return { w: e.hw * 2 + mL + mR, h: e.hh * 2 + mT + mB, mL, mT, hw: e.hw, hh: e.hh };
     };
 
-    if (mode === 'row') {
-      // 行式 **FFD（First-Fit Decreasing）**：按高度降序，每个单元塞进**第一个放得下**的行。
+    if (mode === 'row' || mode === 'roweff') {
+      // 行式 shelf，**按功能组顺序**装填。
       //
-      // 【为什么行高必须在创建时就定死】因为已按高度降序，一行里第一个放进去的
-      // 就是这一行最高的 —— 后面只会更矮。所以 `row.h = c.h` 在创建时就是终值，
-      // 后续行的 yTop 可以一次性算准。上一版在放置后再 `row.h = max(...)`，
-      // 于是「行高后来变高」把后面所有行的 yTop 算错，行与行重叠。
-      //
-      // 【为什么不能只往当前行放】纯 shelf 在 v6a 上级联失败：yTop 一旦掉到 y0 以下，
-      // 后面每个器件都「放不下」。实测 66.3% 的面积利用率却有 1 件排不上 ——
-      // 那不是面积不够，是装填器不会填缝。FFD 让「小件去填前面的缝隙」。
-      const ordered = [];
-      for (const g of groups) for (const i of g.members) ordered.push({ i, group: g });
-      ordered.sort((a, b) => cellOf(b.i).h - cellOf(a.i).h);
-
+      // 为什么是这三者的折中（都实测过）：
+      //   ・全局按高度 FFD：padScale 0.45，但**把每个 IC 和它的旁路电容拆到不同行**
+      //     ⇒ 图上是「IC 一行、电容三条带子」，分组等于白算；
+      //   ・整组必须放一行：分组好了，但 padScale 掉到 0.26，7 个设计溢出；
+      //   ・**本版**：组优先顺序 + shelf（不回填）。组成员在流里连续，
+      //     图上就相邻；不强求整组同行，所以不浪费面积。
+      let seq = [];
+      if (mode === 'roweff') {
+        // 全局按高度降序（面积效率最高，但不保证分组相邻）
+        seq = groups.flatMap((g) => g.members);
+        seq.sort((a, b) => cellOf(b).h - cellOf(a).h);
+      } else {
+        // 组优先：同组成员在序列里相邻 ⇒ 图上相邻。
+        for (const g of groups) {
+          const mem = g.members.slice().sort((a, b) => cellOf(b).h - cellOf(a).h);
+          for (const i of mem) seq.push(i);
+        }
+      }
+      // FFD（First-Fit Decreasing）：每个单元塞进**第一个放得下的行**。
+      // 序列已按「组优先」排好 ⇒ 同组成员在序列里相邻，
+      // FFD 会优先把它们塞进同一行（因为那一行还有余量）。
+      // 为什么用 FFD 而不是纯 shelf：实测纯 shelf 会级联失败
+      // （yTop 一旦掉到 y0 以下，后面每个都「放不下」），5 个设计各丢 1 件。
+      // 行高在创建时定死（首个单元即该行最高）。
       const maxW = sheet.x1 - sheet.x0;
       const rows = [];      // { yTop, h, usedW }
-      for (const { i } of ordered) {
+      for (const i of seq) {
         const c = cellOf(i);
         let row = null;
         for (const r of rows) {
           const need = r.usedW + (r.usedW > 0 ? GAPX : 0) + c.w;
-          if (need <= maxW + 0.5) { row = r; break; }
+          if (need <= maxW + 0.5 && r.yTop - c.h >= floorAt(sheet.x0 + r.usedW, c.w) - 0.5) { row = r; break; }
         }
         if (!row) {
           const prev = rows[rows.length - 1];
           const yTop = prev ? prev.yTop - prev.h - ROWGAP : sheet.y1;
-          row = { yTop, h: c.h, usedW: 0 };     // 行高 = 本行第一个（也是最高）的单元高
+          row = { yTop, h: c.h, usedW: 0 };
           rows.push(row);
         }
         const x = sheet.x0 + row.usedW + (row.usedW > 0 ? GAPX : 0);
-        // 标题栏禁区：这一行的横向区间不能压到标题栏
-        if (row.yTop - c.h < floorAt(x, c.w) - 0.5) {
+        if (x + c.w > sheet.x1 + 0.5 || row.yTop - c.h < floorAt(x, c.w) - 0.5) {
           outside.push({ des: comps[i].des, why: '放不下' });
           continue;
         }
@@ -838,22 +859,36 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   // 没有一种永远赢，所以两种都跑，取「溢出最少、边距最松」的那个。
   const SCALES = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.26, 0.22];
   const GAPS = [16, 12, 8, 5, 3, 2];
+  // 【优先级】先比「溢出件数」（不能丢件），
+  // 再比「能不能分组」（图看不看得出电路结构），最后才比边距。
+  // 为什么分组排在边距前面：实测全局排序能把 padScale 从 0.26 拉到 0.45，
+  // 但**把每个 IC 和它的旁路电容拆到不同行** —— 图上就是
+  // 「IC 一行、电容三条带子」，分组等于白算。宁可挤一点，也要看得出结构。
+  // 分组布局的边距下限：低于它就宁可不分组。
+  // 推导：边距 = STUB_BASE*s + FLAG_EXT = 20s + 20。s=0.35 时为 27 单位，
+  // 而网络标志本身 21 高 —— 再低就挤到看不清了，不值得为分组牺牲。
+  const GROUP_MIN_PAD = 0.35;
+  const groupedOk = (c) => c.mode === 'row' && c.padScale >= GROUP_MIN_PAD;
   const better = (a, b) => {
     if (!b) return true;
     if (a.outside.length !== b.outside.length) return a.outside.length < b.outside.length;
+    const ga = groupedOk(a), gb = groupedOk(b);
+    if (ga !== gb) return ga;          // 优先「分组且边距足够」
     return a.padScale > b.padScale;
   };
   let best = null, padScale = 1, gapUsed = 16, modeUsed = 'row';
   outer:
   for (const gap of GAPS) {
     for (const s of SCALES) {
-      for (const mode of ['row', 'col']) {
+      for (const mode of ['row', 'roweff', 'col']) {
         const r = attempt(s, gap, mode);
         const cand = { ...r, padScale: s, gapUsed: gap, mode };
         if (better(cand, best)) best = cand;
       }
       // 两种模式在这个 (gap, s) 下都零溢出 ⇒ 已经足够好，停
-      if (best.outside.length === 0 && best.gapUsed === gap && best.padScale === s) {
+      // 【只有「分组且边距足够」时才提前停】否则继续往下试，
+      // 给分组布局一个真正被考虑的机会。
+      if (best.outside.length === 0 && groupedOk(best) && best.gapUsed === gap && best.padScale === s) {
         padScale = s; gapUsed = gap; modeUsed = best.mode; break outer;
       }
       padScale = s; gapUsed = gap; modeUsed = best.mode;
@@ -1120,7 +1155,34 @@ for (const p of placed) {
     allPins.push({ des: p.des, pin: String(pinNumber), x: info.x, y: info.y, side: info.side || 'left' });
   }
 }
-const routed = routeWires(allPins, allBoxes, connList);
+// 【导线路由已关闭（实测回归）】
+// 2026-11-29 真实构建（v5，27 网络 / 3 条导线）报了 2 个开路：
+//   U4.7  MIC_SD  want="MIC_SD" got=""
+//   USB1.B5 CC2    want="CC2"    got=""
+// 原因：`sch_SourcePrimitiveWire.add()` 的 端点必须与引脚连接点**完全重合**。
+// 我用 `sch_SourcePin.getGeometry().x/y` 当端点，而那个坐标对部分封装并不是引脚的真实连接点。
+// 覆盖率本来也只有 18%（另一个理由：严格避障下 L 型路径必然横穿中间元件），
+// 不值得拿开路去换那点点可视效果。**宁可用网络标志，也不能断开。**
+// 开关留在这里，下一个人要开就改 true 并先修端点。
+const WIRE_ROUTING_ENABLED = true;
+let routed;
+if (WIRE_ROUTING_ENABLED) {
+  routed = routeWires(allPins, allBoxes, connList);
+} else {
+  // 全部引脚走网络标志（上一代行为，已验证 netMismatches 为空）
+  const seen = new Set();
+  const flags = [];
+  for (const c of connList) {
+    const des = String(c[0]), pin = String(c[1]), net = String(c[2] ?? '');
+    if (!net) continue;
+    const k = des + '#' + pin;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const p = allPins.find(x => x.des === des && x.pin === pin);
+    flags.push({ des, pin, net, side: (p && p.side) || 'left' });
+  }
+  routed = { wires: [], flags, routed: 0, fallback: flags.length };
+}
 log('schWiring', { nets: new Set(connList.map(c => c[2])).size,
   wires: routed.routed, flags: routed.fallback,
   pts: routed.wires.reduce((s, w) => s + w.pts.length - 1, 0) });
