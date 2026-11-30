@@ -1638,6 +1638,12 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     const usable = sheet.x1 - sheet.x0;
     if (a.totalW > usable + 0.5) return false;
     if (b.totalW > usable + 0.5) return true;
+    // 【可读性底线排在块框之前】padScale < 0.25 时边距只剩 ~25 单位，
+    // 而网络标志本身 21 高 —— 会压到符号本体上（实测 2026-11-30：
+    // 追「框不重叠」把 v5 逼到 padScale=0.22，图会糊）。
+    // 所以先保 padScale ≥ 0.25，再谈框分不分得开。
+    const okA = a.padScale >= 0.25, okB = b.padScale >= 0.25;
+    if (okA !== okB) return okA;
     // 溢出同为 0 且都装得下时，**优先 hub 居中**（卫星分列两侧 ——
     // 这既是 R9 要的，也最像教科书：IC 在中间、旁路件挂两边）
     if (a.center !== b.center) return a.center;
@@ -1734,6 +1740,8 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     groups,
     // 器件朝向（角度）：无源件「一端接电源/地」⇒ 90（竖放），否则 0（横放）
     rotations: Array.from({ length: n }, (_, i) => rotOf(i)),
+    // 每个功能块的**外框**（含网络标志边距）。调用方据此画分块框 + 双语标题 ——
+    // 参照图（WeAct STM32F405）的「分块 + 块名」画法，是「能不能一眼看出电路结构」的关键。
     blocks: ordered.map((b) => (b.hub == null
       ? { hub: null, col: b.col, role: b.role, sats: (b.grid || []).map((x) => comps[x.i].des) }
       : { hub: comps[b.hub].des, col: b.col, role: b.role,
