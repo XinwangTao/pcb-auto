@@ -136,13 +136,27 @@ const dropped = rows.filter((r) => r.noPos > 0);
 ok(dropped.length === 0, '**每个设计的每个器件都排上了位置**（不许静默丢件）',
   dropped.map((r) => `${r.f}(${r.noPos})`).join(', '));
 
-// ── 1a. 元件值可见：已知缺陷，不做断言 ────────────────────
+// ── 1a. 元件值可见 + 标题栏：源码级回归锁 ──────────────────────────────
 // 实测 2026-11-29：原理图只显示位号、不显示值（10uF/1k）。
 // `sch_PrimitiveAttribute.modify(primitiveId, {valueVisible:true})` 在**已建好的工程**
 // 上确实能打开（渲染验证过），但在刚 `add()` 完的流水线里
 // `getAll()` 连续 5 次返回 0 条 —— 属性什么时候落盘还没测出来。
-// 这里**故意不写断言**：写一条永远红的断言只会教人忽略闸门。
-// 真正该做的是把它当作已知缺陷追下去（见 pipeline3.js 的 3.5 节注释）。
+// 所以「值真的显示出来了吗」这条**离线测不了**（离线没有画布），不能在这里断言；
+// 真实构建的 `valueVisible` / `titleBlock` 日志才是证据。
+//
+// 但「这段代码还在不在」可以钉住 —— 否则一次重构就会把它静默删掉，
+// 而所有离线闸门都是绿的（2026-11-30 就发生过：标题栏代码根本不存在，
+// 没有任何闸门发现）。这里只断言**调用形状**，不断言运行结果。
+{
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'pipeline3.js'), 'utf8');
+  ok(/log\('valueVisible'/.test(src),
+    '源码里有 valueVisible 的实现（元件值可见）—— 这条防的是静默删除，不是运行时行为');
+  // 标题栏：必须用**两参** modify 写属性图元（页面 API `modifySchematicPageTitleBlock` 是死的）
+  ok(/log\('titleBlock'/.test(src) && /sch_PrimitiveAttribute\.modify\(a\.primitiveId, patch\)/.test(src),
+    '源码里有标题栏写入（Title/Version/Drawed/Reviewed/Part Number/Company）—— 同一把锁');
+  ok(!/modifySchematicPageTitleBlock\s*\(/.test(src),
+    '没有回退到死接口 modifySchematicPageTitleBlock（它返回 true 但什么都不改）');
+}
 
 // ── 1b. 栅格对齐（离线可查的硬约束）────────────────────────────────
 // 为什么钉这一条：EDA 的 sch_Drc 会报 `NETOBJECTONGRID`。实测 2026-11-29

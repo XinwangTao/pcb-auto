@@ -39,9 +39,32 @@ FFD 让「小件去填前面的缝隙」：v6a 的 padScale 从 0.26 提到 **0.
 
 - `modifySchematicPageTitleBlock` —— 返回 `true`，但**连 `Company` 文本都没变**
   （用 `PROBE_<时间戳>` 验过），是彻底的空操作；
-- `createSchematicPage` —— **四种参数形状全部返回 `undefined` 且页数不变**。
+- `createSchematicPage` —— **四种参数形状全部返回 `undefined`**，页数不变。
 
 所以 A3 与多页都做不了，排版必须在 A4 内解决。
+
+> **2026-11-30 重要更正：标题栏不是死接口，只是走错了层。**
+> 上面第 1 条测的是**页面 API**（`dmt_Schematic.modifySchematicPageTitleBlock`），
+> 它确实是空操作。但标题栏的每个字段在**属性层**都是一个
+> `sch_PrimitiveAttribute`，全部挂在同一个父图元下（实测 `tbId=36ec83ef2c616d77`），
+> 用**两参** `sch_PrimitiveAttribute.modify(primitiveId, { value, valueVisible, x, y })`
+> 能真正写进去。实测读回（同一次调用内 before → after）：
+>
+> | key | before | after | valueVisible |
+> |---|---|---|---|
+> | `Company` | `嘉立创EDA` | `pcb-auto` | false → **true** |
+> | `Drawed` | `""` | `pcb-auto` | true（本来就 true，只是值为空） |
+> | `Reviewed` | `""` | `自动生成` | true |
+> | `Part Number` | `""` | `MIC-V5-001` | true |
+> | `Version` | `V1.0` | `V1.0` | false → **true** |
+> | `Name`（Title） | `""` | 设计名 | null → **true**（另给 x/y 才落到图面） |
+>
+> 真实构建日志（`out/ESP32S3_Wireless_Mic_V5-20261130-171147`）：
+> `titleBlock: {found: 32, wrote: ["Name","Version","Drawed","Reviewed","Part Number","Company"], failed: []}`
+>
+> 教训：**「某个 API 不改东西」不等于「这件事做不到」**——
+> 同一份数据往往有源数据层 / 画布层 / 页面层三套接口，死的是其中一层。
+> 判定死接口之前，先把 `sch_PrimitiveAttribute.getAll()` 的 key 列表打出来看一眼。
 
 ## 第四个改动：栅格对齐（警告 132 → 2）
 

@@ -1871,6 +1871,66 @@ try {
   }
 }
 
+// ---------- 5.6 标题栏：Title / Version / Drawed / Reviewed / Part Number / Company ----------
+// 【这一节推翻了仓库里「标题栏是死接口」的旧结论】2026-11-30 实测：
+//   `dmt_Schematic.modifySchematicPageTitleBlock` 确实是死的（返回 true，连 Company
+//   都不改），但**属性层是活的** —— 标题栏的每个字段都是一个
+//   `sch_PrimitiveAttribute`，全部挂在同一个父图元下（实测 tbId=36ec83ef2c616d77），
+//   用 `sch_PrimitiveAttribute.modify(primitiveId, { value, valueVisible, x, y })`
+//   能把值写进去。
+// 实测读回（同一次调用内 before → after）：
+//   Company       嘉立创EDA → pcb-auto     valueVisible false → true
+//   Drawed        ""        → pcb-auto     （本来就 true，只是值为空）
+//   Reviewed      ""        → 自动生成
+//   Part Number   ""        → MIC-V5-001
+//   Version       V1.0      → V1.0
+//   Name          ""        → 设计名（另给 x/y 让它落到图面上）
+//
+// 【为什么必须做】一张没有标题栏的原理图**不能当图纸用**：谁画的、哪一版、
+// 什么料号、什么时候出的，全都无从查起。这是「能不能交付」和「能不能看懂」的分界。
+//
+// 【为什么放在这里】属性图元只在页面真的就绪后才存在，而上面 5.5 节已经
+// openDocument + waitForDocumentReady 过了，正好复用这个窗口。
+{
+  let attrs = [];
+  for (let k = 1; k <= 4; k++) {
+    try { attrs = await eda.sch_PrimitiveAttribute.getAll(); } catch (e) { attrs = []; }
+    if ((attrs || []).length) break;
+    if (k < 4) await sleep(1200);
+  }
+  // 标题栏父图元：从 Company 那条反查（不写死 id —— 每个工程不一样）
+  const companyAttr = (attrs || []).find(a => String(a.key) === 'Company' && a.parentPrimitiveId);
+  const tbId = companyAttr ? companyAttr.parentPrimitiveId : null;
+  const tbAttrs = tbId ? (attrs || []).filter(a => a.parentPrimitiveId === tbId) : [];
+  const designName = String((D && (D.name || D.friendly)) || 'Schematic');
+  const FILL = {
+    Name: { value: designName, x: 700, y: 190 },
+    Version: { value: String((D && (D.version || D.rev)) || 'V1.0') },
+    Drawed: { value: 'pcb-auto' },
+    Reviewed: { value: '自动生成' },
+    'Part Number': { value: String((D && (D.partNumber || D.pn)) || designName) },
+    Company: { value: 'pcb-auto' },
+  };
+  const tbWrote = [], tbFail = [];
+  for (const [key, spec] of Object.entries(FILL)) {
+    const a = tbAttrs.find(x => String(x.key) === key);
+    if (!a) { tbFail.push(key + ':noAttr'); continue; }
+    const patch = { value: spec.value, valueVisible: true };
+    if (Number.isFinite(spec.x)) patch.x = spec.x;
+    if (Number.isFinite(spec.y)) patch.y = spec.y;
+    try {
+      // 两参形式才生效（与 5.5 节的 valueVisible 同一个签名）
+      const r = await eda.sch_PrimitiveAttribute.modify(a.primitiveId, patch);
+      if (r === undefined) tbFail.push(key + ':noEffect'); else tbWrote.push(key);
+    } catch (e) { tbFail.push(key + ':' + String(e && e.message).slice(0, 60)); }
+  }
+  log('titleBlock', { found: tbAttrs.length, wrote: tbWrote, failed: tbFail.slice(0, 6) });
+  if (!tbAttrs.length) {
+    // 读不到就要**说出来**，不能静默交一张没标题栏的图
+    log('titleBlockNone', { note: '找不到标题栏属性图元 —— 图纸字段会是空的', attrs: (attrs || []).length });
+  }
+}
+
 // ---------- 6. PCB 导入 + 板框 ----------
 phase('pcbImport');
 await waitDoc(pcbUuid, 120000);
