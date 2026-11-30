@@ -194,7 +194,7 @@ grep -o '"rulesApplied":false' out/*/_log*.json | wc -l   # 30
 
 **现象。** 板框在布局后被撑大，产物目录里的 `_run.json` 仍写着设计声明的原值。任何拿它当「本次实际板框」的下游都会比错对象。
 
-**代码位置。** `scripts/pipeline3.js:1249` `const bw0 = D.boardWidthMil || 1000, bh0 = D.boardHeightMil || 800;`——是 `const`，全文件 15 处引用里没有一处赋值，所以它**不可能**被回写。L716-795 的 `outlineFit` 在装不下时会扩板并算出 `outlineInfo`（`{ow, oh, stage:'expanded'}`，见 L769-790），但 `bw0`/`bh0` 一直是布局前的原值；L4468 与 L4524 写出的都还是 `bw0`/`bh0`。
+**代码位置。** `scripts/pipeline3.js:2315` `const bw0 = D.boardWidthMil || 1000, bh0 = D.boardHeightMil || 800;`——是 `const`，全文件 15 处引用里没有一处赋值，所以它**不可能**被回写。L2180-2260 的 `outlineFit` 在装不下时会扩板并算出 `outlineInfo`（`{ow, oh, stage:'expanded'}`，见 L2460-2555），但 `bw0`/`bh0` 一直是布局前的原值；L5010 与 L5070 写出的都还是 `bw0`/`bh0`。
 
 更有意思的是 L4462-4463 这两行注释自己打架：
 

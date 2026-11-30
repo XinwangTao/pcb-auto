@@ -117,7 +117,7 @@ const isError = result.exitCode === 2
 | 2 | `createProject` | `scripts/pipeline3.js:300` | 建工程 |
 | 3 | `createBoard` | `scripts/pipeline3.js:319` | 建板 |
 | 4 | `placeParts` | `scripts/pipeline3.js:382` | 放器件 / 应用 `_placement` |
-| 5 | `connect` | `scripts/pipeline3.js:929` | 连线 + 网络符号 |
+| 5 | `connect` | `scripts/pipeline3.js:2128` | 连线 + 网络符号 |
 | 6 | `netlistCheck` | `scripts/pipeline3.js:1043` | 网表一致性 |
 | 7 | `pcbImport` | `scripts/pipeline3.js:1081` | 原理图 → PCB |
 | 8 | `autoLayout` | `scripts/pipeline3.js:1112` | 自动布局 |
