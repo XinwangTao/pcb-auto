@@ -722,6 +722,7 @@ function routeWires(pins, boxes, conns) {
       chosen = pts;
       break;
     }
+
     if (!chosen) { whyFail.set(net, why); continue; }
 
     wires.push({ net, from: a.des, to: b.des, pts: chosen });
