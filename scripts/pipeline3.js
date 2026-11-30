@@ -422,7 +422,17 @@ for (let i = 0; i < D.components.length; i++) {
     if (py >= 0.6 * hh) nT++;
     else if (py <= -0.6 * hh) nB++;
   }
-  extents.push({ hw, hh, nL, nR, nT, nB });
+  // 【引脚偏移也必须带出来】块内引脚对齐（见 planSchematicLayout 第 6.4 节）要用
+  // 「引脚相对符号原点的 y」，而 `lib_Symbol.getGeometry()` 在**放置前**就能拿到它
+  // （实测 2026-11-30：pins[].{pinNumber,x,y,side,rotation,length}）。
+  // 以前只用了 hw/hh/四边引脚数，把最关键的「每个脚在哪」丢了 ——
+  // 于是卫星只能按固定间距竖排，和 hub 引脚毫无关系，块内导线必然拐弯。
+  const pinList = geoPins.map((p) => ({
+    n: String(p.pinNumber ?? p.pinName ?? ''),
+    x: Number(p.x ?? 0) || 0,
+    y: Number(p.y ?? 0) || 0,
+  }));
+  extents.push({ hw, hh, nL, nR, nT, nB, pins: pinList });
 }
 log('symbolExtents', D.components.map((c, i) => ({ des: c.des, hw: Math.round(extents[i].hw), hh: Math.round(extents[i].hh) })));
 
@@ -1047,7 +1057,67 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   // 19 件的用例也溢出 3 件。所以朝向进**搜索**：
   //   先试「教科书朝向」，装不下才退化成全部横放（宁可不好看，也得装下）。
   let ROTATE_SHUNT = true;
+  // 引脚对齐的回退计数（只在最后报一次 —— 放在 attempt 里会刷 8000+ 行日志）
+  let PIN_ALIGN_FALLBACK = 0;
   const rotOf = (i) => ((isHubIdx.has(i) || !ROTATE_SHUNT) ? 0 : (hasRailPin[i] ? 90 : 0));
+
+  // ── 4c. 引脚 y 偏移（旋转后）+ 块内对齐用的工具 ─────────────────────────
+  // 【为什么需要】SOTA（diagen 第 4 步）的 y 目标取「相连引脚的 y 中位数」。
+  // 本仓库之前卫星按「距块顶固定间距」竖排，和 hub 引脚毫无关系 ——
+  // 所以块内那根线（可布网里**大多数**）必然拐弯。
+  //
+  // 旋转换算：实测 rotation=90 时 pin(-20,0) → (0,-20)，即 (x,y) → (-y,x)，
+  // 所以「旋转后的 y」= 原来的 x。
+  const pinYOf = (i, net) => {
+    const e = ext[i] || {};
+    const rot = rotOf(i);
+    for (const c of (conns || [])) {
+      if (!c || c.length < 3) continue;
+      if (String(c[0]) !== String(comps[i].des)) continue;
+      if (String(c[2] == null ? '' : c[2]).trim() !== net) continue;
+      const pin = (e.pins || []).find((q) => q.n === String(c[1]));
+      if (!pin) continue;
+      return rot === 90 ? pin.x : pin.y;
+    }
+    return null;
+  };
+  // 两个器件共享的第一个局部网（GND 已排除；电源轨算，因为去耦电容就是靠它挂上去的）
+  const sharedNet = (a, b) => {
+    const A = localNets.get(a);
+    if (!A) return null;
+    for (const net of (localNets.get(b) || new Set())) if (A.has(net)) return net;
+    return null;
+  };
+  // 保序回归（PAV）：在「保持顺序 + 最小间距」约束下，取离目标最近的一组**中心 y**。
+  // 约束 `y[k] - y[k+1] >= (h[k]+h[k+1])/2 + gap` ⇒ 令 `u[k] = y[k] + 累积偏移`，
+  // 等价于「u 单调不增」；保序回归求的正是「离目标最近且单调」的解（精确解）。
+  const pavStack = (cells, desired, weights, gap) => {
+    const n2 = cells.length;
+    if (!n2) return [];
+    const acc = [];
+    let run = 0;
+    for (let k = 0; k < n2; k++) { acc.push(run); run += (k + 1 < n2 ? (cells[k].h + cells[k + 1].h) / 2 + gap : 0); }
+    const blocks2 = [];
+    for (let k = 0; k < n2; k++) {
+      blocks2.push([-(desired[k] + acc[k]), Math.max(1e-6, weights[k] || 1), 1]);
+      while (blocks2.length > 1 && blocks2[blocks2.length - 2][0] > blocks2[blocks2.length - 1][0]) {
+        const b2 = blocks2.pop(), b1 = blocks2.pop();
+        const w = b1[1] + b2[1];
+        blocks2.push([(b1[0] * b1[1] + b2[0] * b2[1]) / (w || 1), w, b1[2] + b2[2]]);
+      }
+    }
+    const fitted = [];
+    for (const [v, , cnt] of blocks2) for (let k = 0; k < cnt; k++) fitted.push(v);
+    const out = [];
+    let prev = null;
+    for (let k = 0; k < n2; k++) {
+      let y = -fitted[k] - acc[k];
+      if (prev != null) y = Math.min(y, prev - ((cells[k - 1].h + cells[k].h) / 2 + gap));
+      out.push(y);
+      prev = y;
+    }
+    return out;
+  };
 
   // ── 5. 边距 ───────────────────────────────────────────────────────────
   // 【边距到底在给什么留地方】给**网络标志**。标志是固定尺寸的图形
@@ -1264,16 +1334,62 @@ function planSchematicLayout(comps, ext, conns, sheet) {
         if (positions[b.hub] === undefined) {
           positions[b.hub] = { x: x + b.hc.w / 2, y: yTop - b.hc.h / 2 };
         }
+        // 【引脚对齐必须做重叠校验】实测 2026-11-30：R2(EN) 与 R3(BOOT) 是 U1 上
+        // 两个**相邻**的下拉电阻，各在自己的卫星列里对齐目标 —— 结果被挪到同一位置，
+        // 两个网络标志叠在一起 ⇒ 网表报 R2.2 want=EN got=BOOT（短路）。
+        // `pavStack` 只能保证**同列内**有序，管不了跨列。
+        // 做法：先把这一块所有卫星的解算完，逐对验重叠；任何一对重叠就**整块回退**
+        // 到「按固定间距竖排」的基准位（宁可拐弯，也不能短路）。
+        const solvedAll = [];      // [{i, c, x, y}]
         b.satCols.forEach((col, ci) => {
+          const satX = x + b.hc.w + (ci + 1) * blockGap + ci * b.satW + b.satW / 2;
+          const base = [];
           let ry = yTop;
-          for (const it of col) {
-            positions[it.i] = {
-              x: x + b.hc.w + (ci + 1) * blockGap + ci * b.satW + b.satW / 2,
-              y: ry - it.c.h / 2,
-            };
-            ry -= it.c.h + blockGap;
-          }
+          for (const it of col) { base.push(ry - it.c.h / 2); ry -= it.c.h + blockGap; }
+          const desired = [], wts = [];
+          const hubCenterY = yTop - b.hc.h / 2;
+          col.forEach((it, k) => {
+            const net = sharedNet(b.hub, it.i);
+            let d = null;
+            if (net != null) {
+              const hy = pinYOf(b.hub, net), sy = pinYOf(it.i, net);
+              if (hy != null && sy != null) d = hubCenterY + hy - sy;
+            }
+            desired.push(d == null ? base[k] : d);
+            // 能对齐的权重大；对不上的（只靠 GND 相连）几乎不动，免得乱挪
+            wts.push(d == null ? 0.05 : 1);
+          });
+          const solved = pavStack(col.map((q) => q.c), desired, wts, blockGap);
+          const yLo = yTop - b.bh, yHi = yTop;
+          col.forEach((it, k) => {
+            const half = it.c.h / 2;
+            let y = solved[k];
+            if (y + half > yHi) y = yHi - half;
+            if (y - half < yLo) y = yLo + half;
+            solvedAll.push({ i: it.i, c: it.c, hw: it.c.hw, hh: it.c.hh,
+              x: satX, y, baseY: base[k], baseX: satX });
+          });
         });
+        // 重叠判定：比**符号本体**（hw/hh），不能比 cell ——
+        // cell 含网络标志的边距，相邻件的边距本来就该重叠（那是留白，不是冲突）。
+        // 实测 2026-11-30：拿 cell 比时 v5 每一块都被判「重叠」，
+        // 对齐等于全关（pinAlignFallback 刷了 300+ 次）。
+        const overlap = (u, v) => Math.abs(u.x - v.x) < (u.hw + v.hw) - 0.5
+          && Math.abs(u.y - v.y) < (u.hh + v.hh) - 0.5;
+        let clash = false;
+        const hubCell = { i: b.hub, hw: b.hc.hw, hh: b.hc.hh, x: x + b.hc.w / 2, y: yTop - b.hc.h / 2 };
+        for (let u = 0; u < solvedAll.length && !clash; u++) {
+          if (overlap(solvedAll[u], hubCell)) clash = true;
+          for (let v = u + 1; v < solvedAll.length && !clash; v++) {
+            if (overlap(solvedAll[u], solvedAll[v])) clash = true;
+          }
+        }
+        if (clash) {
+          PIN_ALIGN_FALLBACK++;
+          for (const s2 of solvedAll) positions[s2.i] = { x: s2.baseX, y: s2.baseY };
+        } else {
+          for (const s2 of solvedAll) positions[s2.i] = { x: s2.x, y: s2.y };
+        }
         yTop -= b.bh + blockGap;
       }
       x += cw + colGap;
@@ -1483,6 +1599,8 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   // 而 `typeof` 对未声明变量是安全的。
   if (typeof log === 'function') {
     log('schOrient', { rotateShunt: best.rotate, padScale, outside: best.outside.length });
+    // 引脚对齐的采纳/回退：分母是「所有 (块 × 搜索档)」，回退多说明空间太挤
+    log('pinAlign', { fallback: PIN_ALIGN_FALLBACK });
   }
 
   // ── 8. 最终逐件复核（含符号外框 + 标志边距）────────────────────────────

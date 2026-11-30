@@ -207,7 +207,7 @@ function padOf(cnt, s) {
  * 引脚 key 直接取设计里 conns 引用到的那些（引脚号/引脚名都行），
  * 这样「恰好 2 脚的网络」才真的能进路由候选。
  */
-function synthPins(comps, ext, positions, conns) {
+function synthPins(comps, ext, positions, conns, rots) {
   const refKeys = new Map();               // des -> [pinKey]（首次出现顺序）
   for (const c of conns) {
     if (!Array.isArray(c) || c.length < 3) continue;
@@ -225,8 +225,26 @@ function synthPins(comps, ext, positions, conns) {
     const keys = refKeys.get(comps[i].des) || [];
     if (!keys.length) continue;
 
-    // 按四边容量把引脚下标分到边上；容量全 0 的符号（fixture 里 0402 就是 0）
-    // 退化成左右交替 —— 仍然保证每个引脚都在符号边界上。
+    // 【优先用真引脚偏移】fixture 现在带 `pins`（从 EDA 实量的
+    // `lib_Symbol.getGeometry().pins`）。原来这里只按四边**均分**，
+    // 那是几何上不存在的假引脚 —— 于是 R1 测的不是现实（实测两者差 1 条导线）。
+    // 【旋转】rotation=90 时 (x,y) → (-y,x)，照 layout 的约定。
+    const real = Array.isArray(e.pins) ? e.pins : [];
+    if (real.length) {
+      const rot = (rots && rots[i]) || 0;
+      for (const pin of real) {
+        const ox = rot === 90 ? -pin.y : pin.x;
+        const oy = rot === 90 ? pin.x : pin.y;
+        pins.push({
+          des: comps[i].des, pin: String(pin.n),
+          x: Math.round(p.x + ox), y: Math.round(p.y + oy),
+          side: pin.side || 'left',
+        });
+      }
+      continue;
+    }
+
+    // 回退：按四边容量把引脚下标分到边上；容量全 0 的符号退化成左右交替。
     const caps = [e.nL, e.nR, e.nT, e.nB];
     const capTotal = caps.reduce((a, b) => a + b, 0);
     const sideOf = [];
@@ -379,7 +397,7 @@ function measure(sheet, opts = {}) {
       const e = extR[i];
       boxes.push({ des: comps[i].des, x0: p.x - e.hw, y0: p.y - e.hh, x1: p.x + e.hw, y1: p.y + e.hh });
     }
-    const pins = synthPins(comps, extR, positions, conns);
+    const pins = synthPins(comps, extR, positions, conns, rots);
 
     let routed;
     try { routed = routeWires(pins, boxes, conns); }
