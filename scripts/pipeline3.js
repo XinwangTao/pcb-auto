@@ -1728,12 +1728,24 @@ const connSteps = [];
 // 引出长度取整到 10 的倍数，否则网络标志的锚点落在栅格外（实测 padScale=0.45 时 stub=9）。
 const STUB_BASE = 20;
 const STUB_SCALE = layout.padScale || 1;
+// 【电源符号 vs 网络标签：两个不同的 API，用错就会画出「信号网用电源箭头」】
+// 实测 2026-11-30：
+//   `sch_SourcePrimitiveComponent.addNetFlag({type:'Ground'|'Power', net, x, y, rotation})`
+//     —— 画的是**电源符号**（大箭头 + 网名），GND / 3V3 / 5V 这类全局电源该用它；
+//   `sch_SourcePrimitiveAttribute.addNetLabel({net, x, y, ...})`
+//     —— 画的是**网络标签**（小字 + 细引线），信号网该用它。
+//     返回 `{ok:true, value:{primitiveId, net}}`。
+// 上一版把 85 个标志**全部**画成电源箭头，包括 MIC_SD / I2C_SCL 这种信号 ——
+// 图上就是 85 个箭头，这是「看起来不像专业图」的一大来源。
+const RAIL_RE = /^(?:VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|VOUT|VREG|\+?\d+(?:\.\d+)?V)$/i;
 for (const f of routed.flags) {
   const ctx = findPinCtx(f.des, f.pin);
   if (!ctx) { errors.push(`pin missing ${f.des}.${f.pin}`); continue; }
   const { pin, geo } = ctx;
   const up = String(f.net).toUpperCase();
-  const isGnd = up.startsWith('GND') || up === 'VSS';
+  const isGnd = up.startsWith('GND') || up === 'VSS' || up === 'AGND' || up === 'DGND';
+  const isRail = !isGnd && RAIL_RE.test(up);
+  const isPower = isGnd || isRail;
   const type = isGnd ? 'Ground' : 'Power';
   const side = geo?.side || f.side || 'left';
   const stub = Math.max(10, Math.round((STUB_BASE * STUB_SCALE) / 10) * 10);
@@ -1756,14 +1768,44 @@ for (const f of routed.flags) {
     wireOk = !!w?.ok;
   } catch (e) { errors.push(`wire ${f.des}.${f.pin}: ${e && e.message}`); }
   try {
-    const r2 = await eda.sch_SourcePrimitiveComponent.addNetFlag({
-      projectId: projectUuid, schematicName: schName, pageName,
-      type, net: f.net, x: ex, y: ey, rotation });
-    flagOk = !!r2?.ok;
-  } catch (e) { errors.push(`flag ${f.des}.${f.pin}: ${e && e.message}`); }
-  connSteps.push({ des: f.des, pinKey: f.pin, net: f.net, side, seg: [pin.x, pin.y, ex, ey], rotation, wireOk, flagOk });
+    if (isPower) {
+      // 电源网：电源符号（大箭头）
+      const r2 = await eda.sch_SourcePrimitiveComponent.addNetFlag({
+        projectId: projectUuid, schematicName: schName, pageName,
+        type, net: f.net, x: ex, y: ey, rotation });
+      flagOk = !!r2?.ok;
+    } else {
+      // 信号网：网络标签（小字）—— 专业图里信号网就该是标签，不是箭头
+      const r2 = await eda.sch_SourcePrimitiveAttribute.addNetLabel({
+        projectId: projectUuid, schematicName: schName, pageName,
+        net: f.net, x: ex, y: ey, rotation });
+      flagOk = !!r2?.ok;
+      if (!flagOk) {
+        // 标签建不出来就退回电源符号：少一条标签可以，断网不行
+        const r3 = await eda.sch_SourcePrimitiveComponent.addNetFlag({
+          projectId: projectUuid, schematicName: schName, pageName,
+          type, net: f.net, x: ex, y: ey, rotation });
+        flagOk = !!r3?.ok;
+        if (flagOk) log('netLabelFallback', { des: f.des, pin: f.pin, net: f.net });
+      }
+    }
+  } catch (e) {
+    // 标签这条路抛异常也要能退回去，否则一个脚会把整张图的网表弄断
+    try {
+      const r3 = await eda.sch_SourcePrimitiveComponent.addNetFlag({
+        projectId: projectUuid, schematicName: schName, pageName,
+        type, net: f.net, x: ex, y: ey, rotation });
+      flagOk = !!r3?.ok;
+      log('netLabelErrFallback', { des: f.des, pin: f.pin, net: f.net,
+        m: String(e && e.message).slice(0, 100) });
+    } catch (e2) { errors.push(`flag ${f.des}.${f.pin}: ${e2 && e2.message}`); }
+  }
+  connSteps.push({ des: f.des, pinKey: f.pin, net: f.net, side, power: isPower,
+    seg: [pin.x, pin.y, ex, ey], rotation, wireOk, flagOk });
 }
 log('connect', { total: connSteps.length,
+  powerFlags: connSteps.filter((c) => c.power).length,
+  netLabels: connSteps.filter((c) => !c.power).length,
   routedNets: routed.routed, flagPins: connSteps.length,
   wireFail: [...wireOkBy.values()].filter(v => !v).length + connSteps.filter(c => !c.wireOk).length,
   flagFail: connSteps.filter(c => !c.flagOk).length });
