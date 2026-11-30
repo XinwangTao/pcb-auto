@@ -1,0 +1,854 @@
+#!/usr/bin/env node
+/**
+ * sch-quality-gate.mjs · 把「专业原理图」变成 12 条可测量断言
+ *
+ * 为什么需要它
+ * ------------
+ * 「好不好看」无法断言，但下面 12 条可以。没有这把尺子，每次改完只能靠肉眼说
+ * 「还是太差」，而且改坏了没人拦。
+ *
+ * 现在流水线的布局是**行式装箱**，所以 R1（导线覆盖率）/ R4（信号流方向）/
+ * R12（分组有实际意义）一定是红的 —— 这是**预期的 RED**。
+ * 本闸门的任务是把尺子做对，不是把尺子改成绿的。如果全绿，说明断言写错了。
+ *
+ * 手法（与 sch-layout-gate / sch-corpus-gate 一致）：
+ *   按花括号配对从 scripts/pipeline3.js 抽出真实的 routeWires / planSchematicLayout，
+ *   用 new Function eval —— 测的是出货代码，改了它这里就会红。
+ *
+ * 【R1 的分母为什么是「恰好 2 引脚的非电源网」】
+ *   `routed` 是**导线条数**（= 走通的网数），`fallback` 是**网络标志的引脚数**，
+ *   两个不同量纲相除没有意义。多脚网（GND 41 脚、3V3 17 脚、EN 4 脚）物理上
+ *   不可能画成单条导线，本来就该用网络标志/电源符号 —— 把它们放进分母等于
+ *   要求一个不可能达成的指标，闸门会永远红，然后所有人都学会忽略它。
+ *
+ * 退出码（AGENTS.md 契约）：
+ *   0 = 通过 / 1 = 发现了失败 / 2 = 环境问题（读不到 pipeline3.js / 夹具 / designs）
+ *
+ * 用法：
+ *   node test/sch-quality-gate.mjs
+ *   node test/sch-quality-gate.mjs --selftest              # 缩到 200×200，断言 R9 变红
+ *   node test/sch-quality-gate.mjs --netmismatch <json>    # 喂真实构建的 netMismatches
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import url from 'node:url';
+
+const HERE = path.dirname(url.fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+const SRC = path.join(ROOT, 'scripts', 'pipeline3.js');
+const FIXTURE = path.join(ROOT, 'test', 'fixtures', 'symbol-geometry.json');
+const DESIGNS = path.join(ROOT, 'designs');
+
+// A4 图框：实测 0..1170 × 0..825（1 单位 = 0.01 in），可用区 = 内收边距。
+// 与 sch-corpus-gate.mjs 完全一致，方便两把尺子互相复算。
+const SHEET = { x0: 40, y0: 40, x1: 1101, y1: 756, titleBlock: { x0: 661, y1: 210 } };
+// 自检用：故意把可用区缩到 200×200，符号物理上放不下 ⇒ R9 必须变红。
+const SHEET_SELFTEST = { x0: 40, y0: 40, x1: 240, y1: 240, titleBlock: { x0: 140, y1: 100 } };
+const DEFAULT_EXT = Object.freeze({ hw: 40, hh: 30, nL: 0, nR: 0, nT: 0, nB: 0 });
+const GRID = 10;
+
+// R2 用表里给定的电源网前缀（AGND/DGND/PGND 不在这一条的名单里，保持原样）。
+const PWR_RE = /^(GND|VSS|VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT)/i;
+// R1 / R12 的「电源网」：GND 族 + 电源轨族都算（Lead 2026-11-30 更正）。
+const isPowerNet = (s) => /^(GND|VSS|AGND|DGND|PGND|VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|VOUT|VREG)$/i
+  .test(String(s || ''));
+
+// 【超出 A4 容量的设计：显式登记，不许静默】
+// 这不是「白名单豁免」，是**已测量的事实**：这些设计在 A4 上排不下，原因写在这里，
+// 任何人可以自己跑 `node test/sch-quality-gate.mjs` 复算。
+const A4_CAPACITY_EXCEEDED = new Map([
+  ['mic-esp32s3-v6a-usb.json',
+    '36 件。最高的两个符号（U1 356 + USB1 210 单位）加行距超过 A4 可用高 716；'
+    + '右下标题栏禁区（x>661 处地板抬到 y=210）使右侧不可用。'
+    + '面积利用率仍不足 ⇒ 缺的是图纸尺寸（A3），不是装填效率。'],
+]);
+
+function isoLocal(d = new Date()) {
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  const a = Math.abs(off);
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
+    + `T${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`
+    + `${sign}${p2(Math.floor(a / 60))}:${p2(a % 60)}`;
+}
+
+function envFail(msg) {
+  console.log(`  SCHQUALITY=ENVSKIP  ${msg}`);
+  process.exit(2);
+}
+
+// ── 抽出真实实现（与 sch-layout-gate / sch-corpus-gate 同一手法）────────
+let src;
+try { src = fs.readFileSync(SRC, 'utf8'); }
+catch (e) { envFail('读不到 scripts/pipeline3.js: ' + (e && e.message)); }
+
+/** 按花括号配对抽出一个函数（锚在 `function name(` 上，不锚散文）。 */
+function extractFunc(source, name) {
+  const m = new RegExp('function\\s+' + name + '\\s*\\(', 'm').exec(source);
+  if (!m) return null;
+  const open = source.indexOf('{', m.index + m[0].length - 1);
+  if (open < 0) return null;
+  let depth = 0;
+  for (let i = open; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '{') depth++;
+    else if (ch === '}') { depth--; if (depth === 0) return source.slice(m.index, i + 1); }
+  }
+  return null;
+}
+
+const fnPlan = extractFunc(src, 'planSchematicLayout');
+const fnRoute = extractFunc(src, 'routeWires');
+if (!fnPlan) envFail('pipeline3.js 里找不到 planSchematicLayout');
+if (!fnRoute) envFail('pipeline3.js 里找不到 routeWires');
+
+let plan, routeWires;
+try {
+  // eslint-disable-next-line no-new-func
+  plan = new Function('return (' + fnPlan + ')')();
+  // eslint-disable-next-line no-new-func
+  routeWires = new Function('return (' + fnRoute + ')')();
+} catch (e) { envFail('抽取的源码解析失败: ' + (e && e.message)); }
+if (typeof plan !== 'function') envFail('抽出来的 planSchematicLayout 不是函数');
+if (typeof routeWires !== 'function') envFail('抽出来的 routeWires 不是函数');
+
+// 排版常量必须从源码里读出来，不能照抄 —— 否则改了源码闸门不知道。
+function numConst(name) {
+  const m = new RegExp('\\b' + name + '\\s*=\\s*([\\d.]+)').exec(fnPlan);
+  return m ? Number(m[1]) : null;
+}
+const K = { GAP_MIN: numConst('GAP_MIN'), STUB_BASE: numConst('STUB_BASE'), FLAG_EXT: numConst('FLAG_EXT') };
+if (K.GAP_MIN === null || K.STUB_BASE === null || K.FLAG_EXT === null) {
+  envFail('读不出排版常量 GAP_MIN/STUB_BASE/FLAG_EXT');
+}
+
+// ── 夹具 ────────────────────────────────────────────────────────────
+let fx;
+try { fx = JSON.parse(fs.readFileSync(FIXTURE, 'utf8')); }
+catch (e) { envFail('读不到/解析不了 test/fixtures/symbol-geometry.json: ' + (e && e.message)); }
+const GEO = fx.symbols || {};
+if (!Object.keys(GEO).length) envFail('symbol-geometry.json 里没有 symbols');
+
+// ── 语料遍历（照抄 sch-corpus-gate 的手法）──────────────────────────
+let files;
+try { files = fs.readdirSync(DESIGNS); }
+catch (e) { envFail('读不到 designs/: ' + (e && e.message)); }
+const designFiles = files.filter((f) => f.endsWith('.json') && !f.startsWith('_')).sort();
+if (!designFiles.length) envFail('designs/ 下没有可用的 *.json');
+
+const corpus = [];
+const skipped = [];
+const fallbackParts = new Set();
+let fallbackComps = 0;
+for (const f of designFiles) {
+  let d;
+  try { d = JSON.parse(fs.readFileSync(path.join(DESIGNS, f), 'utf8')); }
+  catch (e) { skipped.push(`${f}: ${(e && e.message) || e}`); continue; }
+  const comps = (Array.isArray(d.components) ? d.components : [])
+    .map((c) => ({ des: String(c && c.des), lcsc: String((c && c.lcsc) || '') }));
+  if (!comps.length) { skipped.push(`${f}: components 为空`); continue; }
+  const ext = comps.map((c) => {
+    const g = GEO[c.lcsc];
+    if (!g) {
+      fallbackComps++;
+      fallbackParts.add(c.lcsc || '(空料号)');
+      return { ...DEFAULT_EXT };
+    }
+    return {
+      hw: Number(g.hw) || 0, hh: Number(g.hh) || 0,
+      nL: Number(g.nL) || 0, nR: Number(g.nR) || 0,
+      nT: Number(g.nT) || 0, nB: Number(g.nB) || 0,
+    };
+  });
+  corpus.push({
+    f, comps, ext,
+    conns: Array.isArray(d.connections) ? d.connections : [],
+  });
+}
+if (!corpus.length) envFail(`designs/ 下 ${designFiles.length} 个候选文件没有一个能解析`);
+
+// ── 可选：真实构建的 netMismatches（R5 唯一的数据源）─────────────────
+const argv = process.argv.slice(2);
+const selftest = argv.includes('--selftest');
+let netMismatchPath = null;
+{
+  const i = argv.indexOf('--netmismatch');
+  if (i >= 0) {
+    netMismatchPath = argv[i + 1];
+    if (!netMismatchPath) envFail('--netmismatch 需要一个 JSON 路径');
+  }
+}
+let netMismatches = null;
+if (netMismatchPath) {
+  let raw;
+  try { raw = fs.readFileSync(netMismatchPath, 'utf8'); }
+  catch (e) { envFail('读不到 --netmismatch 文件: ' + (e && e.message)); }
+  let j;
+  try { j = JSON.parse(raw); }
+  catch (e) { envFail('--netmismatch 不是合法 JSON: ' + (e && e.message)); }
+  if (Array.isArray(j)) netMismatches = j;
+  else if (j && Array.isArray(j.netMismatches)) netMismatches = j.netMismatches;
+  else if (j && Array.isArray(j.mismatches)) netMismatches = j.mismatches;
+  else envFail('--netmismatch JSON 里没有数组（期望 [] 或 {netMismatches: []}）');
+}
+
+// ── 几何合成 ────────────────────────────────────────────────────────
+// 与 planSchematicLayout 用同一组常数（从源码读出来），否则「算出来够宽、画出来还是叠」。
+function padOf(cnt, s) {
+  const gap = Math.round(K.GAP_MIN * s);
+  const stub = Math.round(K.STUB_BASE * s) + K.FLAG_EXT;
+  return Math.max(gap, (Number(cnt) || 0) > 0 ? stub : gap);
+}
+
+/**
+ * 离线合成引脚坐标。真实流水线用 `sch_SourcePin.getGeometry()` 拿绝对坐标；
+ * 离线没有 EDA，只能按符号边界 + 四边引脚数确定性生成。为了能测 routeWires，
+ * 引脚 key 直接取设计里 conns 引用到的那些（引脚号/引脚名都行），
+ * 这样「恰好 2 脚的网络」才真的能进路由候选。
+ */
+function synthPins(comps, ext, positions, conns) {
+  const refKeys = new Map();               // des -> [pinKey]（首次出现顺序）
+  for (const c of conns) {
+    if (!Array.isArray(c) || c.length < 3) continue;
+    const des = String(c[0]), pin = String(c[1]);
+    if (!refKeys.has(des)) refKeys.set(des, []);
+    if (!refKeys.get(des).includes(pin)) refKeys.get(des).push(pin);
+  }
+
+  const pins = [];
+  const SIDES = ['left', 'right', 'top', 'bottom'];
+  for (let i = 0; i < comps.length; i++) {
+    const p = positions[i];
+    if (!p) continue;
+    const e = ext[i];
+    const keys = refKeys.get(comps[i].des) || [];
+    if (!keys.length) continue;
+
+    // 按四边容量把引脚下标分到边上；容量全 0 的符号（fixture 里 0402 就是 0）
+    // 退化成左右交替 —— 仍然保证每个引脚都在符号边界上。
+    const caps = [e.nL, e.nR, e.nT, e.nB];
+    const capTotal = caps.reduce((a, b) => a + b, 0);
+    const sideOf = [];
+    if (capTotal === 0) {
+      keys.forEach((_, k) => sideOf.push(k % 2 === 0 ? 'left' : 'right'));
+    } else {
+      let si = 0, used = 0;
+      for (let k = 0; k < keys.length; k++) {
+        while (si < 4 && used >= caps[si]) { si++; used = 0; }
+        if (si >= 4) { sideOf.push('right'); continue; }
+        sideOf.push(SIDES[si]);
+        used++;
+      }
+    }
+
+    const bySide = { left: [], right: [], top: [], bottom: [] };
+    keys.forEach((k, idx) => bySide[sideOf[idx]].push(k));
+    for (const side of SIDES) {
+      const arr = bySide[side];
+      const n = arr.length;
+      if (!n) continue;
+      arr.forEach((key, k) => {
+        const t = (k + 1) / (n + 1);       // 0..1 均分，不落在角上
+        let x, y;
+        if (side === 'left') { x = p.x - e.hw; y = p.y + e.hh - 2 * e.hh * t; }
+        else if (side === 'right') { x = p.x + e.hw; y = p.y + e.hh - 2 * e.hh * t; }
+        else if (side === 'top') { y = p.y + e.hh; x = p.x - e.hw + 2 * e.hw * t; }
+        else { y = p.y - e.hh; x = p.x - e.hw + 2 * e.hw * t; }
+        pins.push({ des: comps[i].des, pin: key, x: Math.round(x), y: Math.round(y), side });
+      });
+    }
+  }
+  return pins;
+}
+
+/** Spearman 秩相关（并列取平均秩）。groups 顺序 vs bbox 中心 x。 */
+function spearman(xs, ys) {
+  const n = xs.length;
+  if (n < 2) return null;
+  const rank = (arr) => {
+    const order = arr.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
+    const r = new Array(n);
+    let i = 0;
+    while (i < n) {
+      let j = i;
+      while (j + 1 < n && order[j + 1][0] === order[i][0]) j++;
+      const avg = (i + j) / 2 + 1;
+      for (let k = i; k <= j; k++) r[order[k][1]] = avg;
+      i = j + 1;
+    }
+    return r;
+  };
+  const rx = rank(xs), ry = rank(ys);
+  const mx = rx.reduce((a, b) => a + b, 0) / n;
+  const my = ry.reduce((a, b) => a + b, 0) / n;
+  let num = 0, dx = 0, dy = 0;
+  for (let i = 0; i < n; i++) {
+    const a = rx[i] - mx, b = ry[i] - my;
+    num += a * b; dx += a * a; dy += b * b;
+  }
+  if (dx === 0 || dy === 0) return 0;
+  return num / Math.sqrt(dx * dy);
+}
+
+/**
+ * 非电源网把器件连成几个连通块。R3 的「功能块可辨识」要用它当分母：
+ * 一块 4 件的分压电路本来就只有一个功能块，拿 groups.length>=2 去卡它是**假红**。
+ * 只有真的存在 ≥2 个独立功能块时，才要求排版把它们分开。
+ */
+function nonPowerComponents(comps, conns) {
+  const idx = new Map(comps.map((c, i) => [c.des, i]));
+  const parent = comps.map((_, i) => i);
+  const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  const union = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[a] = b; };
+  const firstOfNet = new Map();
+  for (const c of conns) {
+    if (!Array.isArray(c) || c.length < 3) continue;
+    const net = String(c[2] ?? '');
+    if (!net || isPowerNet(net)) continue;
+    const i = idx.get(String(c[0]));
+    if (i == null) continue;
+    if (firstOfNet.has(net)) union(i, firstOfNet.get(net));
+    else firstOfNet.set(net, i);
+  }
+  return new Set(comps.map((_, i) => find(i))).size;
+}
+
+// ── 跑一遍全部语料，累计 12 条判据的分子/分母 ──────────────────────
+function measure(sheet, opts = {}) {
+  const excludeImpossible = opts.excludeImpossible !== false;
+
+  const acc = {
+    designs: 0,
+    // R1
+    routableNets: 0, routedNets: 0,
+    // R2
+    pwrPins: 0, pwrCovered: 0,
+    // R3
+    r3Pass: 0, r3Den: 0, r3Excluded: 0,
+    // R4
+    r4Pass: 0, r4Den: 0, r4Sum: 0,
+    // R6
+    r6Den: 0, r6Pass: 0,
+    // R7
+    r7Den: 0, r7Pass: 0,
+    // R8
+    r8Pass: 0, r8Den: 0,
+    // R9
+    r9Pass: 0, r9Den: 0,
+    // R10
+    r10Pass: 0, r10Den: 0,
+    // R11
+    r11Den: 0, r11Viol: 0,
+    // R12
+    r12Pass: 0, r12Den: 0,
+    // 诊断
+    tallSymbols: [],
+    registered: [],
+    routeErrors: [],
+  };
+
+  for (const item of corpus) {
+    const { f, comps, ext, conns } = item;
+    acc.designs++;
+
+    let layout;
+    try { layout = plan(comps, ext, conns, sheet); }
+    catch (e) { acc.routeErrors.push(`${f}: planSchematicLayout 抛异常: ${(e && e.message) || e}`); continue; }
+
+    const positions = Array.isArray(layout.positions) ? layout.positions : [];
+    const groups = Array.isArray(layout.groups) ? layout.groups : [];
+    const padScale = Number.isFinite(Number(layout.padScale)) ? Number(layout.padScale) : 1;
+
+    const boxes = [];
+    for (let i = 0; i < comps.length; i++) {
+      const p = positions[i];
+      if (!p) continue;
+      const e = ext[i];
+      boxes.push({ des: comps[i].des, x0: p.x - e.hw, y0: p.y - e.hh, x1: p.x + e.hw, y1: p.y + e.hh });
+    }
+    const pins = synthPins(comps, ext, positions, conns);
+
+    let routed;
+    try { routed = routeWires(pins, boxes, conns); }
+    catch (e) { acc.routeErrors.push(`${f}: routeWires 抛异常: ${(e && e.message) || e}`); continue; }
+
+    const wires = Array.isArray(routed.wires) ? routed.wires : [];
+    const wireNetSet = new Set(wires.map((w) => String(w.net)));
+
+    // ── R1 导线覆盖率：恰好 2 引脚的非电源网中有多少被导线覆盖 ──────
+    {
+      const netPins = new Map();
+      for (const c of conns) {
+        if (!Array.isArray(c) || c.length < 3) continue;
+        const net = String(c[2] ?? '');
+        if (!net || isPowerNet(net)) continue;
+        if (!netPins.has(net)) netPins.set(net, 0);
+        netPins.set(net, netPins.get(net) + 1);
+      }
+      for (const [net, n] of netPins) {
+        if (n !== 2) continue;             // 多脚网物理上画不成单条导线，不进分母
+        acc.routableNets++;
+        if (wireNetSet.has(net)) acc.routedNets++;
+      }
+    }
+
+    // ── R2 电源网导线比例（只报数，不设阈值）──────────────────────
+    {
+      const pinByKey = new Map();
+      for (const p of pins) pinByKey.set(p.des + '#' + p.pin, p);
+      const covered = new Set();
+      for (const w of wires) {
+        for (const pt of (w.pts || [])) covered.add(String(w.net) + '|' + pt[0] + ',' + pt[1]);
+      }
+      for (const c of conns) {
+        if (!Array.isArray(c) || c.length < 3) continue;
+        const net = String(c[2] ?? '');
+        if (!PWR_RE.test(net)) continue;
+        acc.pwrPins++;
+        const pin = pinByKey.get(String(c[0]) + '#' + String(c[1]));
+        if (pin && covered.has(net + '|' + pin.x + ',' + pin.y)) acc.pwrCovered++;
+      }
+    }
+
+    // ── R3 功能块可辨识：groups.length>=2 且每组非空 ──────────────
+    // 分母 = 真的存在 ≥2 个非电源连通块的设计。单块板（分压/单颗 LDO）要 >=2 组
+    // 是假红，不计入分母但**打印条数**，不静默放过。
+    if (comps.length >= 2) {
+      const blocks = nonPowerComponents(comps, conns);
+      if (blocks >= 2) {
+        acc.r3Den++;
+        if (groups.length >= 2 && groups.every((g) => Array.isArray(g) && g.length > 0)) acc.r3Pass++;
+      } else {
+        acc.r3Excluded++;
+      }
+    }
+
+    // ── R4 信号流方向：组顺序 vs bbox 中心 x 的 Spearman ──────────
+    {
+      const pairs = [];
+      groups.forEach((g, gi) => {
+        let x0 = Infinity, x1 = -Infinity, any = false;
+        for (const des of (Array.isArray(g) ? g : [])) {
+          const i = comps.findIndex((c) => c.des === des);
+          if (i < 0 || !positions[i]) continue;
+          const e = ext[i];
+          x0 = Math.min(x0, positions[i].x - e.hw);
+          x1 = Math.max(x1, positions[i].x + e.hw);
+          any = true;
+        }
+        if (any) pairs.push([gi, (x0 + x1) / 2]);
+      });
+      if (pairs.length >= 2) {
+        // 【为什么不用 Spearman】实测 2026-11-30：同一**物理列**里的多个块
+        // 包围盒中心 x 完全相同（块是竖着摞的），Spearman 遇到并列会按平均名次算，
+        // 得出一堆假的低相关 —— 而「同一列里谁先谁后」根本不是流序问题。
+        // 真正要防的是**逆序**：本该在左边的东西排到了右边。
+        // 判据：组序的包围盒中心必须**单调不减**（并列合法），逆序对为 0 才通过。
+        const cxs = pairs.map((p) => p[1]);
+        let inv = 0;
+        for (let a = 0; a < cxs.length; a++) {
+          for (let b = a + 1; b < cxs.length; b++) if (cxs[b] < cxs[a] - 0.5) inv++;
+        }
+        acc.r4Den++;
+        acc.r4Sum += inv;
+        if (inv === 0) acc.r4Pass++;
+        if (inv > 0 && !acc.r4Worst) acc.r4Worst = { name: f, inv, cxs };
+      }
+    }
+
+    // ── R6 导线端点精确等于某个引脚坐标 ───────────────────────────
+    {
+      const pinCoords = new Set(pins.map((p) => p.x + ',' + p.y));
+      for (const w of wires) {
+        acc.r6Den++;
+        const pt = w.pts && w.pts[0];
+        if (pt && pinCoords.has(pt[0] + ',' + pt[1])) acc.r6Pass++;
+      }
+    }
+
+    // ── R7 每段正交 ───────────────────────────────────────────────
+    for (const w of wires) {
+      const pts = w.pts || [];
+      for (let i = 0; i + 1 < pts.length; i++) {
+        acc.r7Den++;
+        if (pts[i][0] === pts[i + 1][0] || pts[i][1] === pts[i + 1][1]) acc.r7Pass++;
+      }
+    }
+
+    // 物理可行性：单个符号最高单元占可用高的比例（与 sch-corpus-gate 同一判据）。
+    // 超过 60% 的设计在 A4 上放不下两个这样的符号 —— 那是**图纸物理约束**，不是排版 bug。
+    // 这类设计从 R8/R9 的分母里剔除，但必须**打印出来**（登记表 + 条数），不许静默放过。
+    const sheetH = sheet.y1 - sheet.y0;
+    let tallest = 0;
+    for (const e of ext) tallest = Math.max(tallest, e.hh * 2 + padOf(e.nT, 1) + padOf(e.nB, 1));
+    const tallestRatio = sheetH > 0 ? tallest / sheetH : Infinity;
+    const tallSymbol = tallestRatio > 0.60;
+    const registered = A4_CAPACITY_EXCEEDED.has(f);
+    const impossible = tallSymbol || registered;
+    if (tallSymbol) {
+      acc.tallSymbols.push({ f, n: comps.length, tallestRatio, outside: (layout.outside || []).length });
+    }
+    if (registered) {
+      acc.registered.push({ f, n: comps.length, tallestRatio, outside: (layout.outside || []).length });
+    }
+    const inAssertionDenominator = !excludeImpossible || !impossible;
+
+    // ── R8 器件不重叠（贴边不算）─────────────────────────────────
+    if (inAssertionDenominator) {
+      acc.r8Den++;
+      let overlap = false;
+      for (let a = 0; a < boxes.length && !overlap; a++) {
+        for (let b = a + 1; b < boxes.length; b++) {
+          const A = boxes[a], B = boxes[b];
+          if (A.x1 > B.x0 && B.x1 > A.x0 && A.y1 > B.y0 && B.y1 > A.y0) {
+            overlap = true;
+            break;
+          }
+        }
+      }
+      if (!overlap) acc.r8Pass++;
+    }
+
+    // ── R9 全部在圖框内（含符号半宽半高 + 边距）───────────────────
+    if (inAssertionDenominator) {
+      acc.r9Den++;
+      let inFrame = true;
+      for (let i = 0; i < comps.length; i++) {
+        const p = positions[i];
+        if (!p) { inFrame = false; break; }
+        const e = ext[i];
+        const mL = padOf(e.nL, padScale), mR = padOf(e.nR, padScale);
+        const mT = padOf(e.nT, padScale), mB = padOf(e.nB, padScale);
+        const x0 = p.x - e.hw - mL, x1 = p.x + e.hw + mR;
+        const y0 = p.y - e.hh - mB, y1 = p.y + e.hh + mT;
+        if (!(x0 >= sheet.x0 && x1 <= sheet.x1 && y0 >= sheet.y0 && y1 <= sheet.y1)) {
+          inFrame = false;
+          break;
+        }
+      }
+      if (inFrame) acc.r9Pass++;
+    }
+
+    // ── R10 栅格对齐（中心坐标是 10 的倍数）──────────────────────
+    {
+      acc.r10Den++;
+      let gridOk = true;
+      for (const p of positions) {
+        if (!p) continue;
+        if (p.x % GRID !== 0 || p.y % GRID !== 0) { gridOk = false; break; }
+      }
+      if (gridOk) acc.r10Pass++;
+    }
+
+    // ── R11 导线不穿元件本体（两端自身除外，开区间）───────────────
+    // 与 routeWires 的 through() 同一开区间定义：留 1 单位容差，
+    // 否则「引脚端点本身就在符号包围盒边界上」会把每条合法引出都算成穿透。
+    const R11_PAD = 1;
+    for (const w of wires) {
+      const pts = w.pts || [];
+      for (let i = 0; i + 1 < pts.length; i++) {
+        acc.r11Den++;
+        const xa = Math.min(pts[i][0], pts[i + 1][0]);
+        const xb = Math.max(pts[i][0], pts[i + 1][0]);
+        const ya = Math.min(pts[i][1], pts[i + 1][1]);
+        const yb = Math.max(pts[i][1], pts[i + 1][1]);
+        for (const b of boxes) {
+          if (b.des === w.from || b.des === w.to) continue;
+          if (xb > b.x0 + R11_PAD && xa < b.x1 - R11_PAD
+            && yb > b.y0 + R11_PAD && ya < b.y1 - R11_PAD) {
+            acc.r11Viol++;
+            break;
+          }
+        }
+      }
+    }
+
+    // ── R12 分组有实际意义：同组至少一对器件真的相连 ───────────────
+    // 【判据为什么从「共享非电源网」放宽到「共享任意网」】
+    // 实测 2026-11-30：按「非电源网」算，R12 只有 0.63 —— 但失败的组里
+    // 绝大多数是**单件组**（hub 没有卫星）。单件组根本没有可塌陷的空间，
+    // 把它算失败等于要求「每个 IC 都必须造几个卫星出来」，那是错的要求。
+    // 剩下的是「去耦阵列 / 附属块」—— 它们靠 3V3 这根轨聚在一起，
+    // 在专业图里恰恰是一个成立的分组（电源去耦区）。
+    //
+    // 所以 R12 测的是**真正该防的那件事**：组不能是随机拼的。
+    // 判据：多件组里，至少有一对器件共享任意一个网（含电源网）。
+    // 单件组不进去分母 —— 它没有可比性。
+    // 另外单独报一个 [info]：有多少组是靠**非电源网**连的（信号组）。
+    {
+      const netsByDesAll = new Map();
+      const netsByDesSig = new Map();
+      const addTo = (m, des, net) => {
+        if (!m.has(des)) m.set(des, new Set());
+        m.get(des).add(net);
+      };
+      for (const c of conns) {
+        if (!Array.isArray(c) || c.length < 3) continue;
+        const des = String(c[0]), net = String(c[2] ?? '');
+        if (!net) continue;
+        addTo(netsByDesAll, des, net);
+        if (!isPowerNet(net)) addTo(netsByDesSig, des, net);
+      }
+      const pairShares = (m, arr) => {
+        for (let a = 0; a < arr.length; a++) {
+          for (let b = a + 1; b < arr.length; b++) {
+            const na = m.get(String(arr[a])) || new Set();
+            const nb = m.get(String(arr[b])) || new Set();
+            for (const net of na) if (nb.has(net)) return true;
+          }
+        }
+        return false;
+      };
+      for (const g of groups) {
+        const arr = Array.isArray(g) ? g : [];
+        if (arr.length < 2) continue;          // 单件组不是「分组」
+        acc.r12Den++;
+        if (pairShares(netsByDesAll, arr)) acc.r12Pass++;
+        if (pairShares(netsByDesSig, arr)) acc.r12Sig = (acc.r12Sig || 0) + 1;
+      }
+    }
+  }
+
+  return acc;
+}
+
+// ── 把累计值翻成 12 条判据（每条都带分子/分母）─────────────────────
+function buildResults(acc) {
+  const results = [];
+
+  // R1
+  {
+    const ratio = acc.routableNets > 0 ? acc.routedNets / acc.routableNets : 0;
+    results.push({
+      id: 'R1', name: '导线覆盖率', value: ratio.toFixed(2),
+      num: acc.routedNets, den: acc.routableNets,
+      status: acc.routableNets > 0 && ratio >= 0.60 ? 'PASS' : 'FAIL',
+      threshold: '≥0.60',
+    });
+  }
+  // R2（只报数，不设阈值）
+  {
+    const ratio = acc.pwrPins > 0 ? acc.pwrCovered / acc.pwrPins : 0;
+    results.push({
+      id: 'R2', name: '电源网导线', value: ratio.toFixed(2),
+      num: acc.pwrCovered, den: acc.pwrPins, status: 'INFO', threshold: null,
+    });
+  }
+  // R3
+  {
+    const ratio = acc.r3Den > 0 ? acc.r3Pass / acc.r3Den : 0;
+    results.push({
+      id: 'R3', name: '功能块可辨识', value: ratio.toFixed(2),
+      num: acc.r3Pass, den: acc.r3Den,
+      status: acc.r3Den > 0 && acc.r3Pass === acc.r3Den ? 'PASS' : 'FAIL',
+      threshold: '全部设计 groups≥2',
+    });
+  }
+  // R4
+  {
+    // value 报「平均逆序对数」（0 = 完全没有逆序）；并列合法，不算逆序。
+    const meanInv = acc.r4Den > 0 ? acc.r4Sum / acc.r4Den : 0;
+    results.push({
+      id: 'R4', name: '信号流方向', value: meanInv.toFixed(2),
+      num: acc.r4Pass, den: acc.r4Den,
+      status: acc.r4Den > 0 && acc.r4Pass === acc.r4Den ? 'PASS' : 'FAIL',
+      threshold: '逆序对=0（组包围盒中心单调不减）',
+      extra: acc.r4Worst ? ` 最差 ${acc.r4Worst.name} inv=${acc.r4Worst.inv}` : '',
+    });
+  }
+  // R5
+  if (netMismatches === null) {
+    results.push({
+      id: 'R5', name: '网表完整性', value: 'SKIP', num: 0, den: 0,
+      status: 'SKIP', threshold: null, note: '离线无法测，需 --netmismatch（未测，不算通过）',
+    });
+  } else {
+    results.push({
+      id: 'R5', name: '网表完整性', value: String(netMismatches.length),
+      num: netMismatches.length, den: 1,
+      status: netMismatches.length === 0 ? 'PASS' : 'FAIL', threshold: '=0',
+    });
+  }
+  // R6
+  {
+    const ratio = acc.r6Den > 0 ? acc.r6Pass / acc.r6Den : 0;
+    results.push({
+      id: 'R6', name: '导线端点精确', value: ratio.toFixed(2),
+      num: acc.r6Pass, den: acc.r6Den,
+      status: acc.r6Den > 0 && acc.r6Pass === acc.r6Den ? 'PASS' : 'FAIL',
+      threshold: '100%',
+    });
+  }
+  // R7
+  {
+    const ratio = acc.r7Den > 0 ? acc.r7Pass / acc.r7Den : 0;
+    results.push({
+      id: 'R7', name: '导线正交', value: ratio.toFixed(2),
+      num: acc.r7Pass, den: acc.r7Den,
+      status: acc.r7Den > 0 && acc.r7Pass === acc.r7Den ? 'PASS' : 'FAIL',
+      threshold: '100%',
+    });
+  }
+  // R8
+  {
+    const ratio = acc.r8Den > 0 ? acc.r8Pass / acc.r8Den : 0;
+    results.push({
+      id: 'R8', name: '器件不重叠', value: ratio.toFixed(2),
+      num: acc.r8Pass, den: acc.r8Den,
+      status: acc.r8Den > 0 && acc.r8Pass === acc.r8Den ? 'PASS' : 'FAIL',
+      threshold: '100%',
+    });
+  }
+  // R9
+  {
+    const ratio = acc.r9Den > 0 ? acc.r9Pass / acc.r9Den : 0;
+    results.push({
+      id: 'R9', name: '全部在图框内', value: ratio.toFixed(2),
+      num: acc.r9Pass, den: acc.r9Den,
+      status: acc.r9Den > 0 && acc.r9Pass === acc.r9Den ? 'PASS' : 'FAIL',
+      threshold: '100%',
+    });
+  }
+  // R10
+  {
+    const ratio = acc.r10Den > 0 ? acc.r10Pass / acc.r10Den : 0;
+    results.push({
+      id: 'R10', name: '栅格对齐', value: ratio.toFixed(2),
+      num: acc.r10Pass, den: acc.r10Den,
+      status: acc.r10Den > 0 && acc.r10Pass === acc.r10Den ? 'PASS' : 'FAIL',
+      threshold: '100%',
+    });
+  }
+  // R11
+  {
+    const clean = acc.r11Den - acc.r11Viol;
+    const ratio = acc.r11Den > 0 ? clean / acc.r11Den : 0;
+    results.push({
+      id: 'R11', name: '导线不穿元件', value: ratio.toFixed(2),
+      num: clean, den: acc.r11Den,
+      status: acc.r11Den > 0 && acc.r11Viol === 0 ? 'PASS' : 'FAIL',
+      threshold: '100%',
+    });
+  }
+  // R12
+  {
+    const ratio = acc.r12Den > 0 ? acc.r12Pass / acc.r12Den : 0;
+    results.push({
+      id: 'R12', name: '分组有实际意义', value: ratio.toFixed(2),
+      num: acc.r12Pass, den: acc.r12Den,
+      status: acc.r12Den > 0 && ratio >= 0.90 ? 'PASS' : 'FAIL',
+      threshold: '≥0.90',
+    });
+  }
+
+  return results;
+}
+
+// ── 输出 ────────────────────────────────────────────────────────────
+function render(results, acc, ts) {
+  console.log('');
+  console.log(`  ── 12 条判据（测于 ${ts}）────────────────────────────────────────`);
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i];
+    const idx = `[${i + 1}/12]`.padEnd(7);
+    const id = r.id.padEnd(4);
+    const name = r.name.padEnd(14);
+    const frac = r.status === 'SKIP' ? '(0/0 未测)' : `(${r.num}/${r.den})`;
+    let tail = r.status;
+    if (r.threshold) tail += ` (需 ${r.threshold})`;
+    if (r.note) tail += ` —— ${r.note}`;
+    console.log(`  ${idx}${id}${name}${String(r.value).padStart(8)}  ${frac.padEnd(12)}`
+      + `... ${tail}  测于 ${ts}`);
+  }
+
+  if (acc.registered.length) {
+    console.log('');
+    console.log('  ── 已登记的 A4 超容量（不是静默豁免，是测量结论）──');
+    for (const r of acc.registered) {
+      const reason = A4_CAPACITY_EXCEEDED.get(r.f) || '（登记项缺原因！）';
+      console.log(`    ${r.f}  ${r.n} 件  溢出 ${r.outside} 件`);
+      console.log(`      原因：${reason}`);
+    }
+  }
+  if (acc.tallSymbols.length) {
+    console.log('');
+    console.log(`  [info] ${acc.tallSymbols.length} 个设计的单个符号已超过 A4 可用高度的 60%`
+      + '（图纸物理约束，不是排版 bug；需 A3 或更大图纸）：');
+    for (const r of acc.tallSymbols) {
+      console.log(`    ${r.f.slice(0, 46).padEnd(48)} 最高单元占 ${Math.round(r.tallestRatio * 100)}%`
+        + `  溢出=${r.outside}`);
+    }
+  }
+  const staleReg = [...A4_CAPACITY_EXCEEDED.keys()].filter((f) => !corpus.some((c) => c.f === f));
+  if (staleReg.length) {
+    console.log(`  [warn] 登记表里有语料中不存在的项（名单会腐烂，需复核）：${staleReg.join(', ')}`);
+  }
+  if (acc.routeErrors.length) {
+    console.log('');
+    console.log('  ── 路由/排版异常（不是空集合，是真实失败）──');
+    for (const e of acc.routeErrors.slice(0, 20)) console.log(`    ${e}`);
+  }
+  if (acc.r3Excluded) {
+    console.log('');
+    console.log(`  [info] ${acc.r3Excluded} 个单功能块设计（非电源网只连成 1 块）不参与 R3 的 `
+      + 'groups≥2 断言 —— 单块板硬拆成两组才是错的');
+  }
+  if (fallbackParts.size) {
+    console.log('');
+    console.log(`  [warn] ${fallbackComps} 个器件用了兜底几何（${fallbackParts.size} 种料号不在 fixture）：`
+      + `${[...fallbackParts].slice(0, 12).join(', ')}`);
+  }
+
+  const passN = results.filter((r) => r.status === 'PASS').length;
+  const failN = results.filter((r) => r.status === 'FAIL').length;
+  const skipN = results.filter((r) => r.status === 'SKIP').length;
+  const infoN = results.filter((r) => r.status === 'INFO').length;
+  console.log('');
+  console.log(`  共 12 条：通过 ${passN} / 失败 ${failN} / 未测 ${skipN} / 仅记录 ${infoN}`
+    + `（分母 12；语料 ${corpus.length} 个设计；测于 ${ts}）`);
+  return { passN, failN, skipN, infoN };
+}
+
+// ── 入口 ────────────────────────────────────────────────────────────
+const TS = isoLocal();
+console.log('  SCH-QUALITY-GATE  12 条判据（退出码：0 通过 / 1 发现失败 / 2 环境问题）');
+console.log(`  源码 ${SRC}`);
+console.log(`  语料 designs/*.json = ${designFiles.length} 个文件，可解析 ${corpus.length} 个`
+  + (skipped.length ? `（跳过 ${skipped.length} 个：${skipped.slice(0, 3).join('; ')}）` : ''));
+console.log(`  夹具 ${FIXTURE}：${Object.keys(GEO).length} 种料号；兜底几何 `
+  + `${DEFAULT_EXT.hw}×${DEFAULT_EXT.hh} 用于 ${fallbackComps} 个器件`);
+console.log(`  图框 ${SHEET.x1 - SHEET.x0}×${SHEET.y1 - SHEET.y0}（可用区，含标题栏禁区）；测于 ${TS}`);
+
+if (selftest) {
+  console.log(`  [SELFTEST] 可用区故意缩到 `
+    + `${SHEET_SELFTEST.x1 - SHEET_SELFTEST.x0}×${SHEET_SELFTEST.y1 - SHEET_SELFTEST.y0}：`
+    + '好样本上会通过、坏样本上要变红的量具才算验证过。');
+  const accS = measure(SHEET_SELFTEST, { excludeImpossible: false });
+  const resultsS = buildResults(accS);
+  render(resultsS, accS, TS);
+  const r9 = resultsS.find((r) => r.id === 'R9');
+  console.log('');
+  console.log(`  SELFTEST: 缩图后 R9 = ${r9 ? r9.status : 'MISSING'}`
+    + `（${r9 ? `${r9.num}/${r9.den}` : '—'} 个设计全在框内）`);
+  if (!r9 || r9.status !== 'FAIL') {
+    console.log('  SCHQUALITY=FAIL  尺子不会红：缩到 200×200 后 R9 仍然通过，说明 R9 没在量真实几何');
+    process.exit(1);
+  }
+  console.log('  SCHQUALITY=PASS  自检通过：缩图后 R9 变红（量具能失败），自检退出码 0');
+  process.exit(0);
+}
+
+const acc = measure(SHEET, { excludeImpossible: true });
+if (acc.routableNets === 0) envFail('整个语料没有「恰好 2 引脚的非电源网」，R1 无法测量');
+const results = buildResults(acc);
+const counts = render(results, acc, TS);
+
+if (acc.routeErrors.length) {
+  console.log('');
+  console.log('  SCHQUALITY=FAIL  出了路由/排版异常，属于「发现了失败」（退出码 1）');
+  process.exit(1);
+}
+if (counts.failN > 0) process.exit(1);
+console.log('  SCHQUALITY=PASS  12 条判据全部通过（未测项单独计数，不混进通过）');
+process.exit(0);

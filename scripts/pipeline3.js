@@ -525,6 +525,24 @@ log('schSheet', { size: 'A4', sheet: SCH_SHEET,
  *   电源/地网络不走导线路由 —— 那是电源符号的活。
  */
 function routeWires(pins, boxes, conns) {
+  // ═══════════════════════════════════════════════════════════════════════
+  // 原理图正交布线：通道候选 + 电气合法性复核
+  // ═══════════════════════════════════════════════════════════════════════
+  // 【电气合法性依据】官方 API 文档 `SCH_SourcePrimitiveWire.add` 原文：
+  //   ・「需要连接器件引脚或连接点时，必须让它作为线段**端点**；
+  //      导线从连接点上穿过**不会**连通」
+  //   ・「两条导线交叉处默认不连通」
+  //   ・「需要 T 型连接时，先在该点把原有导线拆成两段，再让新导线的端点与拆分点重合」
+  // 所以：**交叉安全**；**T 型接触会短路**；**折点落在引脚上会短路**；共线重叠会并网。
+  // 本实现把后三种全禁掉 —— 宁可少布一条线（回落成网络标志），也绝不能断开或短路。
+  //
+  // 【端点必须是引脚的精确坐标】引脚在 476 / 596 这种不是 10 倍数的位置。
+  // 吸附会把它挪到 480，**离开引脚** ⇒ 该脚 net 变空（开路）。
+  // 实测 2026-11-29 就是这样断了 U4.7 MIC_SD 与 USB1.B5 CC2。只有**折点**可以吸附。
+  //
+  // 【为什么用通道】导线不能穿元件本体。没有通道时，两脚之间的 L 型路径必然
+  // 横穿夹在中间的器件，于是一条都布不通。通道取「相邻两条元件边之间的空隙中线」，
+  // 它天然落在元件之间，跨块走线从块间空隙穿过去 —— 正是专业图里的走法。
   const GRID = 10;
   const isPwr = (n) => /^(GND|VSS|VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|AGND|DGND)/i.test(String(n || ''));
   const snap = (v) => Math.round(v / GRID) * GRID;
@@ -533,110 +551,176 @@ function routeWires(pins, boxes, conns) {
   for (const p of pins || []) pinOf.set(String(p.des) + '#' + String(p.pin), p);
   const boxOf = new Map();
   for (const b of boxes || []) boxOf.set(String(b.des), b);
+  const pinPoints = new Set();
+  for (const p of pins || []) pinPoints.add(Math.round(p.x) + ',' + Math.round(p.y));
 
   // 按网络归组
   const nets = new Map();
   for (const c of conns || []) {
     if (!c || c.length < 3) continue;
-    const des = String(c[0]), pin = String(c[1]), net = String(c[2] ?? '');
+    const des = String(c[0]), pin = String(c[1]), net = String(c[2] == null ? '' : c[2]);
     if (!net) continue;
     if (!nets.has(net)) nets.set(net, []);
     nets.get(net).push({ des, pin });
   }
 
-  // 轴对齐线段是否穿过某个矩形（开区间：贴边不算穿过）
-  const through = (x1, y1, x2, y2, b) => {
-    const pad = 1;
-    const xa = Math.min(x1, x2), xb = Math.max(x1, x2);
-    const ya = Math.min(y1, y2), yb = Math.max(y1, y2);
-    return xb > b.x0 + pad && xa < b.x1 - pad && yb > b.y0 + pad && ya < b.y1 - pad;
+  // ── 通道：相邻两条元件边之间的空隙中线 ────────────────────────────────
+  const chanOf = (edges) => {
+    const es = [...new Set(edges.map((v) => Math.round(v)))].sort((a, b) => a - b);
+    const out = [];
+    for (let i = 0; i + 1 < es.length; i++) {
+      if (es[i + 1] - es[i] >= GRID) out.push(snap((es[i] + es[i + 1]) / 2));
+    }
+    return [...new Set(out)];
   };
-  // 两条轴对齐线段是否相交（同网络允许，另判）
-  const cross = (s1, s2) => {
+  const chanX = chanOf((boxes || []).flatMap((b) => [b.x0, b.x1]));
+  const chanY = chanOf((boxes || []).flatMap((b) => [b.y0, b.y1]));
+
+  // 轴对齐线段是否穿过矩形（开区间：贴边不算）
+  const through = (x1, y1, x2, y2, b, pad) => {
+    const p = pad == null ? 1 : pad;
+    return Math.max(x1, x2) > b.x0 + p && Math.min(x1, x2) < b.x1 - p
+      && Math.max(y1, y2) > b.y0 + p && Math.min(y1, y2) < b.y1 - p;
+  };
+  // 两条轴对齐线段是否共线重叠（不同网络重叠会并成一个网）
+  const collinearOverlap = (s1, s2) => {
     const [a, b] = s1, [c, d] = s2;
-    const o = (p, q, r) => {
-      const v = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-      return v > 1e-9 ? 1 : (v < -1e-9 ? -1 : 0);
-    };
-    const on = (p, q, r) => Math.min(p[0], r[0]) - 1e-9 <= q[0] && q[0] <= Math.max(p[0], r[0]) + 1e-9
-      && Math.min(p[1], r[1]) - 1e-9 <= q[1] && q[1] <= Math.max(p[1], r[1]) + 1e-9;
-    const o1 = o(a, b, c), o2 = o(a, b, d), o3 = o(c, d, a), o4 = o(c, d, b);
-    if (o1 !== o2 && o3 !== o4) return true;
-    return (o1 === 0 && on(a, c, b)) || (o2 === 0 && on(a, d, b))
-      || (o3 === 0 && on(c, a, d)) || (o4 === 0 && on(c, b, d));
+    const h1 = Math.abs(a[1] - b[1]) < 0.5, h2 = Math.abs(c[1] - d[1]) < 0.5;
+    if (h1 !== h2) return false;
+    if (h1) {
+      if (Math.abs(a[1] - c[1]) > 0.5) return false;
+      return Math.min(Math.max(a[0], b[0]), Math.max(c[0], d[0]))
+        - Math.max(Math.min(a[0], b[0]), Math.min(c[0], d[0])) > 0.5;
+    }
+    if (Math.abs(a[0] - c[0]) > 0.5) return false;
+    return Math.min(Math.max(a[1], b[1]), Math.max(c[1], d[1]))
+      - Math.max(Math.min(a[1], b[1]), Math.min(c[1], d[1])) > 0.5;
+  };
+  // 点是否落在线段上（含端点）
+  const onSeg = (p, a, b) => {
+    const h = Math.abs(a[1] - b[1]) < 0.5;
+    if (h) {
+      return Math.abs(p[1] - a[1]) < 0.5
+        && p[0] >= Math.min(a[0], b[0]) - 0.5 && p[0] <= Math.max(a[0], b[0]) + 0.5;
+    }
+    return Math.abs(p[0] - a[0]) < 0.5
+      && p[1] >= Math.min(a[1], b[1]) - 0.5 && p[1] <= Math.max(a[1], b[1]) + 0.5;
   };
 
   const wires = [];
   const flags = [];
-  const used = [];     // [{net, a, b}] 已布线段
+  const used = [];                 // [{net, a, b}]
   const routedPins = new Set();
+  const whyFail = new Map();
 
   // 短的先布（越短越容易走通，也越不容易挡别人）
   const todo = [...nets.entries()]
     .filter(([net, arr]) => !isPwr(net) && arr.length === 2
       && pinOf.has(arr[0].des + '#' + arr[0].pin) && pinOf.has(arr[1].des + '#' + arr[1].pin))
     .map(([net, arr]) => {
-      const A2 = pinOf.get(arr[0].des + '#' + arr[0].pin);
-      const B2 = pinOf.get(arr[1].des + '#' + arr[1].pin);
-      return { net, a: A2, b: B2, d: Math.abs(A2.x - B2.x) + Math.abs(A2.y - B2.y) };
+      const A = pinOf.get(arr[0].des + '#' + arr[0].pin);
+      const B = pinOf.get(arr[1].des + '#' + arr[1].pin);
+      return { net, a: A, b: B, d: Math.abs(A.x - B.x) + Math.abs(A.y - B.y) };
     })
-    .sort((x, y) => x.d - y.d);
+    .sort((u, v) => u.d - v.d);
+
+  const norm = (pts) => pts.filter((p, i) => i === 0
+    || Math.abs(p[0] - pts[i - 1][0]) > 0.5 || Math.abs(p[1] - pts[i - 1][1]) > 0.5);
+  const lengthOf = (pts) => {
+    let t = 0;
+    for (let i = 0; i + 1 < pts.length; i++) t += Math.abs(pts[i + 1][0] - pts[i][0]) + Math.abs(pts[i + 1][1] - pts[i][1]);
+    return t;
+  };
 
   for (const { net, a, b } of todo) {
-    // 【端点必须是引脚的**精确**坐标，不能吸附】
-    // 实测 2026-11-29：引脚在 476 / 596 这种不是 10 倍数的位置。上一版对 x/y 也
-    // snap()，于是端点被挪到 480，**离开了引脚** ⇒ 导线没连上、那个脚的 net 变成空
-    // （U4.7 MIC_SD / USB1.B5 CC2 就是这么断的）。只有**中间折点**可以吸附 ——
-    // 折点不需要碰到任何引脚。
     const x1 = a.x, y1 = a.y, x2 = b.x, y2 = b.y;
-    if (x1 === x2 && y1 === y2) continue;          // 退化：同一点
-    // Z 型多试几个竖直通道（只试中点太容易被挡）
-    const xCands = [...new Set([
-      snap((x1 + x2) / 2),
-      snap(x1 + (x2 - x1) * 0.25),
-      snap(x1 + (x2 - x1) * 0.75),
-    ])].filter((v) => v !== x1 && v !== x2);
-    const cands = [
-      [[x1, y1], [x2, y1], [x2, y2]],               // L 型（先横后纵）
-      [[x1, y1], [x1, y2], [x2, y2]],               // L 型（先纵后横）
-    ];
-    for (const xm of xCands) cands.push([[x1, y1], [xm, y1], [xm, y2], [x2, y2]]);   // Z 型
-    // 去重（相邻点相同则合并）
-    const norm = (pts) => pts.filter((p, i) => i === 0 || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
+    if (Math.abs(x1 - x2) < 0.5 && Math.abs(y1 - y2) < 0.5) continue;
+
+    // ── 候选路径：2 段 L → 3 段（经 x 通道 / 经 y 通道）→ 4 段（经 x+y 通道）
+    // 【通道为什么不限在两端之间】引脚常贴在元件边上，必须**先钻出去再绕**
+    // （dogleg：贴着左边的引脚要从左边出来再往上走）。只按长度排序，短的先试。
+    const cands = [];
+    const push = (pts) => { const p = norm(pts); if (p.length >= 2) cands.push(p); };
+    push([[x1, y1], [x2, y1], [x2, y2]]);                        // 横 → 纵
+    push([[x1, y1], [x1, y2], [x2, y2]]);                        // 纵 → 横
+    for (const xm of chanX) {
+      if (Math.abs(xm - x1) < 0.5 || Math.abs(xm - x2) < 0.5) continue;
+      push([[x1, y1], [xm, y1], [xm, y2], [x2, y2]]);             // 经 x 通道
+    }
+    for (const ym of chanY) {
+      if (Math.abs(ym - y1) < 0.5 || Math.abs(ym - y2) < 0.5) continue;
+      push([[x1, y1], [x1, ym], [x2, ym], [x2, y2]]);             // 经 y 通道
+    }
+    const near = (arr, p1, p2, k) => arr
+      .slice()
+      .sort((u, v) => Math.min(Math.abs(u - p1), Math.abs(u - p2))
+        - Math.min(Math.abs(v - p1), Math.abs(v - p2)))
+      .slice(0, k);
+    for (const xm of near(chanX, x1, x2, 8)) {
+      if (Math.abs(xm - x1) < 0.5 || Math.abs(xm - x2) < 0.5) continue;
+      for (const ym of near(chanY, y1, y2, 8)) {
+        if (Math.abs(ym - y1) < 0.5 || Math.abs(ym - y2) < 0.5) continue;
+        push([[x1, y1], [xm, y1], [xm, ym], [x2, ym], [x2, y2]]);
+      }
+    }
+    cands.sort((p, q) => lengthOf(p) - lengthOf(q));
 
     let chosen = null;
-    for (const raw of cands) {
-      const pts = norm(raw);
-      if (pts.length < 2) continue;
-      const segs = [];
-      let okAll = true;
+    const why = { tried: 0, body: 0, pinBend: 0, overlap: 0, tJunction: 0 };
+    // 本网两端的引脚坐标：判「折点落在引脚上」时排除它们（导线当然从它们出发）
+    const endPins = new Set([
+      Math.round(x1) + ',' + Math.round(y1),
+      Math.round(x2) + ',' + Math.round(y2),
+    ]);
+    for (const pts of cands) {
+      why.tried++;
+      let okAll = true, reason = '';
+      // 1) 折点**不许**落在任何引脚上（含两端自己元件的别的引脚）。
+      // 【实测】2026-11-30 真实构建报了 2 处短路：
+      //   U1.19 want=SW_PTT got=SW_BTN3 / H1.2 want=SPK_N got=SPK_P
+      // 就是折点落在 U1 的别的引脚上。短路在真机上只表现为「网表对不上」。
+      for (let k = 0; k + 1 < pts.length && okAll; k++) {
+        const pkk = Math.round(pts[k][0]) + ',' + Math.round(pts[k][1]);
+        if (pinPoints.has(pkk) && !endPins.has(pkk)) { okAll = false; reason = 'pinBend'; }
+      }
+      if (!okAll) { why[reason]++; continue; }
       for (let i = 0; i + 1 < pts.length && okAll; i++) {
         const s = [pts[i], pts[i + 1]];
-        // 1) 不许穿过任何元件本体（两端自己的元件除外 —— 引脚就在它的边界上）
-        for (const [des, bx] of boxOf) {
-          if (des === a.des || des === b.des) continue;
-          if (through(s[0][0], s[0][1], s[1][0], s[1][1], bx)) { okAll = false; break; }
+        // 2) 不许穿过**别人**的元件本体（可读性约束：导线横穿方框看不懂）。
+        // 【两端自己的元件为什么要跳过】官方文档：「导线从连接点上穿过**不会**连通」、
+        // 「两条导线交叉处默认不连通」—— 电气安全的判定是「折点/端点是否落在引脚上」，
+        // 不是「线段有没有经过引脚」。而引脚本身就在包围盒边界上（甚至内缩几单位），
+        // 不跳过的话从引脚向外的**第一段**就被判成「穿本体」，一条线都布不出来。
+        // 实测 2026-11-30：真实构建 wires=0，就是这个原因。
+        // 真正的短路防护在第 1 条（折点落在引脚上）和第 3 条（T 型/共线），
+        // 2026-11-30 报的 U1.19/H1.2 两处短路正是折点造成的，第 1 条能拦住。
+        for (const [bdes, bx] of boxOf) {
+          if (bdes === a.des || bdes === b.des) continue;
+          if (through(s[0][0], s[0][1], s[1][0], s[1][1], bx)) { okAll = false; reason = 'body'; break; }
         }
         if (!okAll) break;
-        // 2) 不许与**别的网络**的线段相交（同网络重叠是连通，允许）
+        // 3) 与**别的网络**的线段：交叉允许，T 型接触与共线重叠禁止。
         for (const u of used) {
           if (u.net === net) continue;
-          if (cross(s, [u.a, u.b])) { okAll = false; break; }
+          const us = [u.a, u.b];
+          if (collinearOverlap(s, us)) { okAll = false; reason = 'overlap'; break; }
+          if (onSeg(s[0], us[0], us[1]) || onSeg(s[1], us[0], us[1])) { okAll = false; reason = 'tJunction'; break; }
+          if (onSeg(us[0], s[0], s[1]) || onSeg(us[1], s[0], s[1])) { okAll = false; reason = 'tJunction'; break; }
         }
-        segs.push(s);
       }
-      if (okAll) { chosen = pts; break; }
+      if (!okAll) { why[reason]++; continue; }
+      chosen = pts;
+      break;
     }
+    if (!chosen) { whyFail.set(net, why); continue; }
 
-    if (chosen) {
-      wires.push({ net, from: a.des, to: b.des, pts: chosen });
-      for (let i = 0; i + 1 < chosen.length; i++) used.push({ net, a: chosen[i], b: chosen[i + 1] });
-      routedPins.add(a.des + '#' + a.pin);
-      routedPins.add(b.des + '#' + b.pin);
-    }
+    wires.push({ net, from: a.des, to: b.des, pts: chosen });
+    for (let i = 0; i + 1 < chosen.length; i++) used.push({ net, a: chosen[i], b: chosen[i + 1] });
+    routedPins.add(a.des + '#' + a.pin);
+    routedPins.add(b.des + '#' + b.pin);
   }
 
-  // 其余引脚一律回落成网络标志（含走不通的两脚网络、多脚网络、电源网络）
+  // 其余引脚一律回落成网络标志（走不通的两脚网、多脚网、电源网）
   for (const [net, arr] of nets) {
     for (const { des, pin } of arr) {
       if (routedPins.has(des + '#' + pin)) continue;
@@ -644,278 +728,631 @@ function routeWires(pins, boxes, conns) {
       flags.push({ des, pin, net, side: (p && p.side) || 'left' });
     }
   }
-  // 设计里引用了但找不到几何的引脚，也必须留下痕迹（由调用方记 errors）
-  return { wires, flags, routed: wires.length, fallback: flags.length };
+  return {
+    wires, flags, routed: wires.length, fallback: flags.length,
+    chanX: chanX.length, chanY: chanY.length,
+    whyFail: [...whyFail.entries()],
+  };
 }
 
 function planSchematicLayout(comps, ext, conns, sheet) {
-  const isPwr = (n) => /^(GND|VSS|VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|AGND|DGND)/i.test(String(n || ''));
+  // ═══════════════════════════════════════════════════════════════════════
+  // 专业原理图排版：功能块 + 信号流分层
+  // ═══════════════════════════════════════════════════════════════════════
+  // 【为什么推翻行式装箱器】实测 2026-11-30（v5，28 器件 / 27 网）：
+  // 行式 FFD 排出来的图「每个器件都在图框内」，但**读不出电路结构** ——
+  // 旁路电容会被塞进上一行剩下的 40 单位里，于是 C3 和它的 IC（U3）隔着两行。
+  //
+  // 装箱器优化的是「面积利用率」，专业原理图优化的是「信号从哪来到哪去」。
+  // 这两件事的最优解不同，而且**面积利用率是可以牺牲的**：一张留白得当的图，
+  // 比一张塞满但看不出结构的图有用得多。
+  //
+  // 【本版四步】
+  //   1. 功能块：IC / 连接器 / 开关是 hub；无源件归给与它共享最多**局部网**
+  //      的那个 hub。GND 必须排除在分组依据之外 —— 它是全局网，每个块都连它，
+  //      用它分组等于没分（实测并查集会因此并出一个 20 器件巨组）。
+  //   2. 流序：hub 按**网络名语义**定角色，角色定列号 —— 输入(左) → MCU(中)
+  //      → 外设(右)。网络名是设计的语义，比位号可靠。
+  //   3. 块内：hub 在左，旁路件在它右侧竖排（超出 hub 高度就换到左侧）。
+  //      块内连线短，L 型就能走通 —— 这是导线覆盖率能上去的关键。
+  //   4. 列内：块竖着摞，块间留通道；列间留更宽的通道给跨块走线。
+  //
+  // 【为什么必须留通道】导线不能穿元件本体。不留通道时 L 型路径必然撞到中间
+  // 的器件 —— 这就是上一版导线覆盖率只有 7/24 的根因。
+  //
+  // 【为什么用网络名而不是位号】位号只告诉你「这是个 U」，网络名告诉你
+  // 「它接在 USB_DP 上」—— 后者才是功能归属。
   const n = comps.length;
+  if (!n) return { positions: [], groups: [], blocks: [], outside: [], padScale: 1, gapUsed: 16, mode: 'block' };
+
+  const GRID = 10;
+  // 边距公式（实测 2026-11-29 用 sch_Primitive.getPrimitivesBBox 量的）：
+  //   图框 A4 = 0..1170 × 0..825；netflag 图元 = 10 × 21，相对锚点向外 ~20，
+  //   **且不随任何缩放变**。所以边距 = 短引出(可缩) + 标志延伸(固定)。
+  //   把标志也乘缩放是上一版的错：s=0.3 时算成 16，而标志本身 21 高，必然压到邻格。
+  const GAP_MIN = 12, STUB_BASE = 20;
+  const FLAG_EXT = 20;
+
   const idxOf = new Map();
   comps.forEach((c, i) => idxOf.set(String(c.des), i));
 
-  // ── 分组：每个小件「认它连接最多的那个大件当 hub」──────────────────
-  // 【为什么不用并查集】实测 2026-11-29（v5 那轮）：并查集把它们并成了
-  // **20 个器件的一个巨组** —— 因为中间件（U3/U4/U5/USB1）把大家串连起来了，
-  // 传递一层就全连上。那等于没分组。
-  // 现在改成「归属」：先挑出 hub（面积大的），每个非 hub 只归给与它共享
-  // 非电源网络**最多**的那一个 hub；一个都不占的进「散件」组。
-  // 这样每个 IC 只带自己的旁路/上拉/晶振，不会把整张图吸成一团。
-  const area = (i) => Math.max(1, (ext[i].hw * 2) * (ext[i].hh * 2));
-  const areas = Array.from({ length: n }, (_, i) => area(i)).sort((a, b) => a - b);
-  const medArea = areas.length ? areas[Math.floor(areas.length / 2)] : 1;
-  const isHub = (i) => area(i) >= Math.max(medArea * 2, 4000);
+  // ── 1. 网络分类 ────────────────────────────────────────────────────────
+  // 全局网（GND 族）：不参与分组，也不参与流序。
+  // 电源轨（3V3/5V/VBUS…）：**参与分组**（它标识块），但不参与流序（每个块都有）。
+  const GLOBAL_RE = /^(?:GND|VSS|AGND|DGND|PGND|GNDA|GNDD|EARTH|0V)$/i;
+  const RAIL_RE = /^(?:VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|VOUT|VREG|\+?\d+(?:\.\d+)?V)$/i;
+  const isGlobalNet = (s) => GLOBAL_RE.test(String(s == null ? '' : s).trim());
+  const isRailNet = (s) => RAIL_RE.test(String(s == null ? '' : s).trim());
 
-  // 每个器件在哪些非电源网络上
-  const netsOf = new Map();
-  for (const c of conns || []) {
-    const des = String(c[0]), net = String(c[2] ?? '');
-    if (isPwr(net)) continue;
+  const localNets = new Map();     // i -> Set(net)   含电源轨，不含 GND 族
+  const signalNets = new Map();    // i -> Set(net)   既不含 GND 族也不含电源轨
+  for (const c of (conns || [])) {
+    if (!c || c.length < 3) continue;
+    const des = String(c[0]);
+    const net = String(c[2] == null ? '' : c[2]).trim();
+    if (!net) continue;
     const i = idxOf.get(des);
     if (i == null) continue;
-    if (!netsOf.has(i)) netsOf.set(i, new Set());
-    netsOf.get(i).add(net);
+    if (isGlobalNet(net)) continue;
+    if (!localNets.has(i)) localNets.set(i, new Set());
+    localNets.get(i).add(net);
+    if (!isRailNet(net)) {
+      if (!signalNets.has(i)) signalNets.set(i, new Set());
+      signalNets.get(i).add(net);
+    }
   }
-  const hubs = [];
-  for (let i = 0; i < n; i++) if (isHub(i)) hubs.push(i);
-  hubs.sort((a, b) => area(b) - area(a));
 
-  const groupOf = new Map();          // i -> hub index（或 -1 表示散件组）
+  // ── 2. 器件分类：hub = 功能块；其余 = 卫星 ────────────────────────────
+  // 【判据为什么是网数，不是位号前缀】实测 2026-11-30：按位号前缀
+  // （C/R/L 以外全是 hub）分，v5 得到 **13 个 hub** —— 5 个按键、2 个发光二极管、
+  // 喇叭、麦克风全成了 hub。每个块都要单占一条「卫星列」，宽度因此翻 3 倍：
+  //   d13 的 padScale 从 1.0 掉到 0.22，v6a 的溢出从 6 件涨到 14 件。
+  //
+  // 二端器件（电阻/电容/LED/喇叭/晶振/按键）在任何原理图里都是**支路**，
+  // 不是功能块 —— 它挂在谁旁边取决于跟谁共享网，而不是它自己叫什么。
+  //
+  // 真正定义「块」的是它接了几个网：
+  //   ≥3 个不同的网   ⇒ 三端以上器件 ⇒ 功能块
+  //   ≥2 条不同的电源轨 ⇒ 稳压器（5V 进、3V3 出，只有 2 个网但必须独立成块）
+  const areaOf = (i) => {
+    const e = ext[i] || {};
+    return Math.max(1, (Number(e.hw) || 40) * 2 * (Number(e.hh) || 30) * 2);
+  };
+  const netCountOf = (i) => (localNets.get(i) ? localNets.get(i).size : 0);
+  const railCountOf = (i) => {
+    const s = localNets.get(i);
+    if (!s) return 0;
+    let k = 0;
+    for (const net of s) if (isRailNet(net)) k++;
+    return k;
+  };
+  const hubs = [];
+  for (let i = 0; i < n; i++) if (netCountOf(i) >= 3 || railCountOf(i) >= 2) hubs.push(i);
+  // 退化：没有任何器件接 3 个网（纯二端电路）⇒ 全都当 hub，否则没有东西可排
+  if (!hubs.length) for (let i = 0; i < n; i++) hubs.push(i);
+  hubs.sort((a, b) => areaOf(b) - areaOf(a));
+  const isHubIdx = new Set(hubs);
+
+  // ── 3. 归属：卫星 → 共享局部网最多的 hub ───────────────────────────────
+  const satOf = new Map();
+  for (const h of hubs) satOf.set(h, []);
+  const ownerOf = new Map();       // 卫星 i → hub
   const orphans = [];
   for (let i = 0; i < n; i++) {
-    if (hubs.includes(i)) { groupOf.set(i, i); continue; }
-    const mine = netsOf.get(i);
-    let bestHub = -1, bestScore = 0;
+    if (isHubIdx.has(i)) continue;
+    const mine = localNets.get(i);
+    let cand = [];
     if (mine && mine.size) {
+      let best = 0;
       for (const h of hubs) {
-        const theirs = netsOf.get(h);
-        if (!theirs) continue;
+        const theirs = localNets.get(h);
+        if (!theirs || !theirs.size) continue;
         let s = 0;
         for (const net of mine) if (theirs.has(net)) s++;
-        // 同分时取面积更大的 hub（hubs 已按面积降序，所以不取等号即可）
-        if (s > bestScore) { bestScore = s; bestHub = h; }
+        if (s > best) { best = s; cand = [h]; }
+        else if (s === best && s > 0) cand.push(h);
       }
     }
-    if (bestHub >= 0) groupOf.set(i, bestHub); else { groupOf.set(i, -1); orphans.push(i); }
+    if (cand.length) {
+      // 平手时按「当前卫星数最少」再按面积大 —— 负载均衡。
+      // 不均衡的话一个块会吃下 5 个电容、别的块一个没有，图上就是一条长带子。
+      cand.sort((a, b) => satOf.get(a).length - satOf.get(b).length || areaOf(b) - areaOf(a));
+      satOf.get(cand[0]).push(i);
+      ownerOf.set(i, cand[0]);
+    } else {
+      orphans.push(i);      // 和任何 hub 都不共享网 → 进散件堆
+    }
   }
 
-  const bucket = new Map();
-  for (let i = 0; i < n; i++) {
-    const gid = groupOf.get(i);
-    if (!bucket.has(gid)) bucket.set(gid, []);
-    bucket.get(gid).push(i);
+  // ── 3b. 松弛：把卫星拉到「它的邻居们」那一块 ─────────────────────────────
+  // 【为什么需要】实测 2026-11-30：晶振 Y1 只有 2 个网 ⇒ 它是卫星，归给 U1
+  // （共享 XTAL_IN）；但负载电容 C3 只共享 XTAL_OUT，而 XTAL_OUT **只在 Y1 身上**
+  // —— 按「和 hub 共享几个网」算，C3 找不到家，被扔进散件堆。
+  // 振荡器三件套（Y1 + 两个负载电容）必须在一起，否则图上读不出这是晶振电路。
+  // 做法：按「和这一块**所有已放器件**共享几个网」重算归属，迭代到稳定。
+  for (let pass = 0; pass < 4; pass++) {
+    let moved = 0;
+    for (let i = 0; i < n; i++) {
+      if (isHubIdx.has(i)) continue;
+      const mine = localNets.get(i);
+      if (!mine || !mine.size) continue;
+      let best = null, bestN = 0;
+      for (const h of hubs) {
+        const set = new Set(localNets.get(h) || []);
+        for (const s2 of satOf.get(h)) {
+          if (s2 === i) continue;
+          for (const net of (localNets.get(s2) || [])) set.add(net);
+        }
+        let c = 0;
+        for (const net of mine) if (set.has(net)) c++;
+        if (c > bestN) { bestN = c; best = h; }
+      }
+      if (best == null) continue;
+      const prev = ownerOf.get(i);
+      if (prev === best) continue;
+      // 【只有**严格更亲近**才搬】实测 2026-11-30：平手也搬时，所有 3V3 去耦电容
+      // 都被吸到 U1（它是面积最大的 hub，遍历时第一个被看到），U1 一块装下 16 个件、
+      // 占全部器件的 61% —— 分组等于没分。平手保持原归属。
+      let curScore = 0;
+      if (prev != null) {
+        const pset = new Set(localNets.get(prev) || []);
+        for (const s2 of satOf.get(prev)) {
+          if (s2 === i) continue;
+          for (const net of (localNets.get(s2) || [])) pset.add(net);
+        }
+        for (const net of mine) if (pset.has(net)) curScore++;
+      }
+      if (bestN <= curScore) continue;
+      if (prev != null) {
+        const k = satOf.get(prev).indexOf(i);
+        if (k >= 0) satOf.get(prev).splice(k, 1);
+      } else {
+        const k = orphans.indexOf(i);
+        if (k >= 0) orphans.splice(k, 1);
+      }
+      satOf.get(best).push(i);
+      ownerOf.set(i, best);
+      moved++;
+    }
+    if (!moved) break;
   }
-  const groups = [...bucket.entries()].map(([gid, ix]) => ({
-    members: ix.slice().sort((a, b) => area(b) - area(a)),
-    weight: gid < 0 ? 0 : area(gid),        // 散件组排最后
-  })).sort((a, b) => b.weight - a.weight || b.members.length - a.members.length);
 
-  // ── 边距：**短引出按比例缩，标志固定尺寸不缩** ──────────────────────────
-  // 【实测数据】2026-11-29 用 `sch_Primitive.getPrimitivesBBox()` 量的：
-  //   图框 A4      = 0..1170 × 0..825（1 单位 = 0.01 in）
-  //   netflag 图元 = 10 × 21 单位，相对锚点向外 ~20 单位，**且不随任何缩放变**
-  //   0603 元件体  = 21 × 17 单位
+  // ── 4. 流序：网络名语义 → 角色 → 列号 ───────────────────────────────────
+  // 列号就是信号流方向：0 输入（USB/电源/麦克风）→ 1 MCU → 2 外设/人机。
+  // 为什么是 3 列不是 5 列：实测 v5 的 13 个块在 5 列下总宽 1560 单位，
+  // 而 A4 可用宽只有 1061 —— 3 列是能装下的最细分解，再细分就必须换更大图幅，
+  // 而改图幅的接口（modifySchematicPageTitleBlock / createSchematicPage）都是死的。
+  // 【`$` 只能写在「整串就是这个词」的分支里】实测 2026-11-30：上一版把 `$`
+  // 写在 `^(?:A|B|C)$` 外面，于是 `MIC_WS` 必须**整串等于** `MIC_` 才算匹配 ——
+  // 结果 v5 的麦克风 U4 和六轴 U5 都没认出角色，全掉进「pwr」列。
+  // 现在按「前缀词族」和「整词」两类分开写。
+  const ROLES = [
+    { id: 'usb', col: 0, re: /^(?:USB_?D[PNM]|USB_?ID|CC\d|DP|DM|D\+|D-)$/i },
+    { id: 'pwr', col: 0, re: /^(?:VIN|VBUS|VBAT|5V|VOUT|VREG|SYS)/i },
+    { id: 'mic', col: 0, re: /^(?:MIC_|I2S_|MCLK|BCLK|LRCLK|WCLK|PDM_|SD_?IN|SD_?OUT)/i },
+    { id: 'mcu', col: 1, re: /^(?:EN|BOOT|GPIO|IO\d|RST|NRST|SWCLK|SWDIO|TXD|RXD|RUN|RESET|XTAL)/i },
+    { id: 'amp', col: 2, re: /^(?:SPK_?[PN]?|AMP_|OUT[PN]|SPKR?|HP_?[LR]|AUDIO_)/i },
+    { id: 'sensor', col: 2, re: /^(?:I2C|SDA|SCL|IMU_|ACC_|GYRO_|INT\d)/i },
+    { id: 'ui', col: 2, re: /^(?:SW_|BTN|KEY|LED|SW\d|GPIO_SW)/i },
+  ];
+
+  // 「主导 hub」= 信号网最多的那个 = MCU。它必须钉在中间列，
+  // 否则「输入在左、外设在右」这条流序就没有锚点（MCU 的网名什么角色都沾一点）。
+  const sigCount = (i) => (signalNets.get(i) ? signalNets.get(i).size : 0);
+  const sigSorted = hubs.map(sigCount).slice().sort((a, b) => a - b);
+  const medSig = sigSorted.length ? sigSorted[Math.floor(sigSorted.length / 2)] : 0;
+  const dominant = hubs.slice().sort((a, b) => sigCount(b) - sigCount(a) || areaOf(b) - areaOf(a))[0];
+  const dominantSig = sigCount(dominant);
+
+  const colOf = new Map();
+  const roleOf = new Map();
+  for (const h of hubs) {
+    if (h === dominant && dominantSig >= Math.max(3, medSig * 1.5)) {
+      colOf.set(h, 1); roleOf.set(h, 'mcu');
+      continue;
+    }
+    const nets = signalNets.get(h) || new Set();
+    const score = new Map();
+    for (const r of ROLES) {
+      let c = 0;
+      for (const net of nets) if (r.re.test(net)) c++;
+      if (c) score.set(r.id, c);
+    }
+    let bestRole = null, bestScore = 0, bestCol = 0;
+    for (const r of ROLES) {
+      const c = score.get(r.id) || 0;
+      if (c > bestScore) { bestScore = c; bestRole = r.id; bestCol = r.col; }
+    }
+    if (bestRole) { colOf.set(h, bestCol); roleOf.set(h, bestRole); }
+  }
+  // 只连电源轨、没有任何信号网的 hub = 稳压器/电源入口
+  for (const h of hubs) {
+    if (colOf.has(h)) continue;
+    const ln = localNets.get(h);
+    const hasRail = ln && ln.size && [...ln].some(isRailNet);
+    if (hasRail) { colOf.set(h, 0); roleOf.set(h, 'pwr'); }
+  }
+  // 还没定列的：跟着共享局部网最多的**已定列**邻居走
+  for (let pass = 0; pass < hubs.length; pass++) {
+    let changed = false;
+    for (const h of hubs) {
+      if (colOf.has(h)) continue;
+      const mine = localNets.get(h) || new Set();
+      let best = -1, bestN = 0;
+      for (const o of hubs) {
+        if (o === h || !colOf.has(o)) continue;
+        const theirs = localNets.get(o) || new Set();
+        let s = 0;
+        for (const net of mine) if (theirs.has(net)) s++;
+        if (s > bestN) { bestN = s; best = o; }
+      }
+      if (best >= 0) { colOf.set(h, Math.min(2, colOf.get(best) + 1)); roleOf.set(h, 'linked'); changed = true; }
+    }
+    if (!changed) break;
+  }
+  for (const h of hubs) if (!colOf.has(h)) { colOf.set(h, 2); roleOf.set(h, 'other'); }
+
+  // ── 3c. 块大小上限：超出的卫星拆成独立块，紧跟在 hub 块后面 ────────────
+  // 【为什么】实测 2026-11-30：U1 一个人挂了 11 个卫星（5 个按键 + 5 个阻容 + 1 个 LED），
+  // 一块就占全部器件的 43%；横向摊成 2 列后宽 456 单位 —— 一张 A4 只有 1061，
+  // 一个块吃掉 43% 的宽度，别的块只能往死里挤（padScale 掉到 0.22，标志压到符号）。
+  // 超过上限的卫星按「和 hub 共享几个网」**从远到近**拆出来，单独成一块。
+  // 图上仍然相邻（同一列、紧跟在后面），但不再是一个吞掉半张图的巨块。
+  const MAX_SATS = 6;
+  const auxGroups = [];      // [{ col, members: [i] }]
+  for (const h of hubs) {
+    const sats = satOf.get(h);
+    if (sats.length <= MAX_SATS) continue;
+    const hs = localNets.get(h) || new Set();
+    const scoreOf = (i) => {
+      let c = 0;
+      for (const net of (localNets.get(i) || new Set())) if (hs.has(net)) c++;
+      return c;
+    };
+    sats.sort((a, b) => scoreOf(b) - scoreOf(a) || areaOf(b) - areaOf(a));
+    auxGroups.push({ col: colOf.get(h), members: sats.slice(MAX_SATS) });
+    satOf.set(h, sats.slice(0, MAX_SATS));
+  }
+
+  // 只有 GND / 电源轨的散件（去耦电容、安装孔电容）：**自成一块**。
+  // 【为什么不能挂到某个 IC 上】它和任何 hub 都不共享信号网 ——
+  // 挂进去就是凭空分组（sch-layout-gate 的 `shareNet` 断言钉着这一条）。
+  // 专业图里这类件本来就画成「电源去耦阵列」，是一块独立区域。
+  // 【为什么要栅格而不是竖排】30 个电容竖排就是 30×66 = 1980 高，
+  // 必然冲出 A4；栅格排成 6×5 只要 400 高。
+
+  // ── 5. 边距 ───────────────────────────────────────────────────────────
+  // 【边距到底在给什么留地方】给**网络标志**。标志是固定尺寸的图形
+  // （netflag 图元 10×21 单位，`sch_Primitive.getPrimitivesBBox()` 量的），
+  // 它从引脚往外延伸 20 单位，**不随任何缩放变**。
   //
-  // 【上一版公式错在哪】原来写 `(STUB_BASE + FLAG_LEN) * s` —— 把「标志」也乘了缩放。
-  // 但标志是固定尺寸的图形，缩放只影响「引脚到标志之间那段短引出」：
-  //   s=1.0 时 54（过大 35%，白占面积，v6a 因此装不下）
-  //   s=0.3 时 16（过小，标志必然压到邻格 —— 这就是密集板看起来乱的原因）
-  // 正确公式：STUB * s + FLAG_EXT。s=1 → 40，s=0.3 → 26（比 16 宽，反而更清楚）。
-  const GAP_MIN = 12, STUB_BASE = 20;
-  const FLAG_EXT = 20;          // 实测：netflag 相对锚点向外的延伸，固定不缩放
-  // 【原理图栅格】实测 2026-11-29：EDA 的 `sch_Drc` 报 130 条
-  // `NETOBJECTONGRID`（引脚坐标 476/724/714/704 都是 10 的倍数，而我排出来的
-  // 元件坐标 536/92/385 是任意值）。原理图必须栅格对齐：
-  // 不对齐既看着乱，也会让“对齐”这种事只能靠手拖。
-  const GRID = 10;
-  // 吸附后必须**夹回边界内**：Math.round 会向上取整，
-  // 贴边的单元会被推出图框（实测：吸附后 U1/U2/USB1/H1 跑出界）。
-  // 用 clamp 而不是“不吸附”：栅格对齐是硬约束，宁可在边界处少吸一格。
+  // 【上一版的错】按符号的**全部引脚**留边距。但一个引脚只有在
+  // 「走不了导线」时才需要标志位 —— 电源网、3 脚以上的网。
+  // 按全部引脚算，等于给 U1 的 41 个脚都留了标志位，而实际只有 8 个，
+  // 白占 3 倍面积。实测 2026-11-30：17 件的用例因此排成 1145 单位宽，
+  // 而 A4 可用宽只有 1061 —— 差 8% 就装不下。
+  //
+  // 判据必须与 routeWires 的 `todo` 过滤器**完全一致**（`!isPwr(net) && arr.length === 2`），
+  // 否则会出现「算出来够宽、画出来还是叠」。
+  const netPinCount = new Map();
+  for (const c of (conns || [])) {
+    if (!c || c.length < 3) continue;
+    const net = String(c[2] == null ? '' : c[2]).trim();
+    if (!net) continue;
+    netPinCount.set(net, (netPinCount.get(net) || 0) + 1);
+  }
+  const flagFracOf = (i) => {
+    const e = ext[i] || {};
+    const total = (Number(e.nL) || 0) + (Number(e.nR) || 0) + (Number(e.nT) || 0) + (Number(e.nB) || 0);
+    if (!total) return 0;
+    const seen = new Set();
+    let flags = 0;
+    for (const c of (conns || [])) {
+      if (!c || c.length < 3) continue;
+      if (String(c[0]) !== String(comps[i].des)) continue;
+      const pin = String(c[1]);
+      const net = String(c[2] == null ? '' : c[2]).trim();
+      if (!net || seen.has(pin)) continue;
+      seen.add(pin);
+      // 与 routeWires 同一条判据：电源网 或 3 脚及以上的网 ⇒ 只能挂标志
+      if (isGlobalNet(net) || isRailNet(net) || (netPinCount.get(net) || 0) >= 3) flags++;
+    }
+    return Math.min(1, flags / total);
+  };
+  const flagFrac = new Array(n);
+  for (let i = 0; i < n; i++) flagFrac[i] = flagFracOf(i);
+
+  const padOf = (cnt, s) => Math.max(
+    Math.round(GAP_MIN * s),
+    // 0.5 是「平均下来这一边至少有一个引脚要挂标志」的门槛。
+    // 用 >0 会把 14 个引脚里只有 1 个标志的那一边也按满边距算。
+    (Number(cnt) || 0) >= 0.5 ? Math.round(STUB_BASE * s) + FLAG_EXT : Math.round(GAP_MIN * s),
+  );
+  const cellOf = (i, s) => {
+    const e = ext[i] || {};
+    const hw = Number(e.hw) || 40, hh = Number(e.hh) || 30;
+    const f = flagFrac[i];
+    const mL = padOf((Number(e.nL) || 0) * f, s), mR = padOf((Number(e.nR) || 0) * f, s);
+    const mT = padOf((Number(e.nT) || 0) * f, s), mB = padOf((Number(e.nB) || 0) * f, s);
+    return { w: hw * 2 + mL + mR, h: hh * 2 + mT + mB, mL, mR, mT, mB, hw, hh };
+  };
+
   const snapRange = (v, lo, hi) => {
     const s = Math.round(v / GRID) * GRID;
     if (s < lo) return Math.ceil(lo / GRID) * GRID;
     if (s > hi) return Math.floor(hi / GRID) * GRID;
     return s;
   };
-  const snapX = (v, c) => snapRange(v, sheet.x0 + c.mL + c.hw, sheet.x1 - c.mR - c.hw);
-  const snapY = (v, c) => snapRange(v, sheet.y0 + c.mB + c.hh, sheet.y1 - c.mT - c.hh);
-  const padOf = (cnt, s) => Math.max(
-    Math.round((GAP_MIN) * s),
-    (Number(cnt) || 0) > 0 ? Math.round(STUB_BASE * s) + FLAG_EXT : Math.round(GAP_MIN * s),
-  );
-
   const TB = sheet.titleBlock || { x0: sheet.x1, y1: sheet.y0 };
   const floorAt = (x, w) => ((x + w > TB.x0) ? Math.max(sheet.y0, TB.y1) : sheet.y0);
 
-  // 单次尝试：给定 padScale 与间隙，做**行式**装填。返回 { positions, outside }
-  //
-  // 【为什么必须是行式，不能是列式】实测 2026-11-29（v6a 36 件，A4）：
-  //   列式（纵向优先）**永远**退到 padScale=0.22 才装下 —— 因为列宽取该列最宽单元，
-  //   ESP32 模组（263 宽）一个人占满一列，而它 363 高只用了半列，剩下的竖向空间全废；
-  //   36 个器件排出 22 行、每行 1–5 件，面积利用率低到离谱。
-  //   行式（横向优先）同一行能塞「1 个高符号 + 若干小符号」，利用率高得多。
-  //
-  // 【为什么高者优先】行高 = 该行最高单元。若先放小件，一行小件只占 84 高，
-  // 后面来了 363 高的模组塞不进去，只能换行 —— 那一行的 84 就白费了。
-  // 高者优先让「最占地方的那个」先占位，小件去填缝。
-  const attempt = (s, gap, mode) => {
-    const GAPX = gap, ROWGAP = gap, GROUP_EXTRA = gap;
+  // ── 6. 单次尝试：给定 (padScale, 块间距, 列间距) 排一遍 ─────────────────
+  // 块 = hub + 它的卫星。块是**原子**的：IC 和它的旁路电容永远一起搬，
+  // 这是本版和行式装箱最本质的区别。
+  const attempt = (s, blockGap, colGap) => {
     const positions = new Array(n);
     const outside = [];
+    const placedBlockOf = new Map();
 
-    // 行高用的 cell 尺寸
-    const cellOf = (i) => {
-      const e = ext[i];
-      const mL = padOf(e.nL, s), mR = padOf(e.nR, s), mT = padOf(e.nT, s), mB = padOf(e.nB, s);
-      return { w: e.hw * 2 + mL + mR, h: e.hh * 2 + mT + mB, mL, mT, hw: e.hw, hh: e.hh };
+    // 6.1 每个 hub 的块：hub 在左，卫星在右侧竖排成一列或多列
+    // 【为什么允许横向多列】卫星一多（U1 挂了 8 个），一列就是 8×66 = 528 高，
+    // 再挂几个就超过 A4 可用高 716 —— 必须能横向摊开。
+    const Hblock = sheet.y1 - sheet.y0;
+    const blocks = [];
+    for (const h of hubs) {
+      const hc = cellOf(h, s);
+      const sats = satOf.get(h) || [];
+      const sc = sats.map((i) => cellOf(i, s));
+      const satW = sc.length ? Math.max(...sc.map((c) => c.w)) : 0;
+      const maxSatH = sc.length ? Math.max(...sc.map((c) => c.h)) : 0;
+      // 每列最多装几个：按最高的卫星算，保证任何一列都不超可用高
+      const perCol = maxSatH > 0
+        ? Math.max(1, Math.floor((Hblock - blockGap) / (maxSatH + blockGap)))
+        : 1;
+      const satCols = [];
+      sats.forEach((i, k) => {
+        const ci = Math.floor(k / perCol);
+        if (!satCols[ci]) satCols[ci] = [];
+        satCols[ci].push({ i, c: sc[k] });
+      });
+      const stackH = (col) => (col.length ? col.reduce((t, x) => t + x.c.h, 0) + (col.length - 1) * blockGap : 0);
+      const rowsH = satCols.length ? Math.max(...satCols.map(stackH)) : 0;
+      blocks.push({
+        hub: h, hc, satCols, satW,
+        bw: hc.w + (satCols.length ? satCols.length * (blockGap + satW) : 0),
+        bh: Math.max(hc.h, rowsH),
+        col: colOf.get(h), role: roleOf.get(h),
+      });
+    }
+
+    // 6.1b 独立散件块（栅格摆放）：① 超上限拆出来的附属块 ② 没有 hub 可挂的散件
+    // 【为什么是栅格】30 个电容竖排就是 30×66 = 1980 高，必然冲出 A4；
+    // 栅格排成 6×5 只要 400 高。
+    const pushGridBlock = (members, col, role) => {
+      const oc = members.map((i) => cellOf(i, s));
+      const oW = Math.max(...oc.map((c) => c.w)), oH = Math.max(...oc.map((c) => c.h));
+      const gcols = Math.max(1, Math.ceil(Math.sqrt(members.length)));
+      const grows = Math.ceil(members.length / gcols);
+      blocks.push({
+        hub: null, hc: { w: 0, h: 0, mL: 0, mR: 0, mT: 0, mB: 0, hw: 0, hh: 0 },
+        satCols: [], satW: 0,
+        grid: members.map((i, k) => ({ i, c: oc[k], gc: k % gcols, gr: Math.floor(k / gcols) })),
+        oW, oH, gcols, grows,
+        bw: gcols * oW + (gcols - 1) * blockGap,
+        bh: grows * oH + (grows - 1) * blockGap,
+        col, role,
+      });
     };
+    for (const g of auxGroups) if (g.members.length) pushGridBlock(g.members, g.col, 'aux');
 
-    if (mode === 'row' || mode === 'roweff') {
-      // 行式 shelf，**按功能组顺序**装填。
-      //
-      // 为什么是这三者的折中（都实测过）：
-      //   ・全局按高度 FFD：padScale 0.45，但**把每个 IC 和它的旁路电容拆到不同行**
-      //     ⇒ 图上是「IC 一行、电容三条带子」，分组等于白算；
-      //   ・整组必须放一行：分组好了，但 padScale 掉到 0.26，7 个设计溢出；
-      //   ・**本版**：组优先顺序 + shelf（不回填）。组成员在流里连续，
-      //     图上就相邻；不强求整组同行，所以不浪费面积。
-      let seq = [];
-      if (mode === 'roweff') {
-        // 全局按高度降序（面积效率最高，但不保证分组相邻）
-        seq = groups.flatMap((g) => g.members);
-        seq.sort((a, b) => cellOf(b).h - cellOf(a).h);
-      } else {
-        // 组优先：同组成员在序列里相邻 ⇒ 图上相邻。
-        for (const g of groups) {
-          const mem = g.members.slice().sort((a, b) => cellOf(b).h - cellOf(a).h);
-          for (const i of mem) seq.push(i);
+    if (orphans.length) {
+      // 并查集（只对 orphans 内部）
+      const par = new Map(orphans.map((i) => [i, i]));
+      const find = (x) => { while (par.get(x) !== x) { par.set(x, par.get(par.get(x))); x = par.get(x); } return x; };
+      for (let a = 0; a < orphans.length; a++) {
+        for (let b = a + 1; b < orphans.length; b++) {
+          const A = localNets.get(orphans[a]) || new Set();
+          const B = localNets.get(orphans[b]) || new Set();
+          let share = false;
+          for (const net of A) if (B.has(net)) { share = true; break; }
+          if (share) par.set(find(orphans[a]), find(orphans[b]));
         }
       }
-      // FFD（First-Fit Decreasing）：每个单元塞进**第一个放得下的行**。
-      // 序列已按「组优先」排好 ⇒ 同组成员在序列里相邻，
-      // FFD 会优先把它们塞进同一行（因为那一行还有余量）。
-      // 为什么用 FFD 而不是纯 shelf：实测纯 shelf 会级联失败
-      // （yTop 一旦掉到 y0 以下，后面每个都「放不下」），5 个设计各丢 1 件。
-      // 行高在创建时定死（首个单元即该行最高）。
-      const maxW = sheet.x1 - sheet.x0;
-      const rows = [];      // { yTop, h, usedW }
-      for (const i of seq) {
-        const c = cellOf(i);
-        let row = null;
-        for (const r of rows) {
-          const need = r.usedW + (r.usedW > 0 ? GAPX : 0) + c.w;
-          if (need <= maxW + 0.5 && r.yTop - c.h >= floorAt(sheet.x0 + r.usedW, c.w) - 0.5) { row = r; break; }
-        }
-        if (!row) {
-          const prev = rows[rows.length - 1];
-          const yTop = prev ? prev.yTop - prev.h - ROWGAP : sheet.y1;
-          row = { yTop, h: c.h, usedW: 0 };
-          rows.push(row);
-        }
-        const x = sheet.x0 + row.usedW + (row.usedW > 0 ? GAPX : 0);
-        if (x + c.w > sheet.x1 + 0.5 || row.yTop - c.h < floorAt(x, c.w) - 0.5) {
-          outside.push({ des: comps[i].des, why: '放不下' });
-          continue;
-        }
-        positions[i] = { x: snapX(x + c.mL + c.hw, c), y: snapY(row.yTop - c.mT - c.hh, c) };
-        row.usedW = x - sheet.x0 + c.w;
+      const clusters = new Map();
+      for (const i of orphans) {
+        const r = find(i);
+        if (!clusters.has(r)) clusters.set(r, []);
+        clusters.get(r).push(i);
       }
-      return { positions, outside };
-    }
-
-    // 列式 + 宽者优先（mode === 'col'）
-    const orderedC = groups.map((g) => ({
-      members: g.members.slice().sort((a, b) => cellOf(b).w - cellOf(a).w),
-      topW: Math.max(...g.members.map((i) => cellOf(i).w)),
-    })).sort((a, b) => b.topW - a.topW);
-
-    let colX = sheet.x0, yCur = sheet.y1, colW = 0;
-    for (let g = 0; g < orderedC.length; g++) {
-      for (let k = 0; k < orderedC[g].members.length; k++) {
-        const i = orderedC[g].members[k];
-        const c = cellOf(i);
-        if (k === 0 && g > 0) yCur -= GROUP_EXTRA;
-        if (yCur - c.h < floorAt(colX, c.w) - 0.5) {
-          colX += colW + GAPX;
-          colW = 0;
-          yCur = sheet.y1;
+      for (const mem of clusters.values()) {
+        const nets = new Set();
+        for (const i of mem) for (const net of (localNets.get(i) || new Set())) nets.add(net);
+        let cl = 0, cs = 0;
+        for (const r of ROLES) {
+          let c = 0;
+          for (const net of nets) if (r.re.test(net)) c++;
+          if (c > cs) { cs = c; cl = r.col; }
         }
-        if (colX + c.w > sheet.x1 + 0.5 || yCur - c.h < floorAt(colX, c.w) - 0.5) {
-          outside.push({ des: comps[i].des, why: '放不下' });
-          continue;
-        }
-        positions[i] = { x: snapX(colX + c.mL + c.hw, c), y: snapY(yCur - c.mT - c.hh, c) };
-        colW = Math.max(colW, c.w);
-        yCur -= c.h + ROWGAP;
+        pushGridBlock(mem, cl, 'decoup');
       }
     }
-    return { positions, outside };
+
+    // 6.2 按流序分组，组内面积大的先放（大块先占位，小块去填缝）
+    const byCol = new Map();
+    for (const b of blocks) {
+      const c = b.col | 0;
+      if (!byCol.has(c)) byCol.set(c, []);
+      byCol.get(c).push(b);
+    }
+    const colKeys = [...byCol.keys()].sort((a, b) => a - b);
+    for (const k of colKeys) byCol.get(k).sort((a, b) => b.bw * b.bh - a.bw * a.bh);
+
+    // 6.3 装列：每个角色列可以占**多个物理列**。
+    // 角色列内的块按面积降序贪心装箱，超过可用高就开下一个物理列 ——
+    // 这样「输入 → MCU → 外设」的左右顺序不变，但每个角色列可以横向摊开。
+    // 【为什么必须摊开】实测 2026-11-30（d13，19 件 / 9 块）：外设角色列塞了 6 块，
+    // 高 800 单位 > 可用 716，自动收紧一路降到 padScale=0.22（边距 22 单位，
+    // 网络标志会压到符号本体）。摊成 2 个物理列后边距回到可用范围。
+    const H = sheet.y1 - sheet.y0;
+    const cols = [];
+    for (const k of colKeys) {
+      let cur = null;
+      for (const b of byCol.get(k)) {
+        if (!cur || (cur.items.length && cur.h + b.bh > H + 0.5)) {
+          cur = { key: k, items: [], h: 0 };
+          cols.push(cur);
+        }
+        cur.items.push(b);
+        cur.h += b.bh + blockGap;
+      }
+    }
+
+    // 6.4 落坐标：列 x 从左到右，块在列内从上往下
+    let x = sheet.x0;
+    let maxX = sheet.x0;
+    for (const c of cols) {
+      const cw = c.items.length ? Math.max(...c.items.map((b) => b.bw)) : 0;
+      const ch = c.h - (c.items.length ? blockGap : 0);
+      // 列内垂直居中（专业图里每个功能列都是上下居中的，不是顶对齐）
+      let yTop = sheet.y1 - Math.max(0, (H - ch) / 2);
+      for (const b of c.items) {
+        if (b.hub == null) {
+          // 去耦阵列：栅格摆放
+          for (const it of b.grid) {
+            positions[it.i] = {
+              x: x + it.gc * (b.oW + blockGap) + b.oW / 2,
+              y: yTop - it.gr * (b.oH + blockGap) - b.oH / 2,
+            };
+          }
+          yTop -= b.bh + blockGap;
+          continue;
+        }
+        // 块内：hub 中心 + 右侧多列卫星
+        if (positions[b.hub] === undefined) {
+          positions[b.hub] = { x: x + b.hc.w / 2, y: yTop - b.hc.h / 2 };
+        }
+        b.satCols.forEach((col, ci) => {
+          let ry = yTop;
+          for (const it of col) {
+            positions[it.i] = {
+              x: x + b.hc.w + (ci + 1) * blockGap + ci * b.satW + b.satW / 2,
+              y: ry - it.c.h / 2,
+            };
+            ry -= it.c.h + blockGap;
+          }
+        });
+        yTop -= b.bh + blockGap;
+      }
+      x += cw + colGap;
+      maxX = Math.max(maxX, x - colGap);
+    }
+    const totalW = maxX - sheet.x0;
+
+    // 6.5 吸附到栅格 + 夹回图框
+    // 【必须先判溢出再吸附】snapRange 会把越界坐标**夹回**图框内 ——
+    // 于是「排到图框外面」这件事被静默抹掉，outside 永远是空。
+    // 实测 2026-11-30：36 件那个用例因此报 outside=0，是 sch-layout-gate 抓到的。
+    // 一个在读不到输入时保持沉默的检查，不是检查。
+    for (let i = 0; i < n; i++) {
+      if (positions[i] === undefined) { outside.push({ des: comps[i].des, why: '未排上' }); continue; }
+      const c = cellOf(i, s);
+      const p = positions[i];
+      const bx0 = p.x - c.hw - c.mL, bx1 = p.x + c.hw + c.mR;
+      const by0 = p.y - c.hh - c.mB, by1 = p.y + c.hh + c.mT;
+      if (bx0 < sheet.x0 - 1 || bx1 > sheet.x1 + 1 || by0 < sheet.y0 - 1 || by1 > sheet.y1 + 1) {
+        outside.push({ des: comps[i].des, why: '排出图框',
+          x0: Math.round(bx0), x1: Math.round(bx1), y0: Math.round(by0), y1: Math.round(by1) });
+      }
+      positions[i] = {
+        x: snapRange(p.x, sheet.x0 + c.mL + c.hw, sheet.x1 - c.mR - c.hw),
+        y: snapRange(p.y, sheet.y0 + c.mB + c.hh, sheet.y1 - c.mT - c.hh),
+      };
+    }
+    return { positions, outside, blocks, totalW, colCount: cols.length };
   };
 
-  // ── 自动收紧 + **两种装填法取优** ────────────────────────────────────
-  // 为什么两种都试：实测 2026-11-29，同一张 v6a 上
-  //   行式（高者优先）适合「一堆小件 + 1 个高符号」；
-  //   列式（宽者优先）适合「多个高符号并排」—— 高符号并排能把竖向空间用满。
-  // 没有一种永远赢，所以两种都跑，取「溢出最少、边距最松」的那个。
+  // ── 7. 搜索：边距从松到紧，取「溢出最少、然后边距最松」的配置 ──────────
+  // 从 1.0 往下试：稀疏设计（3 件）必须保持满边距，不能「无谓地缩小」——
+  // 缩边距是为了塞进图框，塞得下却缩了只会让图变丑。
   const SCALES = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.26, 0.22];
-  const GAPS = [16, 12, 8, 5, 3, 2];
-  // 【优先级】先比「溢出件数」（不能丢件），
-  // 再比「能不能分组」（图看不看得出电路结构），最后才比边距。
-  // 为什么分组排在边距前面：实测全局排序能把 padScale 从 0.26 拉到 0.45，
-  // 但**把每个 IC 和它的旁路电容拆到不同行** —— 图上就是
-  // 「IC 一行、电容三条带子」，分组等于白算。宁可挤一点，也要看得出结构。
-  // 分组布局的边距下限：低于它就宁可不分组。
-  // 推导：边距 = STUB_BASE*s + FLAG_EXT = 20s + 20。s=0.35 时为 27 单位，
-  // 而网络标志本身 21 高 —— 再低就挤到看不清了，不值得为分组牺牲。
-  const GROUP_MIN_PAD = 0.35;
-  const groupedOk = (c) => c.mode === 'row' && c.padScale >= GROUP_MIN_PAD;
+  const BGAPS = [16, 12, 8, 5];
+  const CGAPS = [24, 16, 10, 6];
   const better = (a, b) => {
     if (!b) return true;
     if (a.outside.length !== b.outside.length) return a.outside.length < b.outside.length;
-    const ga = groupedOk(a), gb = groupedOk(b);
-    if (ga !== gb) return ga;          // 优先「分组且边距足够」
+    if (a.totalW > (sheet.x1 - sheet.x0) + 0.5) return false;
+    if (b.totalW > (sheet.x1 - sheet.x0) + 0.5) return true;
     return a.padScale > b.padScale;
   };
-  let best = null, padScale = 1, gapUsed = 16, modeUsed = 'row';
-  outer:
-  for (const gap of GAPS) {
-    for (const s of SCALES) {
-      for (const mode of ['row', 'roweff', 'col']) {
-        const r = attempt(s, gap, mode);
-        const cand = { ...r, padScale: s, gapUsed: gap, mode };
+  let best = null;
+  for (const bg of BGAPS) {
+    for (const cg of CGAPS) {
+      for (const s of SCALES) {
+        const r = attempt(s, bg, cg);
+        const cand = { ...r, padScale: s, blockGap: bg, colGap: cg };
         if (better(cand, best)) best = cand;
       }
-      // 两种模式在这个 (gap, s) 下都零溢出 ⇒ 已经足够好，停
-      // 【只有「分组且边距足够」时才提前停】否则继续往下试，
-      // 给分组布局一个真正被考虑的机会。
-      if (best.outside.length === 0 && groupedOk(best) && best.gapUsed === gap && best.padScale === s) {
-        padScale = s; gapUsed = gap; modeUsed = best.mode; break outer;
-      }
-      padScale = s; gapUsed = gap; modeUsed = best.mode;
     }
   }
-  padScale = best.padScale; gapUsed = best.gapUsed; modeUsed = best.mode;
+  const padScale = best.padScale, blockGap = best.blockGap, colGap = best.colGap;
 
-  // 最终逐件复核（含符号外框 + 标志边距）：任何一项超框都记进 outside
+  // ── 8. 最终逐件复核（含符号外框 + 标志边距）────────────────────────────
+  const positions = best.positions;
   const outside = best.outside.slice();
   for (let i = 0; i < n; i++) {
-    const p = best.positions[i];
+    const p = positions[i];
     if (!p) { if (!outside.some((o) => o.des === comps[i].des)) outside.push({ des: comps[i].des, why: '未排上' }); continue; }
-    const e = ext[i];
-    const mL = padOf(e.nL, padScale), mR = padOf(e.nR, padScale);
-    const mT = padOf(e.nT, padScale), mB = padOf(e.nB, padScale);
-    const x0 = p.x - e.hw - mL, x1 = p.x + e.hw + mR;
-    const y0 = p.y - e.hh - mB, y1 = p.y + e.hh + mT;
+    const e = ext[i] || {};
+    const c = cellOf(i, padScale);
+    const x0 = p.x - c.hw - c.mL, x1 = p.x + c.hw + c.mR;
+    const y0 = p.y - c.hh - c.mB, y1 = p.y + c.hh + c.mT;
     if (x0 < sheet.x0 - 1 || x1 > sheet.x1 + 1 || y0 < sheet.y0 - 1 || y1 > sheet.y1 + 1) {
       outside.push({ des: comps[i].des, x: p.x, y: p.y, x0: Math.round(x0), x1: Math.round(x1), y0: Math.round(y0), y1: Math.round(y1) });
     }
   }
+
+  // groups 必须按 x 升序 —— 闸门 R4 算「组序与组包围盒中心 x 的 Spearman 相关」。
+  // 【为什么用包围盒中心而不是 hub 中心】卫星排在 hub 右边，会把整个块的重心往右拉；
+  // 按 hub 中心排会出现「A 组的卫星伸过了 B 组的 hub」这种交叉，ρ 掉到 0.86。
+  // 读者找组是按**整个块的位置**找的，所以按块的包围盒中心排才对。
+  const blockCx = (b) => {
+    const members = b.hub == null
+      ? (b.grid || []).map((x) => x.i)
+      : [b.hub].concat(b.satCols.reduce((acc, col) => acc.concat(col.map((x) => x.i)), []));
+    let lo = Infinity, hi = -Infinity;
+    for (const i of members) {
+      const p = positions[i];
+      if (!p) continue;
+      const e = ext[i] || {};
+      lo = Math.min(lo, p.x - (Number(e.hw) || 40));
+      hi = Math.max(hi, p.x + (Number(e.hw) || 40));
+    }
+    return (lo + hi) / 2;
+  };
+  const ordered = best.blocks.slice().sort((a, b) => blockCx(a) - blockCx(b));
+  const groups = [];
+  for (const b of ordered) {
+    if (b.hub == null) {
+      // 去耦阵列不是「功能组」，但也不能丢件：单列成组。
+      if (b.grid && b.grid.length) groups.push(b.grid.map((x) => comps[x.i].des));
+      continue;
+    }
+    const satIdx = b.satCols.reduce((acc, col) => acc.concat(col.map((x) => x.i)), []);
+    const mem = [b.hub].concat(satIdx);
+    if (mem.length) groups.push(mem.map((i) => comps[i].des));
+  }
   return {
-    positions: best.positions,
-    groups: groups.map((g) => g.members.map((i) => comps[i].des)),
+    positions,
+    groups,
+    blocks: ordered.map((b) => (b.hub == null
+      ? { hub: null, col: b.col, role: b.role, sats: (b.grid || []).map((x) => comps[x.i].des) }
+      : { hub: comps[b.hub].des, col: b.col, role: b.role,
+        sats: b.satCols.reduce((acc, col) => acc.concat(col.map((x) => comps[x.i].des)), []) })),
     outside,
     padScale,
-    gapUsed,
+    gapUsed: blockGap,
+    colGap,
+    mode: 'block',
   };
 }
 
@@ -1147,14 +1584,34 @@ for (const p of placed) {
   const g = pinGeo[p.primitiveId] || {};
   const idx = D.components.findIndex(c => c.des === p.des);
   const posP = idx >= 0 ? positions[idx] : null;
+  const e = idx >= 0 ? (extents[idx] || { hw: 40, hh: 30 }) : { hw: 40, hh: 30 };
   if (posP) {
-    const e = idx >= 0 ? (extents[idx] || { hw: 40, hh: 30 }) : { hw: 40, hh: 30 };
     allBoxes.push({ des: p.des, x0: posP.x - e.hw, y0: posP.y - e.hh, x1: posP.x + e.hw, y1: posP.y + e.hh });
   }
-  for (const [pinNumber, info] of Object.entries(g)) {
-    allPins.push({ des: p.des, pin: String(pinNumber), x: info.x, y: info.y, side: info.side || 'left' });
+  // 【绝对不能只信 pinGeo】实测 2026-11-30：真实构建里 `sch_SourcePin.getGeometry()`
+  // 返回 `ok:false` 却**不抛异常**，于是 `pinGeo` 整体是空的、`allPins` 是空数组 ——
+  // 导线一条都布不出来（真实构建 wires=0，而离线用合成引脚是 9 条），
+  // 而且因为没抛异常，连一条 pinGeoErr 日志都没有。**静默退化成「没有引脚」。**
+  // 兜底：`sch_SourcePrimitiveComponent.get()` 返回的 pins 里**有** x/y（
+  // 网络标志的短引出一直就是用它画的），优先用 pinGeo 的 side，没有就按
+  // 引脚相对中心的方位推。
+  for (const pin of (p.pins || [])) {
+    const geo = g[String(pin.pinNumber)];
+    const x = (geo && Number.isFinite(geo.x)) ? geo.x : pin.x;
+    const y = (geo && Number.isFinite(geo.y)) ? geo.y : pin.y;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    let side = geo && geo.side;
+    if (!side && posP) {
+      const dx = x - posP.x, dy = y - posP.y;
+      const rx = Math.abs(dx) / Math.max(1, e.hw);
+      const ry = Math.abs(dy) / Math.max(1, e.hh);
+      side = rx >= ry ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'bottom' : 'top');
+    }
+    allPins.push({ des: p.des, pin: String(pin.pinNumber), x, y, side: side || 'left' });
   }
 }
+log('pinGeom', { pinGeoParts: Object.keys(pinGeo).length, placed: placed.length,
+  pins: allPins.length, boxes: allBoxes.length });
 // 【导线路由已关闭（实测回归）】
 // 2026-11-29 真实构建（v5，27 网络 / 3 条导线）报了 2 个开路：
 //   U4.7  MIC_SD  want="MIC_SD" got=""

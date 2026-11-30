@@ -154,9 +154,39 @@ function mkRealistic() {
   ok(same('U2', 'C7'), 'U2 与 C7（共享 PWR_OUT）同组');
   ok(same('USB1', 'R1'), 'USB1 与 R1（共享 USB_DP）同组');
 
-  // 反向：只靠电源/地相连的器件**不许**被并进 IC 组（否则整张图会塌成一个大组）
-  ok(!same('U1', 'R2'), 'R2 只接 3V3/GND ⇒ 不被并进 U1 组');
-  ok(!same('U2', 'C4'), 'C4 只接 3V3/GND ⇒ 不被并进 U2 组');
+  // 反向：只靠电源/地相连的器件**不许**被凭空塞进某个 IC 组。
+  //
+  // 【为什么改成这样】实测 2026-11-30：上一版这里断言「R2 只接 3V3/GND ⇒ 不许并进 U1 组」，
+  // 也就是「只接电源的散件必须自成一组，不许和任何 IC 同组」。
+  // 但 3V3 去耦电容在**所有** IC 之间是等价的，全塞进电源块会得到
+  // 「电源旁边挂 6 个电容、别的 IC 一个没有」的长带子 —— 那正是用户判定
+  // 「还是太差」的那种图；而随便塞给某个 IC 又是凭空分组。
+  // 现在归到**独立的「去耦阵列」块**（`role === 'decoup'`），既不成带子也不凭空。
+  //
+  // 防塌陷的职责由下面两条担着（组数 ≥4、最大组 ≤60%），不靠这条。
+  const netSetOf = (des) => new Set(conns.filter((c) => c[0] === des).map((c) => String(c[2]).toUpperCase()));
+  const shareNet = (a, b) => {
+    const A = netSetOf(a), B = netSetOf(b);
+    for (const x of A) if (B.has(x)) return true;
+    return false;
+  };
+  const gOf = new Map();
+  r.groups.forEach((g, gi) => g.forEach((d) => gOf.set(d, gi)));
+  const POWER_ONLY = /^(GND|VSS|AGND|DGND|3V3|3\.3V|5V|VCC|VDD|VBUS|VIN|VBAT)$/i;
+  const onlyPower = (des) => [...netSetOf(des)].every((n) => POWER_ONLY.test(n));
+  ok(gOf.get('R2') === gOf.get('C4') && r.groups[gOf.get('R2')].every(onlyPower),
+    'R2/C4 只接 3V3/GND ⇒ 一起归到「去耦阵列」组（不凭空塞进 IC 组）',
+    JSON.stringify(r.groups[gOf.get('R2')]));
+  ok(gOf.get('C4') !== gOf.get('U2'), 'C4 不与 U2 同组（它和 U2 不共享信号网）');
+  // 每个组内必须真的有人和同组的人共享网（组不是随机拼的）
+  for (const g of r.groups) {
+    if (g.length < 2) continue;
+    let any = false;
+    for (let a = 0; a < g.length && !any; a++) {
+      for (let b = a + 1; b < g.length && !any; b++) if (shareNet(g[a], g[b])) any = true;
+    }
+    ok(any, `组 [${g.join(',')}] 内至少两人共享网（不是随机拼的）`);
+  }
 
   // 组内第一个必须是最大符号（hub 在前，散件跟在后面）
   const gU1 = r.groups[groupOf['U1']];
