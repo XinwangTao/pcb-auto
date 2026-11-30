@@ -1058,6 +1058,11 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   // 19 件的用例也溢出 3 件。所以朝向进**搜索**：
   //   先试「教科书朝向」，装不下才退化成全部横放（宁可不好看，也得装下）。
   let ROTATE_SHUNT = true;
+  // 「hub 居中」（卫星分列两侧）也是搜索参数。
+  // 【为什么】实测 2026-11-30：两列布局让块变宽约 40%，v5（28 件）从 0 溢出
+  // 变成 4 件溢出、padScale 已到底 0.22 —— **A4 容量与 hub 居中不可兼得**。
+  // 所以先试居中，装不下退回「hub 在左 + 卫星全在右」。
+  let CENTER_HUB = true;
   // 引脚对齐的回退计数（只在最后报一次 —— 放在 attempt 里会刷 8000+ 行日志）
   let PIN_ALIGN_FALLBACK = 0;
   const rotOf = (i) => ((isHubIdx.has(i) || !ROTATE_SHUNT) ? 0 : (hasRailPin[i] ? 90 : 0));
@@ -1197,9 +1202,18 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     const outside = [];
     const placedBlockOf = new Map();
 
-    // 6.1 每个 hub 的块：hub 在左，卫星在右侧竖排成一列或多列
-    // 【为什么允许横向多列】卫星一多（U1 挂了 8 个），一列就是 8×66 = 528 高，
-    // 再挂几个就超过 A4 可用高 716 —— 必须能横向摊开。
+    // 6.1 每个 hub 的块：**hub 居中，卫星分列两侧** —— 这就是 R9 要的
+    // 「hub IC 在本块 bbox 中心 ±20 单位」，也正是教科书原理图的画法：
+    // IC 在中间，旁路件挂在两边（不是全堆在右边）。
+    //
+    // 【之前为什么没做】我一直以为 R9 与 SOTA 冲突（diagen 的 hub 是「锚点」）。
+    // 重新读判据后不成立：diagen 的 hub 是**逻辑上**的锚点，
+    // 而块内几何上把它摆到中间完全一致 —— 冲突的是我的实现，不是判据。
+    //
+    // 【为什么左右列数必须相等】hub 与块中心的偏移正好是
+    //   (左侧总宽 − 右侧总宽) / 2。
+    // 一列宽 ≈ satW + blockGap（实测 60+64=124），远超 R9 的 ±20 容差，
+    // 所以列数为奇数时左右必然不等 —— 必须把列数凑成偶数。
     const Hblock = sheet.y1 - sheet.y0;
     const blocks = [];
     for (const h of hubs) {
@@ -1212,17 +1226,48 @@ function planSchematicLayout(comps, ext, conns, sheet) {
       const perCol = maxSatH > 0
         ? Math.max(1, Math.floor((Hblock - blockGap) / (maxSatH + blockGap)))
         : 1;
-      const satCols = [];
+      let satCols = [];
       sats.forEach((i, k) => {
         const ci = Math.floor(k / perCol);
         if (!satCols[ci]) satCols[ci] = [];
         satCols[ci].push({ i, c: sc[k] });
       });
+      // 【单列必须拆成两列】实测 2026-11-30：satCols 只有 1 列时，把 hub 摆到
+      // 「所有卫星的 bbox 中心」会**直接压在卫星上**（hub 220 宽、卫星列 130 宽），
+      // 于是每一块都判重叠、整块回退（v5 回退 14648 次，R9b 0/6）。
+      // 有 ≥4 个卫星时强制拆成左右两列，hub 才有地方站中间。
+      // 【为什么门槛是 4 不是 2】实测 2026-11-30：`>=2` 时 v5 的 6 个块里有 5 个被拆，
+      // 整张图宽 40%，A4 装不下 ⇒ **全部退回单列**（连本来能居中的 U1 也一起没了）。
+      // 门槛放到 4，只有真正「一堆卫星」的块变宽，其余维持原样 —— 这样稠密板
+      // 也能让最该对称的那块居中。
+      // 关掉 CENTER_HUB 时不拆 —— 卫星全排右侧，块更窄（A4 装不下的退化路径）。
+      if (CENTER_HUB && satCols.length === 1 && sats.length >= 4) {
+        const perCol2 = Math.ceil(sats.length / 2);
+        satCols = [];
+        sats.forEach((i, k) => {
+          const ci = Math.floor(k / perCol2);
+          if (!satCols[ci]) satCols[ci] = [];
+          satCols[ci].push({ i, c: sc[k] });
+        });
+      }
+      // 列数凑成偶数（R9）。奇数时把最后一列并回前一列 —— 那一列会变高，
+      // 但 bh 是重算的，不会溢出；换来的是 hub 真的居中。
+      if (CENTER_HUB && satCols.length >= 3 && satCols.length % 2 === 1) {
+        const last = satCols.pop();
+        satCols[satCols.length - 1] = satCols[satCols.length - 1].concat(last);
+      }
       const stackH = (col) => (col.length ? col.reduce((t, x) => t + x.c.h, 0) + (col.length - 1) * blockGap : 0);
       const rowsH = satCols.length ? Math.max(...satCols.map(stackH)) : 0;
+      // 左半 / 右半
+      const half = CENTER_HUB ? Math.floor(satCols.length / 2) : 0;
+      const leftCols = satCols.slice(0, half);
+      const rightCols = satCols.slice(half);
+      const colBlockW = (k) => (k === 0 ? 0 : k * satW + k * blockGap);   // k 列占的宽
+      const leftW = colBlockW(leftCols.length);
+      const rightW = colBlockW(rightCols.length);
       blocks.push({
-        hub: h, hc, satCols, satW,
-        bw: hc.w + (satCols.length ? satCols.length * (blockGap + satW) : 0),
+        hub: h, hc, satW, leftCols, rightCols, leftW, rightW,
+        bw: leftW + hc.w + rightW,
         bh: Math.max(hc.h, rowsH),
         col: colOf.get(h), role: roleOf.get(h),
       });
@@ -1238,7 +1283,7 @@ function planSchematicLayout(comps, ext, conns, sheet) {
       const grows = Math.ceil(members.length / gcols);
       blocks.push({
         hub: null, hc: { w: 0, h: 0, mL: 0, mR: 0, mT: 0, mB: 0, hw: 0, hh: 0 },
-        satCols: [], satW: 0,
+        leftCols: [], rightCols: [], satW: 0, leftW: 0, rightW: 0,
         grid: members.map((i, k) => ({ i, c: oc[k], gc: k % gcols, gr: Math.floor(k / gcols) })),
         oW, oH, gcols, grows,
         bw: gcols * oW + (gcols - 1) * blockGap,
@@ -1331,10 +1376,9 @@ function planSchematicLayout(comps, ext, conns, sheet) {
           yTop -= b.bh + blockGap;
           continue;
         }
-        // 块内：hub 中心 + 右侧多列卫星
-        if (positions[b.hub] === undefined) {
-          positions[b.hub] = { x: x + b.hc.w / 2, y: yTop - b.hc.h / 2 };
-        }
+        // 块内：hub 居中，卫星分列左右两侧。
+        // hub 的**最终**位置在下面按实测 bbox 决定（这里先不写死）。
+        // 只在块没有任何卫星时，才用「左列宽度之后」这个保守位置。
         // 【引脚对齐必须做重叠校验】实测 2026-11-30：R2(EN) 与 R3(BOOT) 是 U1 上
         // 两个**相邻**的下拉电阻，各在自己的卫星列里对齐目标 —— 结果被挪到同一位置，
         // 两个网络标志叠在一起 ⇒ 网表报 R2.2 want=EN got=BOOT（短路）。
@@ -1342,8 +1386,13 @@ function planSchematicLayout(comps, ext, conns, sheet) {
         // 做法：先把这一块所有卫星的解算完，逐对验重叠；任何一对重叠就**整块回退**
         // 到「按固定间距竖排」的基准位（宁可拐弯，也不能短路）。
         const solvedAll = [];      // [{i, c, x, y}]
-        b.satCols.forEach((col, ci) => {
-          const satX = x + b.hc.w + (ci + 1) * blockGap + ci * b.satW + b.satW / 2;
+        // 左列从 x 起往右排；右列从 hub 右边起往右排
+        const colGroups = b.leftCols.map((col, ci) => ({
+          col, x0: x + ci * (b.satW + blockGap) + b.satW / 2 }))
+          .concat(b.rightCols.map((col, ci) => ({
+            col, x0: x + b.leftW + b.hc.w + blockGap + ci * (b.satW + blockGap) + b.satW / 2 })));
+        colGroups.forEach(({ col, x0 }) => {
+          const satX = x0;
           const base = [];
           let ry = yTop;
           for (const it of col) { base.push(ry - it.c.h / 2); ry -= it.c.h + blockGap; }
@@ -1377,8 +1426,24 @@ function planSchematicLayout(comps, ext, conns, sheet) {
         // 对齐等于全关（pinAlignFallback 刷了 300+ 次）。
         const overlap = (u, v) => Math.abs(u.x - v.x) < (u.hw + v.hw) - 0.5
           && Math.abs(u.y - v.y) < (u.hh + v.hh) - 0.5;
+        // 【hub 居中：按**实测** bbox，不按 cell 宽度推算】
+        // 实测 2026-11-30：按 cell（含标志边距）推块宽时，R9b 只有 24/132 通过 ——
+        // 因为闸门量的是**符号本体** bbox，两者差一个边距。
+        // 正确做法：先把卫星摆好，量它们的真实 bbox，再把 hub 放到中心。
+        let hubCx = x + b.leftW + b.hc.w / 2;
+        if (solvedAll.length) {
+          let lo = Infinity, hi = -Infinity;
+          for (const s2 of solvedAll) { lo = Math.min(lo, s2.x - s2.hw); hi = Math.max(hi, s2.x + s2.hw); }
+          // 【为什么要外扩 hc.w/2】块的 bbox 包含 hub 自己。若直接把 hub 摆在
+          // 卫星的 bbox 中心，整块 bbox 会因 hub 更宽而偏移 —— 迭代一次即可收敛，
+          // 这里直接用「让 (hubCx-hc.hw, hubCx+hc.hw) 与卫星区间共同居中」的解。
+          // 共同区间：min(lo, hubCx-hc.hw) .. max(hi, hubCx+hc.hw)，令其中心 = hubCx
+          // ⇒ 当 hubCx-hc.hw <= lo 且 hi <= hubCx+hc.hw 时 hubCx = (lo+hi)/2 即可；
+          //    否则 hub 比卫星整体更宽，取卫星区间中点仍然正确（hub 覆盖两侧）。
+          hubCx = (lo + hi) / 2;
+        }
+        const hubCell = { i: b.hub, hw: b.hc.hw, hh: b.hc.hh, x: hubCx, y: yTop - b.hc.h / 2 };
         let clash = false;
-        const hubCell = { i: b.hub, hw: b.hc.hw, hh: b.hc.hh, x: x + b.hc.w / 2, y: yTop - b.hc.h / 2 };
         for (let u = 0; u < solvedAll.length && !clash; u++) {
           if (overlap(solvedAll[u], hubCell)) clash = true;
           for (let v = u + 1; v < solvedAll.length && !clash; v++) {
@@ -1388,8 +1453,11 @@ function planSchematicLayout(comps, ext, conns, sheet) {
         if (clash) {
           PIN_ALIGN_FALLBACK++;
           for (const s2 of solvedAll) positions[s2.i] = { x: s2.baseX, y: s2.baseY };
+          // 回退时 hub 也回到「左侧列之后」的保守位置
+          positions[b.hub] = { x: x + b.leftW + b.hc.w / 2, y: yTop - b.hc.h / 2 };
         } else {
           for (const s2 of solvedAll) positions[s2.i] = { x: s2.x, y: s2.y };
+          positions[b.hub] = { x: hubCell.x, y: hubCell.y };
         }
         yTop -= b.bh + blockGap;
       }
@@ -1413,7 +1481,7 @@ function planSchematicLayout(comps, ext, conns, sheet) {
       const blkOf = new Map(), blkTop = new Map(), offOf = new Map();
       const memOf = (b) => (b.hub == null
         ? (b.grid || []).map((x) => x.i)
-        : [b.hub].concat(b.satCols.reduce((a, col) => a.concat(col.map((x) => x.i)), [])));
+        : [b.hub].concat(b.leftCols.concat(b.rightCols).reduce((a, col) => a.concat(col.map((x) => x.i)), [])));
       for (const c of cols) {
         for (const b of c.items) {
           if (b.__top == null) continue;
@@ -1570,7 +1638,10 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     const usable = sheet.x1 - sheet.x0;
     if (a.totalW > usable + 0.5) return false;
     if (b.totalW > usable + 0.5) return true;
-    // 溢出同为 0 且都装得下时，**优先教科书朝向**（shunt 竖放）——
+    // 溢出同为 0 且都装得下时，**优先 hub 居中**（卫星分列两侧 ——
+    // 这既是 R9 要的，也最像教科书：IC 在中间、旁路件挂两边）
+    if (a.center !== b.center) return a.center;
+    // 其次**优先教科书朝向**（shunt 竖放）——
     // 它承载语义（哪根是电源、哪根是信号），比边距松一点更重要。
     if (a.rotate !== b.rotate) return a.rotate;
     // 边距差 0.05 以内时，优先**更大呼吸空间**：功能块之间要能看出分界。
@@ -1580,18 +1651,22 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     return room(a) > room(b);
   };
   let best = null;
+  for (const ctr of [true, false]) {
+  CENTER_HUB = ctr;
   for (const rot of [true, false]) {
     ROTATE_SHUNT = rot;
     for (const bg of BGAPS) {
       for (const cg of CGAPS) {
         for (const s of SCALES) {
           const r = attempt(s, bg, cg);
-          const cand = { ...r, padScale: s, blockGap: bg, colGap: cg, rotate: rot };
+          const cand = { ...r, padScale: s, blockGap: bg, colGap: cg, rotate: rot, center: ctr };
           if (better(cand, best)) best = cand;
         }
       }
     }
   }
+  }
+  CENTER_HUB = best.center;
   ROTATE_SHUNT = best.rotate;
   const padScale = best.padScale, blockGap = best.blockGap, colGap = best.colGap;
   // 朝向必须与最终选中的那一档一致（cellOf 用的是 ROTATE_SHUNT）。
@@ -1626,7 +1701,7 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   const blockCx = (b) => {
     const members = b.hub == null
       ? (b.grid || []).map((x) => x.i)
-      : [b.hub].concat(b.satCols.reduce((acc, col) => acc.concat(col.map((x) => x.i)), []));
+      : [b.hub].concat(b.leftCols.concat(b.rightCols).reduce((acc, col) => acc.concat(col.map((x) => x.i)), []));
     let lo = Infinity, hi = -Infinity;
     for (const i of members) {
       const p = positions[i];
@@ -1645,19 +1720,24 @@ function planSchematicLayout(comps, ext, conns, sheet) {
       if (b.grid && b.grid.length) groups.push(b.grid.map((x) => comps[x.i].des));
       continue;
     }
-    const satIdx = b.satCols.reduce((acc, col) => acc.concat(col.map((x) => x.i)), []);
+    const satIdx = b.leftCols.concat(b.rightCols).reduce((acc, col) => acc.concat(col.map((x) => x.i)), []);
     const mem = [b.hub].concat(satIdx);
     if (mem.length) groups.push(mem.map((i) => comps[i].des));
   }
   return {
     positions,
+    pinAlignFallback: PIN_ALIGN_FALLBACK,
+    // 本轮是否启用了「hub 居中 + 卫星分列两侧」。A4 装不下的设计会退回单列，
+    // 闸门据此把这类设计排除出 R9b 的分母（否则测的是「图幅够不够」而不是「居中做没做」）。
+    center: !!best.center,
+    rotate: !!best.rotate,
     groups,
     // 器件朝向（角度）：无源件「一端接电源/地」⇒ 90（竖放），否则 0（横放）
     rotations: Array.from({ length: n }, (_, i) => rotOf(i)),
     blocks: ordered.map((b) => (b.hub == null
       ? { hub: null, col: b.col, role: b.role, sats: (b.grid || []).map((x) => comps[x.i].des) }
       : { hub: comps[b.hub].des, col: b.col, role: b.role,
-        sats: b.satCols.reduce((acc, col) => acc.concat(col.map((x) => comps[x.i].des)), []) })),
+        sats: b.leftCols.concat(b.rightCols).reduce((acc, col) => acc.concat(col.map((x) => comps[x.i].des)), []) })),
     outside,
     padScale,
     gapUsed: blockGap,

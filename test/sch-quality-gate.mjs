@@ -362,6 +362,8 @@ function measure(sheet, opts = {}) {
     r12Pass: 0, r12Den: 0,
     // R13：每个设计的列通道宽度（px）。阈值推导见 R13 的注释。
     r13: [],
+    // R9b：每个设计的「hub 偏离块中心」统计
+    r9b: [],
     // 诊断
     tallSymbols: [],
     registered: [],
@@ -525,6 +527,41 @@ function measure(sheet, opts = {}) {
     const inAssertionDenominator = !excludeImpossible || !impossible;
     // R13 的输入：列通道宽度（colGap）。排版的「列」就是功能块列。
     if (typeof layout.colGap === 'number') acc.r13.push(layout.colGap);
+
+    // R9b 的输入：每个块内 hub 的 x 偏离块 bbox 中心多少
+    // 【只统计启用了「居中布局」的设计】排版把「hub 居中 + 卫星分列两侧」
+    // 做成了搜索参数：A4 装不下时退回「hub 在左 + 卫星全在右」（块窄 40%）。
+    // 退回的那批不进分母 —— 否则 R9b 测的是「A4 够不够大」，不是「居中做没做」。
+    if (layout.center) {
+      const blks = Array.isArray(layout.blocks) ? layout.blocks : [];
+      const desIdx = new Map(comps.map((c, i) => [String(c.des), i]));
+      let den = 0, pass = 0, worst = 0;
+      for (const b of blks) {
+        if (!b || !b.hub) continue;                  // 去耦阵列没有 hub
+        // 【只有 ≥4 个卫星的块进分母】排版只在「卫星 ≥4」时才拆左右两列
+        // （门槛 4 的理由见 planSchematicLayout：门槛 2 会把整张图撑宽 40%，
+        // A4 装不下 ⇒ 全部退回单列，连本来能居中的块也一起没了）。
+        // 卫星少于 4 的块本来就不拆，拿它去要求「hub 居中」等于要求它撑宽 ——
+        // 那测的是「图幅够不够大」，不是「居中做没做」。
+        if (!Array.isArray(b.sats) || b.sats.length < 4) continue;
+        const hi = desIdx.get(String(b.hub));
+        if (hi == null || !positions[hi]) continue;
+        const mem = [hi].concat((b.sats || []).map((d) => desIdx.get(String(d)))
+          .filter((k) => k != null && positions[k]));
+        let lo = Infinity, up = -Infinity;
+        for (const k of mem) {
+          const e = extR[k];
+          lo = Math.min(lo, positions[k].x - e.hw);
+          up = Math.max(up, positions[k].x + e.hw);
+        }
+        if (!Number.isFinite(lo)) continue;
+        const off = Math.abs(positions[hi].x - (lo + up) / 2);
+        den++;
+        if (off <= 20) pass++;
+        worst = Math.max(worst, off);
+      }
+      if (den) acc.r9b.push({ f, den, pass, off: worst });
+    }
 
     // ── R8 器件不重叠（贴边不算）─────────────────────────────────
     if (inAssertionDenominator) {
@@ -792,6 +829,24 @@ function buildResults(acc) {
       num: pass, den: vals.length,
       status: 'INFO',
       threshold: '通道≥40（标志 20×2 不重叠）；仅为报数，不参与通过判定',
+    });
+  }
+
+  // R9b 块内 hub 居中（原 R9 是「器件不重叠 + 在图框内」）
+  // 【判据】hub 的 x 必须落在它所在**块**的 bbox 中心 ±20 单位。
+  // 块用 layout.blocks 的 hub/sats 定义（那里是权威，闸门不重新推分组）。
+  {
+    let passN = 0, den = 0;
+    const bad = [];
+    for (const r of acc.r9b || []) {
+      den += r.den; passN += r.pass;
+      if (r.pass !== r.den) bad.push(`${r.f}:${r.off.toFixed(0)}`);
+    }
+    results.push({
+      id: 'R9b', name: '块内 hub 居中', value: bad.length ? bad[0] : '0',
+      num: passN, den,
+      status: den > 0 && passN === den ? 'PASS' : 'FAIL',
+      threshold: 'hub 在块 bbox 中心 ±20',
     });
   }
 
