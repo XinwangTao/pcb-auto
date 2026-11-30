@@ -1307,17 +1307,25 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   // 从 1.0 往下试：稀疏设计（3 件）必须保持满边距，不能「无谓地缩小」——
   // 缩边距是为了塞进图框，塞得下却缩了只会让图变丑。
   const SCALES = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.26, 0.22];
-  const BGAPS = [16, 12, 8, 5];
-  const CGAPS = [24, 16, 10, 6];
+  // 【块间距为什么要搜到 64】实测 2026-11-30（v5，28 件）：器件包围盒只占可用区的
+  // **36.2%** —— 剩下 63.8% 全是通道 + 边距 + 空白，而块间距只有 5~10 单位，
+  // 功能块之间挤成一片，读不出「这是几个块」。空间不是没有，是搜索上限太低。
+  const BGAPS = [64, 48, 40, 32, 24, 16, 12, 8, 5];
+  const CGAPS = [80, 64, 48, 32, 24, 16, 10, 6];
   const better = (a, b) => {
     if (!b) return true;
     if (a.outside.length !== b.outside.length) return a.outside.length < b.outside.length;
-    if (a.totalW > (sheet.x1 - sheet.x0) + 0.5) return false;
-    if (b.totalW > (sheet.x1 - sheet.x0) + 0.5) return true;
+    const usable = sheet.x1 - sheet.x0;
+    if (a.totalW > usable + 0.5) return false;
+    if (b.totalW > usable + 0.5) return true;
     // 溢出同为 0 且都装得下时，**优先教科书朝向**（shunt 竖放）——
     // 它承载语义（哪根是电源、哪根是信号），比边距松一点更重要。
     if (a.rotate !== b.rotate) return a.rotate;
-    return a.padScale > b.padScale;
+    // 边距差 0.05 以内时，优先**更大呼吸空间**：功能块之间要能看出分界。
+    // 列间距权重 ×2（横向分界比竖向更影响「一眼看出几个块」）。
+    if (Math.abs(a.padScale - b.padScale) > 0.05) return a.padScale > b.padScale;
+    const room = (x) => x.blockGap * 2 + x.colGap;
+    return room(a) > room(b);
   };
   let best = null;
   for (const rot of [true, false]) {

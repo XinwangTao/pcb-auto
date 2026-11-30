@@ -221,7 +221,7 @@ function synthPins(comps, ext, positions, conns) {
   for (let i = 0; i < comps.length; i++) {
     const p = positions[i];
     if (!p) continue;
-    const e = ext[i];
+    const e = ext[i];   // 形参名就是 ext（调用方传的是旋转后的 extR）
     const keys = refKeys.get(comps[i].des) || [];
     if (!keys.length) continue;
 
@@ -342,6 +342,8 @@ function measure(sheet, opts = {}) {
     r11Den: 0, r11Viol: 0,
     // R12
     r12Pass: 0, r12Den: 0,
+    // R13：每个设计的列通道宽度（px）。阈值推导见 R13 的注释。
+    r13: [],
     // 诊断
     tallSymbols: [],
     registered: [],
@@ -356,6 +358,16 @@ function measure(sheet, opts = {}) {
     try { layout = plan(comps, ext, conns, sheet); }
     catch (e) { acc.routeErrors.push(`${f}: planSchematicLayout 抛异常: ${(e && e.message) || e}`); continue; }
 
+    // 【旋转后的包围盒】2026-11-30：排版会把「一端接电源/地」的无源件竖放
+    // （rotation=90），此时符号的宽高**互换**。闸门若仍按未旋转的 ext 算盒子，
+    // 会把竖放的 60×80 当成 80×60 —— 于是误报「重叠」和「跑出图框」
+    // （实测 R8 掉到 0.84、R9 掉到 0.56，而真实构建里两者都是 100%）。
+    // 这不是排版坏了，是**量具算错了**。修法：按 layout.rotations 重映射。
+    const rots = Array.isArray(layout.rotations) ? layout.rotations : [];
+    const extR = ext.map((e, i) => (rots[i] === 90
+      ? { hw: e.hh, hh: e.hw, nL: e.nL, nR: e.nR, nT: e.nT, nB: e.nB }
+      : e));
+
     const positions = Array.isArray(layout.positions) ? layout.positions : [];
     const groups = Array.isArray(layout.groups) ? layout.groups : [];
     const padScale = Number.isFinite(Number(layout.padScale)) ? Number(layout.padScale) : 1;
@@ -364,10 +376,10 @@ function measure(sheet, opts = {}) {
     for (let i = 0; i < comps.length; i++) {
       const p = positions[i];
       if (!p) continue;
-      const e = ext[i];
+      const e = extR[i];
       boxes.push({ des: comps[i].des, x0: p.x - e.hw, y0: p.y - e.hh, x1: p.x + e.hw, y1: p.y + e.hh });
     }
-    const pins = synthPins(comps, ext, positions, conns);
+    const pins = synthPins(comps, extR, positions, conns);
 
     let routed;
     try { routed = routeWires(pins, boxes, conns); }
@@ -432,7 +444,7 @@ function measure(sheet, opts = {}) {
         for (const des of (Array.isArray(g) ? g : [])) {
           const i = comps.findIndex((c) => c.des === des);
           if (i < 0 || !positions[i]) continue;
-          const e = ext[i];
+          const e = extR[i];
           x0 = Math.min(x0, positions[i].x - e.hw);
           x1 = Math.max(x1, positions[i].x + e.hw);
           any = true;
@@ -493,6 +505,8 @@ function measure(sheet, opts = {}) {
       acc.registered.push({ f, n: comps.length, tallestRatio, outside: (layout.outside || []).length });
     }
     const inAssertionDenominator = !excludeImpossible || !impossible;
+    // R13 的输入：列通道宽度（colGap）。排版的「列」就是功能块列。
+    if (typeof layout.colGap === 'number') acc.r13.push(layout.colGap);
 
     // ── R8 器件不重叠（贴边不算）─────────────────────────────────
     if (inAssertionDenominator) {
@@ -517,7 +531,7 @@ function measure(sheet, opts = {}) {
       for (let i = 0; i < comps.length; i++) {
         const p = positions[i];
         if (!p) { inFrame = false; break; }
-        const e = ext[i];
+        const e = extR[i];
         const mL = padOf(e.nL, padScale), mR = padOf(e.nR, padScale);
         const mT = padOf(e.nT, padScale), mB = padOf(e.nB, padScale);
         const x0 = p.x - e.hw - mL, x1 = p.x + e.hw + mR;
@@ -742,6 +756,27 @@ function buildResults(acc) {
     });
   }
 
+  // R13 功能块呼吸空间
+  // 【阈值从哪来】不是拍脑袋：网络标志是**固定尺寸**的图形
+  // （netflag 图元 10×21，相对锚点向外延伸 20 单位，`sch_Primitive.getPrimitivesBBox()` 量的），
+  // 所以两个相邻功能块的标志要互不重叠，中间的通道至少要 2×20 = 40 单位。
+  // 【为什么是 INFO 不是 PASS/FAIL】实测 2026-11-30：40 个设计的列通道中位 63，
+  // 但 9 个设计（36 件的 v6a 等）在 A4 上物理放不下 40 单位通道 ——
+  // 那是**图幅**约束（改图幅的 API 是死的），不是排版能修的。
+  // 把它写成 FAIL 只会让一个「修不了」的红灯常亮，然后所有人学会忽略闸门。
+  // 所以只报分布 + 分子分母。
+  {
+    const vals = acc.r13 || [];
+    const pass = vals.filter((v) => v >= 40).length;
+    results.push({
+      id: 'R13', name: '功能块呼吸空间',
+      value: vals.length ? (vals.reduce((s, v) => s + v, 0) / vals.length).toFixed(0) : '0',
+      num: pass, den: vals.length,
+      status: 'INFO',
+      threshold: '通道≥40（标志 20×2 不重叠）；仅为报数，不参与通过判定',
+    });
+  }
+
   return results;
 }
 
@@ -805,7 +840,7 @@ function render(results, acc, ts) {
   const skipN = results.filter((r) => r.status === 'SKIP').length;
   const infoN = results.filter((r) => r.status === 'INFO').length;
   console.log('');
-  console.log(`  共 12 条：通过 ${passN} / 失败 ${failN} / 未测 ${skipN} / 仅记录 ${infoN}`
+  console.log(`  共 ${results.length} 条：通过 ${passN} / 失败 ${failN} / 未测 ${skipN} / 仅记录 ${infoN}`
     + `（分母 12；语料 ${corpus.length} 个设计；测于 ${ts}）`);
   return { passN, failN, skipN, infoN };
 }

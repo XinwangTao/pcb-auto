@@ -113,13 +113,20 @@ for (const f of files) {
     if (!g) { missingGeo.add(c.lcsc); return { hw: 40, hh: 30, nL: 1, nR: 1, nT: 0, nB: 0 }; }
     return g;
   });
-  // 单个符号的最高单元占可用高度的比例 —— 判定「物理可行」
-  let tallest = 0;
-  for (const e of ext) tallest = Math.max(tallest, e.hh * 2 + padOf(e.nT) + padOf(e.nB));
+  // 单个符号的最高单元占可用高度的比例 —— 判定「物理可行」。
+  // 【必须用旋转后的 ext】2026-11-30：排版会把「一端接电源/地」的无源件竖放
+  // （rotation=90），此时符号宽高互换；按未旋转的 ext 算高度会把竖放件算矮，
+  // 「物理可行」的判定随之偏松。
   const r = plan(comps, ext, d.connections || [], SHEET);
+  const rots = Array.isArray(r.rotations) ? r.rotations : [];
+  const extR = ext.map((e, i) => (rots[i] === 90
+    ? { hw: e.hh, hh: e.hw, nL: e.nL, nR: e.nR, nT: e.nT, nB: e.nB }
+    : e));
+  let tallest = 0;
+  for (const e of extR) tallest = Math.max(tallest, e.hh * 2 + padOf(e.nT) + padOf(e.nB));
   rows.push({
     f, n: comps.length,
-    padScale: r.padScale, gap: r.gapUsed,
+    padScale: r.padScale, gap: r.gapUsed, colGap: r.colGap,
     outside: r.outside,
     positions: r.positions,
     noPos: r.positions.filter((p) => !p).length,
@@ -127,7 +134,7 @@ for (const f of files) {
     maxGroup: Math.max(...r.groups.map((g) => g.length)),
     tallestRatio: tallest / SHEET_H,
     design: d,
-    rotations: r.rotations || [],
+    rotations: rots,
   });
 }
 
