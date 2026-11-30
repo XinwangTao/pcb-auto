@@ -456,23 +456,84 @@ log('symbolExtents', D.components.map((c, i) => ({ des: c.des, hw: Math.round(ex
 //
 // 单位：1 单位 = 0.01 in（实测标定，见 out/_probe/SCHEMATIC-LAYOUT.md）。
 // 边距：左/下 40，右/上 69（右侧留装订边）。标题栏固定物理尺寸 440×170，钉在右下角。
-// ── 图框：只能是 A4（EDA 没有更改纸张尺寸的 API）──────────────────
-// 尺寸来自实量（2026-11-29，`sch_Primitive.getPrimitivesBBox()` 量 A4 图桃元）：
-//   A4 图框 = 0..1170 × 0..825（1 单位 = 0.01 in）
-//   可用区 = 图框内收 40（左/下）/ 69（右/上，留装订边）；
-//   右下角标题栏 440×170 不许压。
+// ── 图幅自动放大：A4 → A3（**2026-11-30 找到可行路径，推翻上面的死结论**）──
+// 【怎么做到的】上面两条 1)、2) 确实是死的，但它们都只测了**页面 API**。
+// 图幅真正可写的地方是**标题栏属性**：标题栏那组 `sch_PrimitiveAttribute` 里有
+//   Size = "A4" / Width = "1170" / Height = "825"
+// 三个字段，用两参 `modify(primitiveId, { value })` 能把它们改掉。
+// 实测（scripts/exp-pagesize.js，同一工程内 before → after）：
+//   Size   A4   → A3
+//   Width  1170 → 1654
+//   Height 825  → 1169
+// 改完重新打开页面截图：**图框真的变宽，标题栏尺寸栏显示 A3**。
+// 这是唯一一条能让 R3（块间 ≥80 单位）成立的路径 —— A4 上 7 个功能块 + 80 通道
+// 装不下，A3 上装得下。
 //
-// 【为什么不做「自动换 A3」】拟过两条路，都是死路：
-//   1. `dmt_Schematic.modifySchematicPageTitleBlock` —— **彻底空操作**：
-//      返回 true，但连 `Company` 文本都没变（实测用 PROBE_时间戳验过）；
-//   2. `dmt_Schematic.createSchematicPage` —— 四种参数形状全部返回
-//      undefined 且页数不变 ⇒ 同样未通电。
-// 所以多页与大图幅都做不了，排版必须在 A4 内解决。
-// 确实放不下的设计由 `outside` 如实报出（见
-// test/sch-corpus-gate.mjs 的 A4_CAPACITY_EXCEEDED 登记表）。
-const SCH_SHEET = { x0: 40, y0: 40, x1: 1101, y1: 756, titleBlock: { x0: 661, y1: 210 } };
-log('schSheet', { size: 'A4', sheet: SCH_SHEET,
-  note: 'EDA 未暴露纸张尺寸 API，A3/多页均不可用' });
+// 单位：1 单位 = 0.01 in。A3 = 420×297 mm = 1654×1169 单位。
+// 边距沿用 A4 的比例：左/下 40，右/上 69（留装订边）。
+// 标题栏按 A4 实测的比例推：x0 ≈ W×0.565，y1 ≈ H×0.2545。
+const SHEET_A4 = { x0: 40, y0: 40, x1: 1101, y1: 756, titleBlock: { x0: 661, y1: 210 } };
+const SHEET_A3 = { x0: 40, y0: 40, x1: 1585, y1: 1100, titleBlock: { x0: 934, y1: 297 } };
+// 按设计规模选图幅：A4 上「最高单元 + 块间距」都排不下的就该上 A3。
+// 判据用**器件数**（简单可靠）：>20 件的板子 A4 上块间留不出 80 单位。
+let SCH_SHEET = SHEET_A4;
+let schPaper = 'A4';
+// 【A3 默认关闭 —— 2026-12-01 的状态必须如实记】
+// 图幅**确实能改**（标题栏属性 Size/Width/Height 三写三中，重开页面截图确认
+// 图框变宽、尺寸栏显示 A3）。但 A3 首跑出现 5 处短路：
+//   U1.21 SW_BTN3←GND / U1.27 BOOT←3V3 / SW3.1 / SW4.1 / R3.2
+//   schDrc GLOBALNETSHORTED + FLAGTONET
+// 根因已定位并修：电源网（GND 41 脚 / 3V3 17 脚）永远走网络标志、标志铺满全图，
+// 而布线器原本不知道标志在哪，A3 上导线走得更长就压了上去。
+// 现在 `routeWires` 在布线**之前**就算出电源网标志的占位并当作障碍
+// （离线：导线 14/20，sch-wire-route-gate 12 条全过）。
+// **但这一版没能跑完真实构建**（连续两次被 Job runner 中断），
+// 所以 A3 仍是「未验证」。未验证的东西不能默认开启 —— 默认走 A4，
+// A3 需要显式传 `args.enableA3 = true`。
+{
+  const nTry = (D.components || []).length;
+  const wantA3 = !!(A && A.enableA3) && nTry > 20;
+  if (wantA3) {
+    try {
+      // 页面必须先就绪，标题栏属性才存在
+      await eda.dmt_EditorControl.openDocument(pageUuid);
+      await eda.dmt_EditorControl.waitForDocumentReady(pageUuid, 90000);
+      await sleep(1500);
+      let attrs = [];
+      for (let k = 1; k <= 5; k++) {
+        try { attrs = await eda.sch_PrimitiveAttribute.getAll(); } catch (e) { attrs = []; }
+        if ((attrs || []).length) break;
+        await sleep(1200);
+      }
+      const comp = (attrs || []).find(a => String(a.key) === 'Company' && a.parentPrimitiveId);
+      const tbId2 = comp ? comp.parentPrimitiveId : null;
+      const tbList = tbId2 ? (attrs || []).filter(a => a.parentPrimitiveId === tbId2) : [];
+      const want = { Size: 'A3', Width: '1654', Height: '1169' };
+      let okCnt = 0;
+      for (const [k2, v2] of Object.entries(want)) {
+        const a = tbList.find(x => String(x.key) === k2);
+        if (!a) continue;
+        try {
+          const r = await eda.sch_PrimitiveAttribute.modify(a.primitiveId, { value: v2 });
+          if (r !== undefined) okCnt++;
+        } catch (e) { /* 单个字段失败不阻断，后面按是否全成决定用哪套坐标 */ }
+      }
+      if (okCnt === 3) {
+        await eda.sch_SourceDocument.waitForPersistReady(projectUuid, 60000);
+        await sleep(2000);
+        SCH_SHEET = SHEET_A3;
+        schPaper = 'A3';
+      }
+      log('paperSize', { want: 'A3', wrote: okCnt, applied: schPaper });
+    } catch (e) {
+      log('paperSizeFail', { m: String(e && e.message).slice(0, 160) });
+    }
+  }
+}
+log('schSheet', { size: schPaper, sheet: SCH_SHEET,
+  note: schPaper === 'A3'
+    ? '已通过标题栏属性把图幅改为 A3（**该路径尚未完成真实构建验证**）'
+    : 'A4（默认；A3 需显式传 args.enableA3=true）' });
 
 /**
  * 纯函数：给定器件、符号尺寸、连接关系，算出图框内的排版。
@@ -585,6 +646,35 @@ function routeWires(pins, boxes, conns) {
   };
   const chanX = chanOf((boxes || []).flatMap((b) => [b.x0, b.x1]));
   const chanY = chanOf((boxes || []).flatMap((b) => [b.y0, b.y1]));
+
+  // ── 电源网标志占位 = 布线**障碍** ─────────────────────────────────────
+  // 【真 bug，实测 2026-11-30（A3 启用后）】网表报了 5 处短路，全是
+  // 「信号网 ← 电源网」的形状：
+  //   U1.21 SW_BTN3←GND / U1.27 BOOT←3V3 / SW3.1 SW_BTN3←GND / SW4.1 BOOT←3V3 / R3.2 BOOT←3V3
+  //   schDrc: GLOBALNETSHORTED
+  // 根因：电源网（GND 41 脚 / 3V3 17 脚）**永远走网络标志、不布线**，
+  // 它们的标志铺满整张图；而布线器只把「元件本体 / 引脚折点 / 别的网线段」
+  // 当障碍，**完全不知道标志在哪**。A3 上导线走得更长（17 条 vs A4 的 15 条），
+  // 更容易压进电源标志 ⇒ 短路。
+  // 【为什么在布线前算】电源网的引脚是**确定的**（不用等 routedPins），
+  // 所以可以在搜索路径时就把它们当障碍 —— 比事后杀导线代价小得多
+  // （实测事后杀法把导线从 15 条砍到 8 条）。
+  const FW_HALF = 8, FH_HALF = 12, FLAG_STUB = 20;
+  const pwrFlagBoxes = [];
+  for (const c of (conns || [])) {
+    if (!c || c.length < 3) continue;
+    const net = String(c[2] == null ? '' : c[2]).trim();
+    if (!net || !isPwr(net)) continue;
+    const p = pinOf.get(String(c[0]) + '#' + String(c[1]));
+    if (!p) continue;
+    const side = p.side || 'left';
+    let x0, x1, y0, y1;
+    if (side === 'left') { x0 = p.x - FLAG_STUB - FW_HALF; x1 = p.x - FLAG_STUB + FW_HALF; y0 = p.y - FH_HALF; y1 = p.y + FH_HALF; }
+    else if (side === 'right') { x0 = p.x + FLAG_STUB - FW_HALF; x1 = p.x + FLAG_STUB + FW_HALF; y0 = p.y - FH_HALF; y1 = p.y + FH_HALF; }
+    else if (side === 'top') { x0 = p.x - FW_HALF; x1 = p.x + FW_HALF; y0 = p.y + FLAG_STUB - FH_HALF; y1 = p.y + FLAG_STUB + FH_HALF; }
+    else { x0 = p.x - FW_HALF; x1 = p.x + FW_HALF; y0 = p.y - FLAG_STUB - FH_HALF; y1 = p.y - FLAG_STUB + FH_HALF; }
+    pwrFlagBoxes.push({ net, x0, x1, y0, y1 });
+  }
 
   // 轴对齐线段是否穿过矩形（开区间：贴边不算）
   const through = (x1, y1, x2, y2, b, pad) => {
@@ -709,6 +799,14 @@ function routeWires(pins, boxes, conns) {
           if (through(s[0][0], s[0][1], s[1][0], s[1][1], bx)) { okAll = false; reason = 'body'; break; }
         }
         if (!okAll) break;
+        // 2b) 不许压进**电源网标志**（GND/3V3 这类铺满全图的固定图形）——
+        // 压上去就是把信号网并到电源上，实测 A3 上因此报 5 处短路。
+        if (pwrFlagBoxes.length && !isPwr(net)) {
+          for (const fb of pwrFlagBoxes) {
+            if (through(s[0][0], s[0][1], s[1][0], s[1][1], fb, 0)) { okAll = false; reason = 'pwrFlag'; break; }
+          }
+          if (!okAll) break;
+        }
         // 3) 与**别的网络**的线段：交叉允许，T 型接触与共线重叠禁止。
         for (const u of used) {
           if (u.net === net) continue;
@@ -725,7 +823,11 @@ function routeWires(pins, boxes, conns) {
 
     if (!chosen) { whyFail.set(net, why); continue; }
 
-    wires.push({ net, from: a.des, to: b.des, pts: chosen });
+    // fromPin/toPin 留给后面的「导线 vs 标志」复核：一旦这条线压进别人的标志，
+    // 要把它的两个引脚退回成标志，就必须知道是哪两个引脚。
+    wires.push({ net, from: a.des, to: b.des,
+      fromPin: { des: a.des, pin: String(a.pin) }, toPin: { des: b.des, pin: String(b.pin) },
+      pts: chosen });
     for (let i = 0; i + 1 < chosen.length; i++) used.push({ net, a: chosen[i], b: chosen[i + 1] });
     routedPins.add(a.des + '#' + a.pin);
     routedPins.add(b.des + '#' + b.pin);
@@ -739,6 +841,7 @@ function routeWires(pins, boxes, conns) {
       flags.push({ des, pin, net, side: (p && p.side) || 'left' });
     }
   }
+
   return {
     wires, flags, routed: wires.length, fallback: flags.length,
     chanX: chanX.length, chanY: chanY.length,
@@ -1626,7 +1729,19 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   // ── 7. 搜索：边距从松到紧，取「溢出最少、然后边距最松」的配置 ──────────
   // 从 1.0 往下试：稀疏设计（3 件）必须保持满边距，不能「无谓地缩小」——
   // 缩边距是为了塞进图框，塞得下却缩了只会让图变丑。
-  const SCALES = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.26, 0.22];
+  // 【为什么要限制上限 0.85】实测 2026-11-30（A3 首跑）：图幅换成 A3 后搜索选了
+  // padScale=1 —— 边距 = 20×1+20 = 40 单位，标志被推到离引脚 40 处，
+  // 正好等于列间距的一半，和邻列块的标志叠上 ⇒ 网表报 5 处短路
+  // （U1.21 SW_BTN3←GND、U1.27 BOOT←3V3、SW3.1、SW4.1、R3.2），
+  // schDrc 报 GLOBALNETSHORTED。而 1.0 相比 0.85 只是把引出线从 37 拉到 40，
+  // 观感没有区别，风险却是短路。所以上限压到 0.85。
+  // 上限 0.85 只在**真的会画网络标志**时生效。
+  // 没有连接（退化用例 / 纯装饰）就没有标志，边距放满 1.0 是安全的 ——
+  // sch-layout-gate 钉着「3 件时 padScale 保持 1（不无谓地缩小）」。
+  const HAS_NETS = (conns || []).some((c) => c && c.length >= 3 && String(c[2] ?? '').trim());
+  const SCALES = HAS_NETS
+    ? [0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.26, 0.22]
+    : [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.5, 0.4, 0.3, 0.22];
   // 【块间距为什么要搜到 64】实测 2026-11-30（v5，28 件）：器件包围盒只占可用区的
   // **36.2%** —— 剩下 63.8% 全是通道 + 边距 + 空白，而块间距只有 5~10 单位，
   // 功能块之间挤成一片，读不出「这是几个块」。空间不是没有，是搜索上限太低。
@@ -1644,6 +1759,15 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     // 所以先保 padScale ≥ 0.25，再谈框分不分得开。
     const okA = a.padScale >= 0.25, okB = b.padScale >= 0.25;
     if (okA !== okB) return okA;
+    // 【边距不能大于块间距】实测 2026-11-30（A3 首跑）：图幅换成 A3 后搜索选了
+    // padScale=1、blockGap=5 —— 边距 = 20×1+20 = 40，而块之间只有 5 单位。
+    // 网络标志从引脚伸出 40，直接压进邻块的标志里 ⇒ 网表报 5 处短路：
+    //   U1.21 SW_BTN3←GND / U1.27 BOOT←3V3 / SW3.1 / SW4.1 / R3.2
+    //   schDrc 报 GLOBALNETSHORTED + FLAGTONET
+    // 所以「边距 ≤ max(8, 块间距)」是硬约束，违反的配置一律排后面。
+    const stubFits = (x) => (Math.round(STUB_BASE * x.padScale) + FLAG_EXT) <= Math.max(8, x.blockGap);
+    const sa = stubFits(a), sb = stubFits(b);
+    if (sa !== sb) return sa;
     // 溢出同为 0 且都装得下时，**优先 hub 居中**（卫星分列两侧 ——
     // 这既是 R9 要的，也最像教科书：IC 在中间、旁路件挂两边）
     if (a.center !== b.center) return a.center;
