@@ -126,6 +126,8 @@ for (const f of files) {
     groups: r.groups.length,
     maxGroup: Math.max(...r.groups.map((g) => g.length)),
     tallestRatio: tallest / SHEET_H,
+    design: d,
+    rotations: r.rotations || [],
   });
 }
 
@@ -176,7 +178,52 @@ ok(dropped.length === 0, '**每个设计的每个器件都排上了位置**（�
     off.slice(0, 6).join(' '));
 }
 
-// ── 2. 分开「物理可行」与「物理不可能」 ──────────────────────────────
+// ── 1b2. 器件朝向：shunt 竖放 / series 横放 ──────────────────────────
+// 【为什么钉这一条】2026-11-30 实测：`sch_SourcePrimitiveComponent.add` 的
+// `rotation` 是**角度**，而 2 脚无源件**默认是横的**（rotation=0 引脚在 x±20）。
+// 于是本仓库之前把 20 个旁路电容/下拉电阻全画成横的 —— 图上读不出
+// 「哪根是电源、哪根是信号」。专业图里「一端接电源/地」的件必须**竖着挂下去**。
+//
+// 这一步的代价是列变高（0402 从 60 涨到 80），所以朝向是**搜索参数**：
+// 装不下时允许退化为全部横放。因此断言写成「竖放的件**必须**真的有引脚接电源/地」
+// （不许凭空竖放），而不是「必须全部竖放」。
+{
+  const POWER = /^(GND|VSS|AGND|DGND|PGND|VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|VOUT|VREG)$/i;
+  const bad = [];
+  let upright = 0, total = 0;
+  for (const r of rows) {
+    const D = r.design;
+    const rot = r.rotations || [];
+    if (!rot.length) continue;
+    const railPin = new Set();
+    for (const c of (D.connections || [])) {
+      if (Array.isArray(c) && c.length >= 3 && POWER.test(String(c[2] ?? ''))) railPin.add(String(c[0]));
+    }
+    const idx = new Map((D.components || []).map((c, i) => [String(c.des), i]));
+    for (const des of railPin) {
+      const i = idx.get(des);
+      if (i == null) continue;
+      total++;
+      if (rot[i] === 90) upright++;
+    }
+    // 反向：竖放的件必须真的接电源/地
+    for (let i = 0; i < rot.length; i++) {
+      if (rot[i] !== 90) continue;
+      const des = String((D.components || [])[i]?.des ?? '');
+      if (!railPin.has(des)) bad.push(`${r.f}:${des}`);
+    }
+  }
+  ok(bad.length === 0,
+    `竖放（rotation=90）的器件**都**有引脚接电源/地（分母 ${upright} 个竖放件 / ${total} 个接地件）`,
+    bad.slice(0, 6).join(' '));
+  // 【不许 0/0 静默通过】读不到 rotations / design 时必须报出来，
+  // 否则这条闸门对「朝向根本没生效」是瞎的（AGENTS.md 明令）。
+  ok(total > 0 && upright > 0,
+    `朝向规则真的跑到了（分母 ${total} 个接地件里 ${upright} 个竖放；0/0 不算通过）`,
+    total === 0 ? '所有设计都没有接地件 —— 读不到输入' : '一个竖放件都没有');
+}
+
+
 const HUGE_RATIO = 0.60;
 const feasible = rows.filter((r) => r.tallestRatio <= HUGE_RATIO);
 const impossible = rows.filter((r) => r.tallestRatio > HUGE_RATIO);

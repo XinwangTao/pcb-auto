@@ -1021,6 +1021,34 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   // 【为什么要栅格而不是竖排】30 个电容竖排就是 30×66 = 1980 高，
   // 必然冲出 A4；栅格排成 6×5 只要 400 高。
 
+  // ── 4b. 器件朝向：shunt 竖放 / series 横放 ─────────────────────────────
+  // 【实测依据】2026-11-30 探针（scripts/exp-rotation.js）：
+  // `sch_SourcePrimitiveComponent.add` 的 `rotation` 是**角度**，
+  // 而 2 脚无源件的**默认朝向是横的**：
+  //   rotation=0  → 引脚在 (x±20, y)  横放
+  //   rotation=90 → 引脚在 (x, y±20)  竖放
+  // 也就是说本仓库之前把**所有**旁路电容 / 下拉电阻 / 去耦电容都画成了横的。
+  // 专业图里：
+  //   ・**一端接电源/地、一端接信号 ⇒ 竖放**（shunt）—— 让人一眼看出「这个件挂到地上」
+  //   ・**两端都是信号 ⇒ 横放**（series）—— 让人一眼看出「信号从这里穿过去」
+  // 这条规则来自 diagen 的七步流水线第 1 步（见 out/_probe/SCHEMATIC-SOTA.md）。
+  // 它同时是「图上读不出哪根是电源、哪根是信号」的根因。
+  const hasRailPin = new Array(n).fill(false);
+  for (const c of (conns || [])) {
+    if (!c || c.length < 3) continue;
+    const i = idxOf.get(String(c[0]));
+    if (i == null) continue;
+    const net = String(c[2] == null ? '' : c[2]).trim();
+    if (isGlobalNet(net) || isRailNet(net)) hasRailPin[i] = true;
+  }
+  // hub（IC / 连接器 / 开关）保持默认朝向；只有无源件需要定向。
+  // 【为什么要能关掉】竖放让符号的「高」从 hw 变成 hh（0402 电阻 60→80，+33%），
+  // 整列因此变高。实测 2026-11-30：v6a（36 件）在竖放下 12 件溢出 A4，
+  // 19 件的用例也溢出 3 件。所以朝向进**搜索**：
+  //   先试「教科书朝向」，装不下才退化成全部横放（宁可不好看，也得装下）。
+  let ROTATE_SHUNT = true;
+  const rotOf = (i) => ((isHubIdx.has(i) || !ROTATE_SHUNT) ? 0 : (hasRailPin[i] ? 90 : 0));
+
   // ── 5. 边距 ───────────────────────────────────────────────────────────
   // 【边距到底在给什么留地方】给**网络标志**。标志是固定尺寸的图形
   // （netflag 图元 10×21 单位，`sch_Primitive.getPrimitivesBBox()` 量的），
@@ -1070,7 +1098,11 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   );
   const cellOf = (i, s) => {
     const e = ext[i] || {};
-    const hw = Number(e.hw) || 40, hh = Number(e.hh) || 30;
+    // 竖放（rotation=90）时符号的宽高互换 —— 不换的话算出来的格子是横的，
+    // 排出来必然重叠（实测：不换时 17 件的用例报 9 件重叠）。
+    const rot = rotOf(i);
+    const hw = rot === 90 ? (Number(e.hh) || 30) : (Number(e.hw) || 40);
+    const hh = rot === 90 ? (Number(e.hw) || 40) : (Number(e.hh) || 30);
     const f = flagFrac[i];
     const mL = padOf((Number(e.nL) || 0) * f, s), mR = padOf((Number(e.nR) || 0) * f, s);
     const mT = padOf((Number(e.nT) || 0) * f, s), mB = padOf((Number(e.nB) || 0) * f, s);
@@ -1282,19 +1314,33 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     if (a.outside.length !== b.outside.length) return a.outside.length < b.outside.length;
     if (a.totalW > (sheet.x1 - sheet.x0) + 0.5) return false;
     if (b.totalW > (sheet.x1 - sheet.x0) + 0.5) return true;
+    // 溢出同为 0 且都装得下时，**优先教科书朝向**（shunt 竖放）——
+    // 它承载语义（哪根是电源、哪根是信号），比边距松一点更重要。
+    if (a.rotate !== b.rotate) return a.rotate;
     return a.padScale > b.padScale;
   };
   let best = null;
-  for (const bg of BGAPS) {
-    for (const cg of CGAPS) {
-      for (const s of SCALES) {
-        const r = attempt(s, bg, cg);
-        const cand = { ...r, padScale: s, blockGap: bg, colGap: cg };
-        if (better(cand, best)) best = cand;
+  for (const rot of [true, false]) {
+    ROTATE_SHUNT = rot;
+    for (const bg of BGAPS) {
+      for (const cg of CGAPS) {
+        for (const s of SCALES) {
+          const r = attempt(s, bg, cg);
+          const cand = { ...r, padScale: s, blockGap: bg, colGap: cg, rotate: rot };
+          if (better(cand, best)) best = cand;
+        }
       }
     }
   }
+  ROTATE_SHUNT = best.rotate;
   const padScale = best.padScale, blockGap = best.blockGap, colGap = best.colGap;
+  // 朝向必须与最终选中的那一档一致（cellOf 用的是 ROTATE_SHUNT）。
+  // `typeof` 守卫：这个函数的源码会被闸门用 `new Function` 单独 eval，
+  // 那时 `log` 是未声明的自由变量 —— 直接调用会 ReferenceError，
+  // 而 `typeof` 对未声明变量是安全的。
+  if (typeof log === 'function') {
+    log('schOrient', { rotateShunt: best.rotate, padScale, outside: best.outside.length });
+  }
 
   // ── 8. 最终逐件复核（含符号外框 + 标志边距）────────────────────────────
   const positions = best.positions;
@@ -1344,6 +1390,8 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   return {
     positions,
     groups,
+    // 器件朝向（角度）：无源件「一端接电源/地」⇒ 90（竖放），否则 0（横放）
+    rotations: Array.from({ length: n }, (_, i) => rotOf(i)),
     blocks: ordered.map((b) => (b.hub == null
       ? { hub: null, col: b.col, role: b.role, sats: (b.grid || []).map((x) => comps[x.i].des) }
       : { hub: comps[b.hub].des, col: b.col, role: b.role,
@@ -1498,6 +1546,8 @@ for (let i = 0; i < D.components.length; i++) {
       projectId: projectUuid, schematicName: schName, pageName,
       libraryUuid: part.libraryUuid, name: part.name,
       x: cx, y: cy, designator: item.des,
+      // 朝向由排版决定（shunt 竖放 / series 横放，见 planSchematicLayout 第 4b 节）
+      rotation: (layout.rotations && layout.rotations[i]) || 0,
       ...(Object.keys(props).length ? { properties: props } : {}),
     };
     // `add` 有**两条**失败通道：抛异常，和返回 { ok:false, error }。
@@ -1580,11 +1630,22 @@ function findPinCtx(des, key) {
 const connList = D.connections || [];
 const allPins = [];
 const allBoxes = [];
+// 旋转后的包围盒：rotation=90 时宽高**互换**（0402 从 80×60 变成 60×80）。
+// 【不换会短路】实测 2026-11-30：不换时按未旋转的 hw/hh 判「引脚在哪条边」，
+// 竖放的电容被判成左右出脚，网络标志因此朝错方向伸出去，
+// 压在别的网的导线上 —— 网表报 U1.21 want=SW_BTN3 got=GND，DRC 报 FLAGTONET。
+const extRotOf = (i) => {
+  const e = (i >= 0 && extents[i]) || { hw: 40, hh: 30 };
+  const rot = (layout.rotations && layout.rotations[i]) || 0;
+  return rot === 90
+    ? { hw: Number(e.hh) || 30, hh: Number(e.hw) || 40 }
+    : { hw: Number(e.hw) || 40, hh: Number(e.hh) || 30 };
+};
 for (const p of placed) {
   const g = pinGeo[p.primitiveId] || {};
   const idx = D.components.findIndex(c => c.des === p.des);
   const posP = idx >= 0 ? positions[idx] : null;
-  const e = idx >= 0 ? (extents[idx] || { hw: 40, hh: 30 }) : { hw: 40, hh: 30 };
+  const e = extRotOf(idx);
   if (posP) {
     allBoxes.push({ des: p.des, x0: posP.x - e.hw, y0: posP.y - e.hh, x1: posP.x + e.hw, y1: posP.y + e.hh });
   }
@@ -1703,7 +1764,7 @@ for (const w of routed.wires) {
     if (!val) { failed.push(p.des + ':noAttr'); continue; }
     if (val.valueVisible === true) { already++; continue; }
     const idx = D.components.findIndex(c => c.des === p.des);
-    const e = idx >= 0 ? (extents[idx] || { hw: 40, hh: 30 }) : { hw: 40, hh: 30 };
+    const e = extRotOf(idx);
     const pos = idx >= 0 ? positions[idx] : null;
     if (!pos) { failed.push(p.des + ':noPos'); continue; }
     try {
@@ -1895,7 +1956,7 @@ try {
     if (!val) { failed.push(p.des + ':noAttr'); continue; }
     if (val.valueVisible === true) { already++; continue; }
     const idx = D.components.findIndex(c => c.des === p.des);
-    const e = idx >= 0 ? (extents[idx] || { hw: 40, hh: 30 }) : { hw: 40, hh: 30 };
+    const e = extRotOf(idx);
     const pos = idx >= 0 ? positions[idx] : null;
     if (!pos) { failed.push(p.des + ':noPos'); continue; }
     try {
