@@ -2777,6 +2777,20 @@ try {
   const wireNetNames = new Set(routed.wires.map((w2) => String(w2.net)));
   const sigFlagNets = sigNetNames.filter((n2) => !wireNetNames.has(n2)).length;
   const netflagNets = sigFlagNets + pwrNetNames.length;   // ← 与 wires 同量纲
+  // R4 信号流方向：电源块 → 主控块 → 外设块（x 递增）
+  // 【为什么要在报告里落这个】R1~R12 里只有 R4 之前没有随构建落地的证据 ——
+  // 我是在离线脚本里读 `planSchematicLayout` 的返回值验证的。离线验证不算验收：
+  // 别人拿到产物目录复核不了。这里把每块的 role 与 x 范围写进报告，
+  // 判定用两条硬约束：pwr.x1 < mcu.x0、mcu.x1 < 外设{amp,sensor}.x0。
+  const bbList = Array.isArray(layout.blockBoxes) ? layout.blockBoxes : [];
+  const r4blocks = bbList.map((b) => ({ role: b.role,
+    x0: Math.round(b.x0), x1: Math.round(b.x1) }));
+  const xOf = (role) => { const hit = bbList.filter((b) => b.role === role); return hit.length ? hit[0] : null; };
+  const pwrB = xOf('pwr'), mcuB = xOf('mcu');
+  const peri = ['amp', 'sensor'].map(xOf).filter(Boolean);
+  const r4met = !!(pwrB && mcuB && peri.length
+    && pwrB.x1 < mcuB.x0
+    && mcuB.x1 < Math.min(...peri.map((b) => b.x0)));
   const report = {
     generatedAt: new Date().toISOString(),
     design: D.name || null,
@@ -2816,6 +2830,8 @@ try {
       R3_blockGap: Number(layout.gapUsed) || 0,
       R3_met: (Number(layout.gapUsed) || 0) >= 80,
       R4_flowOrder: layout.flowOrder === undefined ? null : layout.flowOrder,
+      R4_met: r4met,
+      R4_blocks: r4blocks,
       R5_netMismatchCount: Array.isArray(mismatches) ? mismatches.length : null,
       R6_pinSnapErrors: pinSnapErrors,
       R9_hubCentered: layout.center === undefined ? null : layout.center,
