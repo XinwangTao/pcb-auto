@@ -1897,8 +1897,27 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     groups,
     // 器件朝向（角度）：无源件「一端接电源/地」⇒ 90（竖放），否则 0（横放）
     rotations: Array.from({ length: n }, (_, i) => rotOf(i)),
-    // 每个功能块的**外框**（含网络标志边距）。调用方据此画分块框 + 双语标题 ——
+    // 每个功能块的**外框**（含网络标志边距）。调用方据此画分块框 + 双语块名 ——
     // 参照图（WeAct STM32F405）的「分块 + 块名」画法，是「能不能一眼看出电路结构」的关键。
+    // 2026-12-01：这条曾经被撤掉过一次，因为我以为画不出来（Source 层 add 返回 ok 但不渲染）。
+    // 后来发现画布层 `sch_PrimitiveRectangle.create` 是**位置参数**，能渲染（截图验证过）。
+    blockBoxes: ordered.map((b) => {
+      const mem = b.hub == null
+        ? (b.grid || []).map((x) => x.i)
+        : [b.hub].concat(b.leftCols.concat(b.rightCols).reduce((acc, col) => acc.concat(col.map((x) => x.i)), []));
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const i of mem) {
+        const p = positions[i];
+        if (!p) continue;
+        const c = cellOf(i, padScale);
+        x0 = Math.min(x0, p.x - c.hw - c.mL); x1 = Math.max(x1, p.x + c.hw + c.mR);
+        y0 = Math.min(y0, p.y - c.hh - c.mB); y1 = Math.max(y1, p.y + c.hh + c.mT);
+      }
+      return Number.isFinite(x0)
+        ? { role: b.role, hub: b.hub == null ? null : comps[b.hub].des,
+            des: mem.map((i) => comps[i].des), x0, y0, x1, y1 }
+        : null;
+    }).filter(Boolean),
     blocks: ordered.map((b) => (b.hub == null
       ? { hub: null, col: b.col, role: b.role, sats: (b.grid || []).map((x) => comps[x.i].des) }
       : { hub: comps[b.hub].des, col: b.col, role: b.role,
@@ -2489,6 +2508,105 @@ try {
   log('valueVisible', { total: placed.length, shown, already, failed: failed.slice(0, 8) });
   if (placed.length && shown + already === 0) {
     log('valueVisibleNone', { note: '一个元件值都没显示出来 —— 原理图不能用来装配', failed: failed.slice(0, 6) });
+  }
+}
+
+// ---------- 5.55 功能块外框 + 中英双语块名 ----------
+// 【参照图的核心特征】用户给的 WeAct STM32F405（A3）里，每条功能块都是**一个粗黑框**，
+// 框外上方写中文 + 英文两行块名（「用户按键 / User KEY」）。这张图「一眼能看懂」
+// 靠的不是器件摆得多整齐，而是**块边界是画出来的**。
+//
+// 【之前为什么判死，后来又活了】2026-11-30 我试过 Source 层
+// `sch_SourcePrimitiveRectangle.add({x,y,width,height})`：返回 `ok:true` 但**不渲染**，
+// 于是下了「块框做不到」的结论并撤掉代码。
+// 2026-12-01 查 `doc api` 才发现画布层 `sch_PrimitiveRectangle.create` 是**位置参数**，
+// 12 个参数，能真正渲染出来（截图验证：黑框 + 中文块名都清晰可见）。
+// 同一类错误在 `createNetPort` / `createText` 上各犯过一次 ——
+// 教训：**画布层 API 都是位置参数，Source 层才是对象参数**；先查 `doc api` 再判死。
+{
+  const ROLE_NAME = {
+    usb: ['USB 接口', 'USB'],
+    pwr: ['电源', 'Power'],
+    mic: ['麦克风', 'Microphone'],
+    mcu: ['主控', 'MCU'],
+    amp: ['音频功放', 'Audio amp'],
+    sensor: ['传感器', 'Sensor'],
+    ui: ['按键 / 指示灯', 'Key & LED'],
+    decoup: ['去耦', 'Decoupling'],
+    aux: ['附属', 'Aux'],
+    linked: ['关联', 'Linked'],
+    other: ['其他', 'Other'],
+  };
+  const boxes = Array.isArray(layout.blockBoxes) ? layout.blockBoxes : [];
+  const bg = Number(layout.gapUsed) || 16;
+  const cg = Number(layout.colGap) || 16;
+  // 【横向与纵向的外扩必须分开算】2026-12-01 实测（v5/A3）：bg=80 但 **cg 只有 24**。
+  // 统一取 PAD=20 时，横向两侧共 40 > 24 ⇒ 相邻列的两个框相交 10~17 单位，
+  // 7 个框合并成 3 个。（重叠量都很小，正好卡在这一点上。）
+  //   横向：2×PAD_X ≤ cg   ⇒ PAD_X = min(20, floor(cg/2) - 2)
+  //   纵向：2×PAD_Y + LABEL ≤ bg ⇒ 各取 floor(bg/3)
+  const PAD_X = Math.max(4, Math.min(20, Math.floor(cg / 2) - 2));
+  const PAD_Y = Math.max(6, Math.min(20, Math.floor(bg / 3)));
+  const LABEL_H = Math.max(18, Math.min(28, Math.floor(bg / 3)));
+  const PAD_BOX = PAD_Y;   // 向下/上仍是 PAD_Y（便于下面的标签逻辑读数）
+  // 相交的框合并：块框的作用是划功能区域，相邻小功能合成一格是正常画法
+  const grow = (b) => ({ x0: b.x0 - PAD_X, x1: b.x1 + PAD_X, y0: b.y0 - PAD_Y - LABEL_H, y1: b.y1 + PAD_Y });
+  const merged = boxes.map((b) => ({ ...b }));
+  for (let guard = 0; guard < merged.length; guard++) {
+    let hit = false;
+    outer: for (let i = 0; i < merged.length; i++) {
+      for (let j = i + 1; j < merged.length; j++) {
+        const A2 = grow(merged[i]), B2 = grow(merged[j]);
+        if (A2.x1 > B2.x0 && A2.x0 < B2.x1 && A2.y1 > B2.y0 && A2.y0 < B2.y1) {
+          merged[i] = {
+            role: merged[i].role, hub: merged[i].hub,
+            x0: Math.min(merged[i].x0, merged[j].x0), y0: Math.min(merged[i].y0, merged[j].y0),
+            x1: Math.max(merged[i].x1, merged[j].x1), y1: Math.max(merged[i].y1, merged[j].y1),
+          };
+          merged.splice(j, 1); hit = true; break outer;
+        }
+      }
+    }
+    if (!hit) break;
+  }
+  let rectOk = 0, rectFail = 0, txtOk = 0, txtFail = 0;
+  for (const bb of merged) {
+    const w = (bb.x1 - bb.x0) + PAD_X * 2;
+    const h = (bb.y1 - bb.y0) + PAD_Y * 2 + LABEL_H;
+    if (!(w > 0 && h > 0)) continue;
+    // 夹回图框（矩形以**左上角**定位，y 轴向上为正；所以「上方」是 y+height）
+    const x = Math.max(SCH_SHEET.x0, bb.x0 - PAD_X);
+    const yBottom = Math.max(SCH_SHEET.y0, bb.y0 - PAD_Y);
+    const W = Math.min(w, SCH_SHEET.x1 - x);
+    const Hh = Math.min(h, SCH_SHEET.y1 - yBottom);
+    try {
+      // 位置参数：create(topLeftX, topLeftY, width, height, cornerRadius, rotation,
+      //                   color, fillColor, lineWidth, lineType, fillStyle, bindPageUuid)
+      // topLeftY 是**上边**的 y ⇒ yBottom + Hh
+      const r = await eda.sch_PrimitiveRectangle.create(
+        x, yBottom + Hh, W, Hh, 0, 0, '#000000', 'none', 3, 0, null, null);
+      if (r) rectOk++; else rectFail++;
+    } catch (e) { rectFail++; }
+    // 块名写在框**上方**（参照图就是写在框外上方）：中文靠上、英文在下
+    const [zh, en] = ROLE_NAME[bb.role] || ROLE_NAME.other;
+    const cx = x + W / 2;
+    const yTop = yBottom + Hh;
+    const triesTxt = [
+      [cx, yTop + LABEL_H - 6, zh, 18, true, 5],
+      [cx, yTop + 6, en, 13, false, 5],
+    ];
+    for (const [tx, ty, line, fs, bold, am] of triesTxt) {
+      try {
+        // create(x, y, content, rotation, textColor, fontName, fontSize, bold, italic, underLine, alignMode)
+        const r2 = await eda.sch_PrimitiveText.create(tx, ty, line, 0, '#000000', null, fs, bold, false, false, am);
+        if (r2) txtOk++; else txtFail++;
+      } catch (e) { txtFail++; }
+    }
+  }
+  log('blockFrames', { blocks: boxes.length, merged: merged.length,
+    rectOk, rectFail, txtOk, txtFail, padX: PAD_X, padY: PAD_Y, labelH: LABEL_H });
+  if (merged.length && rectOk === 0) {
+    log('blockFramesNone', { note: '一个功能块框都没画出来 —— 图上仍然看不出块边界' });
   }
 }
 
