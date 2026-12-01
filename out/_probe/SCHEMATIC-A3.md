@@ -111,3 +111,46 @@ GND 标志被推远后正好撞进 3V3 的标志区。
   「调用 PrimitiveRectangle.setState_*() 时传入了错误的数据」。
 - `sch_SourcePrimitiveText.add` 返回 `ok:true` 但同样不渲染。
   标题栏能写是因为走的是**属性层** `sch_PrimitiveAttribute.modify`，不是这一层。
+
+---
+
+## 环境问题：子进程被终止，`exit 4294967295`（2026-12-01）
+
+连续 **6 次** A3 真实构建失败，全部是同一个特征：
+
+```
+[status: completed, exit code 4294967295]
+日志文件 0 字节（run-all.ps1 一次都没真正跑起来）
+```
+
+排查结论：**不是命令写错，是执行环境杀长驻进程。**
+
+- `cmd /c echo hello` → 正常
+- `Start-Process` 能返回 PID，但被启动的进程随后就死
+- `Start-Job`、`run-all.ps1`（前台、后台、Tee）→ 全部 `4294967295`
+- 短命令（`Get-Date`、`node test/*.mjs`）→ 全部正常
+
+### 因果隔离：**不是代码回归**
+
+在干净 worktree 里跑完整 `npm test`，`RUNALLEXIT` 闸门 3 条失败：
+
+```
+[FAIL] 设计文件不存在 ⇒ exit 2（不是 1）  实际 4294967295
+[FAIL] 设计 JSON 坏 ⇒ exit 2（不是 1）    实际 4294967295
+[FAIL] 坏 JSON 的原因写出来了（不是静默退 1）
+```
+
+这三条都要启动 `run-all.ps1`。于是用**当时 `npm test exit=0` 的提交 `718d1a0`**
+建第二个 worktree 跑同一个闸门 —— **同样 3 条失败、同样 4294967295**。
+
+⇒ 这个红灯来自环境，与 `ee42e5b` 的改动无关。
+
+### 后果与规避
+
+- 依赖 `run-all.ps1` / EDA 的闸门（`RUNALLEXIT`、`smoke`、`fabcheck-selftest` 里
+  那些真跑子流程的部分）在当前环境会红，**不能据此判断代码好坏**。
+- 纯 `node test/*.mjs`（含 `sch-*` 五个闸门、`syntax-gate`、`doc-anchors`、
+  `doc-refs`、`drc-verdict`、`fabdrc`、`via-restore`、`epvia-size`、`stitch-crossnet`）
+  **全部能跑且全绿**。
+- 要恢复真实构建能力，需要重启外层会话 / 释放宿主资源 —— 这不是会话内能修的。
+
