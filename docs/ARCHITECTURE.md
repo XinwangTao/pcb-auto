@@ -119,7 +119,7 @@ const isError = result.exitCode === 2
 | 4 | `placeParts` | `scripts/pipeline3.js:382` | 放器件 / 应用 `_placement` |
 | 5 | `connect` | `scripts/pipeline3.js:2128` | 连线 + 网络符号 |
 | 6 | `netlistCheck` | `scripts/pipeline3.js:1043` | 网表一致性 |
-| 7 | `pcbImport` | `scripts/pipeline3.js:1081` | 原理图 → PCB |
+| 7 | `pcbImport` | `scripts/pipeline3.js:2534` | 原理图 → PCB |
 | 8 | `autoLayout` | `scripts/pipeline3.js:1112` | 自动布局 |
 | 9 | `preVia` | `scripts/pipeline3.js:1763` | 布线前打过孔 |
 | 10 | `copperPour` | `scripts/pipeline3.js:1883` | 铺铜（布线前一次） |
@@ -130,7 +130,7 @@ const isError = result.exitCode === 2
 | 15 | `restitchEp` | `scripts/pipeline3.js:4830` | **条件执行**：`epViaRecs.length && left() > 120000` |
 | 16 | `patchDrc` | `scripts/pipeline3.js:4918` | 按 DRC 结果打补丁（会整轮撤回，见 `docs/FAILURES.md` 第 23 条） |
 | 17 | `drc` | `scripts/pipeline3.js:5312` | 详细 DRC + 布尔 DRC |
-| 18 | `export` | `scripts/pipeline3.js:5681` | Gerber / BOM / PnP / Netlist / TestPoints / PDF |
+| 18 | `export` | `scripts/pipeline3.js:7134` | Gerber / BOM / PnP / Netlist / TestPoints / PDF |
 
 两点容易读错：
 
