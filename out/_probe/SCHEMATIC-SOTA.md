@@ -215,3 +215,4 @@ finalcheck（R1/R2/R5/R6/R11）              → ALL CHECKS PASS，R1 = 0.75 (15
 > （导线条数 ÷ 网络标志引脚数）。第 2 轮已更正为
 > 「非电源网里恰好 2 引脚的网」作分母，这里用的是更正后的定义。
 
+> A3 图幅那条路走不下去的完整记录见 [SCHEMATIC-A3.md](SCHEMATIC-A3.md)。
