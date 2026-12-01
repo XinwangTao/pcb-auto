@@ -156,6 +156,65 @@ GND 标志被推远后正好撞进 3V3 的标志区。
 
 ---
 
+## R8：NC 引脚标注的三条路都不通（2026-12-01 实测）
+
+R8 要求「DRC unconnected pin = 0」。`CHECKFLOATPIN` 每次都剩 2 条，
+来自 39 个本该悬空的引脚（GPIO / NC 脚）。官方做法是 `setNoConnect`，但它是死接口：
+
+```
+sch_SourcePin.setNoConnect → {ok:false, code:INTERNAL_ERROR, message:"该接口尚未实现"}
+```
+
+于是试了两种替代方案（`scripts/exp-ncflag2.js`，在真实 A3 工程上跑）。
+
+### 基线
+
+```
+total=3   { ATTRMATCHCODE:1, CHECKFLOATPIN:2 }
+```
+
+### 方案 A：所有 NC 脚共用一个 `NC` 网名
+
+39 个脚各拉 20 单位短引出 + 一个名为 `NC` 的 Power 标志。
+
+```
+total=7   { GLOBALNETSHORTED:2, FLAGTONET:4, ATTRMATCHCODE:1 }
+```
+
+`CHECKFLOATPIN` **确实消失了**（2→0），但 EDA 把 `NC` 当**全局网**，
+39 个引脚全连到一起 ⇒ 引入 2 条全局短 + 4 条 FLAGTONET。
+**7 > 3，更差。**
+
+### 方案 B：每脚独立网名 `NC_<des>_<pin>`
+
+```
+total=42  { SHOWDANDLING:32, GLOBALNETSHORTED:3, FLAGTONET:6, ATTRMATCHCODE:1 }
+```
+
+悬空是消失了，但每根短引出都成了「只有一端接东西」的 dangling 线，
+**32 条 SHOWDANDLING**。**42 > 3，最差。**
+
+### 结论
+
+**这三条路（官方 API / 同名网 / 独立网名）全部走不通。**
+`CHECKFLOATPIN` 现在是 2 条 warn，而 **DRC error 一直是 0**。
+要真消掉它只能等 EDA 实现 `setNoConnect`。
+
+R8 这条判据在 EDA 4.1.111 上**无解**，不是没做。
+
+### 顺带记两个接口事实
+
+- `sch_PrimitiveComponent.get(primitiveId)` 返回的对象里**没有 pins 数组**
+  （`pinPositions` 读到 0）；必须用
+  `sch_SourcePrimitiveComponent.get({projectId, schematicName, pageName, primitiveId})`。
+  这一条让前两版探针白跑了两轮（`made:0` 不是逻辑错，是取引脚的方式错）。
+- `sch_PrimitiveComponent.getAll()` 返回**93 条**（28 器件 + 62 标志 + ...），
+  拿 `name` 里有没有括号来区分「器件 / 网络标志」**不可靠**（器件 name 可能是空串），
+  应该以 `sch_Netlist` 的 `pinInfoMap[pin].net` 是否为空判「未连接」。
+
+
+---
+
 ## A3 的代价：R1 会掉（2026-12-01 量清楚）
 
 一直只报 A4 的 R1，没量过 A3。量了才知道 **A3 不是全面变好**：
