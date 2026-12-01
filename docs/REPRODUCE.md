@@ -174,7 +174,7 @@ design=designs\mic-esp32s3-v4.json
 `run-all.ps1` 自己管（`run-all.ps1:244`）：
 
 - **抢锁**用 `[IO.File]::Open(..., FileMode::CreateNew, ...)` —— 原子创建，抢不到直接抛异常，天然互斥。抢不到就每 10 秒重试，最多等 90 分钟。
-- **释放**在 `finally` 里删文件（`run-all.ps1:283`）。
+- **释放**在 `finally` 里删文件（`run-all.ps1:604`）。
 - **陈旧锁**判定两条任一成立：`Get-Process -Id <pid>` 找不到该进程，或锁文件 mtime 超过 90 分钟。判定陈旧才删。
 
 ### 为什么绝对不能用 `os.kill(pid, 0)` 探测存活
