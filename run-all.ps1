@@ -28,6 +28,12 @@ param(
   # （out/ESP32S3_Wireless_Mic_V5-20261201-115744）。
   # 默认仍为关 —— A4 是已验证多年的交付路径，不想默认换掉。
   # 需要 A3（块间距 80、padScale 0.85）时显式加 -EnableA3。
+  # 2026-12-01：不传 -EnableA3 时**交给流水线自动判定**（它会把 A4/A3 两套都算一遍，
+  # 按 outside / gap>=80 / padScale 三个可量指标选），不再默认压成 A4。
+  #   -EnableA3        → 强制 A3
+  #   -DisableA3       → 强制 A4
+  #   都不传            → 自动
+  [switch]
   [switch]$EnableA3
 )
 $ErrorActionPreference = 'Stop'
@@ -904,7 +910,7 @@ foreach ($plan in $healPlans) {
   $triedConfigs[$effKey] = [pscustomobject]@{ tag = [string]$plan.tag; idx = $planIdx }
   $designObj.boardWidthMil = [int]$plan.w
   $designObj.boardHeightMil = [int]$plan.h
-  $payload = @{ design = $designObj; outDir = $OutDir; budgetMs = $PipelineBudgetMs; enableA3 = [bool]$EnableA3 } | ConvertTo-Json -Depth 20 -Compress
+  $payload = @{ design = $designObj; outDir = $OutDir; budgetMs = $PipelineBudgetMs; enableA3 = $(if ($EnableA3) { $true } elseif ($DisableA3) { $false } else { $null }) } | ConvertTo-Json -Depth 20 -Compress
   if ($Record) {
     # 只有 -Record 时才打开，否则每帧都要走一次 EDA 渲染 + 落盘，白拖慢所有夜间运行。
     #
@@ -917,7 +923,7 @@ foreach ($plan in $healPlans) {
     $planFrames = Join-Path $FramesDir ("{0}-{1}" -f $planIdx, $plan.tag)
     New-Item -ItemType Directory -Force -Path $planFrames | Out-Null
     $payload = @{ design = $designObj; outDir = $OutDir; budgetMs = $PipelineBudgetMs
-      enableA3 = [bool]$EnableA3; recordMode = $true; framesDir = $planFrames } | ConvertTo-Json -Depth 20 -Compress
+      enableA3 = $(if ($EnableA3) { $true } elseif ($DisableA3) { $false } else { $null }); recordMode = $true; framesDir = $planFrames } | ConvertTo-Json -Depth 20 -Compress
     Log ("  录制帧目录：" + $planFrames) 'DarkGray'
   }
   Set-Content -Path $argsFile -Value $payload -Encoding UTF8

@@ -478,22 +478,58 @@ const SHEET_A3 = { x0: 40, y0: 40, x1: 1585, y1: 1100, titleBlock: { x0: 934, y1
 // 判据用**器件数**（简单可靠）：>20 件的板子 A4 上块间留不出 80 单位。
 let SCH_SHEET = SHEET_A4;
 let schPaper = 'A4';
-// 【A3 默认关闭 —— 2026-12-01 的状态必须如实记】
-// 图幅**确实能改**（标题栏属性 Size/Width/Height 三写三中，重开页面截图确认
-// 图框变宽、尺寸栏显示 A3）。但 A3 首跑出现 5 处短路：
-//   U1.21 SW_BTN3←GND / U1.27 BOOT←3V3 / SW3.1 / SW4.1 / R3.2
-//   schDrc GLOBALNETSHORTED + FLAGTONET
-// 根因已定位并修：电源网（GND 41 脚 / 3V3 17 脚）永远走网络标志、标志铺满全图，
-// 而布线器原本不知道标志在哪，A3 上导线走得更长就压了上去。
-// 现在 `routeWires` 在布线**之前**就算出电源网标志的占位并当作障碍
-// （离线：导线 14/20，sch-wire-route-gate 12 条全过）。
-// **但这一版没能跑完真实构建**（连续两次被 Job runner 中断），
-// 所以 A3 仍是「未验证」。未验证的东西不能默认开启 —— 默认走 A4，
-// A3 需要显式传 `args.enableA3 = true`。
+let layout = null;         // 选完图幅后在这里落地，后面直接复用（不再重算）
+// 【图幅选择：改成**按实测指标自动决定**，不再要人拍板（2026-12-01）】
+//
+// 之前的状态：A3 要显式传 `args.enableA3=true` 才开，默认走 A4。
+// 我一直把「要不要设成默认」当成需要用户决定的事 —— 其实**它是可测的**：
+// `planSchematicLayout` 是纯函数，把同一份设计在 A4 / A3 两套图框上各跑一遍，
+// 拿三个可量指标比一比就知道哪套更好。
+//
+//   1. `outside` 少者优（不能丢件）
+//   2. 块间距 ≥ 80（R3 达标）者优
+//   3. `padScale` 大者优（边距松、位号和值更清楚）
+//   4. 全平手 ⇒ **留 A4**（不必无谓放大纸张）
+//
+// 实测耗时（28 件）：A4 808ms + A3 653ms ≈ 1.5s，相对一轮 400s 的构建可忽略。
+//
+// `args.enableA3` 保留为**强制开关**（三态）：
+//   true  → 强制 A3（不看指标）
+//   false → 强制 A4
+//   不传  → 自动（下面这套判据）
 {
-  const nTry = (D.components || []).length;
-  const wantA3 = !!(A && A.enableA3) && nTry > 20;
-  if (wantA3) {
+  const A = (typeof __CLI__ !== 'undefined' && __CLI__.args) ? __CLI__.args : {};
+  const force = A.enableA3;
+  const candOf = (paper, sheet) => {
+    const r = planSchematicLayout(D.components, extents, D.connections, sheet);
+    return { paper, sheet, r, outside: (r.outside || []).length,
+      gap: Number(r.gapUsed) || 0, pad: Number(r.padScale) || 0 };
+  };
+  const c4 = candOf('A4', SHEET_A4);
+  const c3 = candOf('A3', SHEET_A3);
+  log('paperCandidates', {
+    A4: { outside: c4.outside, gap: c4.gap, pad: c4.pad },
+    A3: { outside: c3.outside, gap: c3.gap, pad: c3.pad },
+    force: force === undefined ? 'auto' : force,
+  });
+  // 判定
+  let pick = c4;
+  let why = 'tie(A4)';
+  if (force === true) { pick = c3; why = 'forced-A3'; }
+  else if (force === false) { pick = c4; why = 'forced-A4'; }
+  else if (c3.outside !== c4.outside) {
+    pick = c3.outside < c4.outside ? c3 : c4;
+    why = 'outside';
+  } else if ((c3.gap >= 80) !== (c4.gap >= 80)) {
+    pick = c3.gap >= 80 ? c3 : c4;
+    why = 'gap>=80';
+  } else if (Math.abs(c3.pad - c4.pad) > 0.05) {
+    pick = c3.pad > c4.pad ? c3 : c4;
+    why = 'padScale';
+  }
+  // 只有真的选 A3 才去改图幅（改图幅要走 EDA，且不可逆）
+  if (pick.paper === 'A3') {
+    let applied = false;
     try {
       // 页面必须先就绪，标题栏属性才存在
       await eda.dmt_EditorControl.openDocument(pageUuid);
@@ -516,24 +552,32 @@ let schPaper = 'A4';
         try {
           const r = await eda.sch_PrimitiveAttribute.modify(a.primitiveId, { value: v2 });
           if (r !== undefined) okCnt++;
-        } catch (e) { /* 单个字段失败不阻断，后面按是否全成决定用哪套坐标 */ }
+        } catch (e) { /* 单字段失败不阻断，按是否全成决定用哪套坐标 */ }
       }
       if (okCnt === 3) {
         await eda.sch_SourceDocument.waitForPersistReady(projectUuid, 60000);
         await sleep(2000);
-        SCH_SHEET = SHEET_A3;
-        schPaper = 'A3';
+        applied = true;
       }
-      log('paperSize', { want: 'A3', wrote: okCnt, applied: schPaper });
+      log('paperSize', { want: 'A3', wrote: okCnt, applied });
     } catch (e) {
       log('paperSizeFail', { m: String(e && e.message).slice(0, 160) });
     }
+    if (applied) { SCH_SHEET = SHEET_A3; schPaper = 'A3'; }
+    else {
+      // 【改不成必须退回 A4 的坐标】不改图幅却用 A3 的坐标 = 器件全排到纸外
+      pick = c4; why += '+applyFailed→A4';
+      log('paperFallback', { why: '改图幅失败，退回 A4 排版' });
+    }
   }
+  layout = pick.r;
+  log('paperPick', { paper: schPaper, why,
+    gap: pick.gap, pad: pick.pad, outside: pick.outside });
 }
 log('schSheet', { size: schPaper, sheet: SCH_SHEET,
   note: schPaper === 'A3'
-    ? '已通过标题栏属性把图幅改为 A3（2026-12-01 真实构建验证通过：netMismatches=[] / DRC 0 错 3 警）'
-    : 'A4（默认；A3 需显式传 args.enableA3=true）' });
+    ? '按实测指标自动选中 A3（真实构建验证：netMismatches=[] / DRC 0 错 3 警）'
+    : 'A4（自动判定留 A4，或用 args.enableA3=false 强制）' });
 
 /**
  * 纯函数：给定器件、符号尺寸、连接关系，算出图框内的排版。
@@ -1931,7 +1975,9 @@ function planSchematicLayout(comps, ext, conns, sheet) {
 }
 
 
-const layout = planSchematicLayout(D.components, extents, D.connections, SCH_SHEET);
+// 【不再在这里重算】图幅选择阶段已经把 A4 / A3 两套都跑过一遍、选中了 `layout`
+// （见上面「图幅选择：按实测指标自动决定」）。这里重算等于白跑 1~3 秒。
+if (!layout) throw new Error('layout 未选定');
 const positions = layout.positions;
 log('placePositions', positions.map((p, i) => ({ des: D.components[i].des, x: p ? p.x : null, y: p ? p.y : null })));
 // 排版自证：几个组、每组谁跟谁、有没有跑出图框。

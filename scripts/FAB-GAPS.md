@@ -82,7 +82,7 @@ pipeline3.js（导出段 `grep -n "const EXPORT_PLAN"`，快照行号 1960-1976�
 1. **:1965** `['TestPoints.csv', …]` → `['TestPoints.xlsx', …]`。getter 返回的本来就是 xlsx 字节流，改名即治愈 ①（比在 run-all 里事后改更确定）。
 2. **:1968-1975 循环后、:1976 之前**加"导出后归一"三步（本进程内、不依赖 EDA）：a. PnP UTF-16→UTF-8、TAB→逗号、剥 `mm` 后缀；b. DRL 删掉 `*_Via.DRL` 中与 `PTH_Through.DRL` 重合的坐标（或整份丢弃，Through 已含 Via）；c. 写回同名文件。→ 治愈 ②⑦。
 3. **:1976 之后** spawn 一次 `node scripts\fabcheck.js <OUT>`，把 `blockers[].msg` 并入 `errors`（"产物不可打样"应进 `ok:false`，而不是只靠 run-all 事后判定）。
-4. 不建议改 `verify-artifacts.js` / `fix-artifacts.js`（另一循环在用）；新判据全落在 `fabcheck.js`。run-all.ps1:1259 "$fabRaw = (& $nodeVerify (Join-Path $Root 'scripts\fabcheck.js') $OutDir 2>&1" 已经这么做了（**该建议已落地**：exit 1 判不可打样、exit 2 判未判定，都不进 PASS；单目录实测 ~0.2s，紧凑板框另见 L1121）。
+4. 不建议改 `verify-artifacts.js` / `fix-artifacts.js`（另一循环在用）；新判据全落在 `fabcheck.js`。run-all.ps1:1265 "$fabRaw = (& $nodeVerify (Join-Path $Root 'scripts\fabcheck.js') $OutDir 2>&1" 已经这么做了（**该建议已落地**：exit 1 判不可打样、exit 2 判未判定，都不进 PASS；单目录实测 ~0.2s，紧凑板框另见 L1121）。
 
 ## 5 复现
 
