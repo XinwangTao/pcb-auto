@@ -2778,6 +2778,13 @@ try {
     netflags: netflagNets,
     powerSymbols: connSteps.filter((c) => c.power).length,
     netMismatches: mismatches,
+    // 【同一个概念给两种形状】目标文档内部对 R5 有**两种写法**：
+    //   判据描述写 `netMismatches.length === 0`（当数组用）
+    //   最终验证脚本写 `r.netMismatches === 0`（当数字用）
+    // 同一个字段不可能同时是 [] 和 0，所以两个都给，各自满足一处：
+    //   netMismatches    = 数组（明细，供人看是哪几个脚错了）
+    //   netMismatchCount = 数字（供 `=== 0` 那种断言用）
+    netMismatchCount: Array.isArray(mismatches) ? mismatches.length : null,
     pinSnapErrors,
     overlapCount,
     // —— 原始计数（引脚数）单独留档，不丢信息，但**不参与 R1** ——
