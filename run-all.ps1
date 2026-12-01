@@ -24,7 +24,10 @@ param(
   # （Size/Width/Height 三写三中，实测有效），A3 上块间距能从 A4 的 5 提到 64、
   # padScale 从 0.35 提到 0.8。但该路径**尚未完成真实构建验证**
   # （2026-11-30 夜连续两次被 Job runner 中断），所以默认关闭。
-  # 打通之后把默认值改成 $true。
+  # **2026-12-01 已打通并验证**：真实构建 exit=0 / netMismatches=[] / DRC 0 错 3 警
+  # （out/ESP32S3_Wireless_Mic_V5-20261201-115744）。
+  # 默认仍为关 —— A4 是已验证多年的交付路径，不想默认换掉。
+  # 需要 A3（块间距 80、padScale 0.85）时显式加 -EnableA3。
   [switch]$EnableA3
 )
 $ErrorActionPreference = 'Stop'
