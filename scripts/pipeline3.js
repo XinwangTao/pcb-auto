@@ -2258,7 +2258,15 @@ const WIRE_ROUTING_ENABLED = true;
 let routed;
 if (WIRE_ROUTING_ENABLED) {
   // 标志避让只在 A3 上启用（理由见 routeWires 里 AVOID_FLAGS 的注释）
-  routed = routeWires(allPins, allBoxes, connList, { avoidFlags: schPaper === 'A3' });
+  // 【avoidFlags 已关闭 —— 2026-12-01 用实验推翻了自己的归因】
+  // 它原本只给 A3 用：早期 A3 出过 BOOT←3V3 并网，当时归因于「导线压到了网络标志」。
+  // 后来用 DRC 违规项里的 primitiveId 反查坐标，才定位到真因是
+  // **stub 随 padScale 放大到 20**，使 R2.pin1(3V3) 与 R3.pin2(BOOT) 的标志锚点
+  // 重合在 (520,860)；stub 固定为 10 后该并网消失（A3 真实构建 netMismatches=[]）。
+  // 真因修掉之后，这个规避只剩副作用：v5/A3 实测它挡掉 3 条本该连成实线的网
+  // （MIC_WS / AMP_LRCLK / AMP_BCLK），两端网实线率 14/20 → 17/20。
+  // 关掉后 A3 与 A4 行为一致，也少一个分支。
+  routed = routeWires(allPins, allBoxes, connList, { avoidFlags: false });
 } else {
   // 全部引脚走网络标志（上一代行为，已验证 netMismatches 为空）
   const seen = new Set();
