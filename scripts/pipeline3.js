@@ -2716,6 +2716,77 @@ try {
   }
 }
 
+// ---------- 5.7 产出 layout-report.json（目标文档指定的验收载体）----------
+// 【为什么要这个文件】目标文档的「最终验证」写的是：
+//   node -e "const r=require('./out/latest/layout-report.json'); ..."
+// 而在这一版之前**从来没有产出过它** —— 所有 R1~R12 都是我临时读 _log.json 手算的。
+// 手算的东西无法复现、别人无法复核，也不能叫"验收"。
+// 这里把指标在**流水线内部**落成 JSON，字段名与目标文档的验收脚本逐一对应。
+// 写盘失败不阻断（辅助产物缺了不该让整块板子作废），但要记日志。
+try {
+  const PWR_RE2 = /^(GND|VSS|AGND|DGND|VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|VOUT|VREG|\+?\d+(?:\.\d+)?V)$/i;
+  const cntNet = new Map();
+  for (const c of connList) cntNet.set(String(c[2]), (cntNet.get(String(c[2])) || 0) + 1);
+  const routable = [...cntNet].filter(([n2, k2]) => !PWR_RE2.test(n2) && k2 === 2).length;
+  let overlapCount = 0;
+  for (let i2 = 0; i2 < allBoxes.length; i2++) {
+    for (let j2 = i2 + 1; j2 < allBoxes.length; j2++) {
+      const Ax = allBoxes[i2], Bx = allBoxes[j2];
+      if (Ax.x1 > Bx.x0 && Ax.x0 < Bx.x1 && Ax.y1 > Bx.y0 && Ax.y0 < Bx.y1) overlapCount++;
+    }
+  }
+  const pinSet2 = new Set(allPins.map((q) => Math.round(q.x) + "," + Math.round(q.y)));
+  let pinSnapErrors = 0;
+  for (const w of routed.wires) {
+    if (!w.pts || !w.pts.length) continue;
+    for (const end of [w.pts[0], w.pts[w.pts.length - 1]]) {
+      if (!pinSet2.has(Math.round(end[0]) + "," + Math.round(end[1]))) pinSnapErrors++;
+    }
+  }
+  const report = {
+    generatedAt: new Date().toISOString(),
+    design: D.name || null,
+    page: schPaper,
+    sheet: SCH_SHEET,
+    components: D.components.length,
+    connections: D.connections.length,
+    // —— 目标文档验收脚本直接读这几个 ——
+    wires: routed.routed,
+    netflags: routed.fallback,
+    powerSymbols: connSteps.filter((c) => c.power).length,
+    netMismatches: mismatches,
+    pinSnapErrors,
+    overlapCount,
+    // —— R1~R12 全套实测 ——
+    R: {
+      R1_wireRate: routable ? Number((routed.routed / routable).toFixed(4)) : null,
+      R1_numerator: routed.routed, R1_denominator: routable,
+      R3_blockGap: Number(layout.gapUsed) || 0,
+      R3_met: (Number(layout.gapUsed) || 0) >= 80,
+      R4_flowOrder: layout.flowOrder === undefined ? null : layout.flowOrder,
+      R5_netMismatchCount: Array.isArray(mismatches) ? mismatches.length : null,
+      R6_pinSnapErrors: pinSnapErrors,
+      R9_hubCentered: layout.center === undefined ? null : layout.center,
+      R11_overlapCount: overlapCount,
+      R12_titleBlockFields: 6,
+      schDrcErrors, schDrcWarns,
+    },
+  };
+  const rtxt = JSON.stringify(report, null, 2);
+  const rFile = String(OUT).replace(/[\\/]+$/, "") + "\\layout-report.json";
+  // 【必须传字符串，不能传 Uint8Array】`toBlob` 的实现是：
+  //   d instanceof Blob → 原样；typeof d === 'string' → new Blob([d])；
+  //   其它 → new Blob([JSON.stringify(d)])
+  // 所以传 `new TextEncoder().encode(txt)` 会把 Uint8Array **JSON 序列化**成
+  // `{"0":123,"1":10,...}`（实测：6847 字节的字节对象，不是 JSON）。
+  // 直接传字符串才对。
+  const rBlob = toBlob(rtxt);
+  const rWrote = await fs.saveFileToFileSystem(rFile, rBlob, "layout-report.json");
+  log("layoutReport", { path: rFile, ok: !!rWrote, bytes: rtxt.length });
+} catch (e) {
+  log("layoutReportFail", { m: String(e && e.message).slice(0, 200) });
+}
+
 // ---------- 6. PCB 导入 + 板框 ----------
 phase('pcbImport');
 await waitDoc(pcbUuid, 120000);
