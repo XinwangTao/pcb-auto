@@ -212,6 +212,46 @@ R8 这条判据在 EDA 4.1.111 上**无解**，不是没做。
   拿 `name` 里有没有括号来区分「器件 / 网络标志」**不可靠**（器件 name 可能是空串），
   应该以 `sch_Netlist` 的 `pinInfoMap[pin].net` 是否为空判「未连接」。
 
+### 方案 C：画布层 `createNetPort`（正确签名，全部 39 脚）—— 也不可用
+
+`createNetPort` 是**位置参数**（之前传对象所以报「数据不符合规范」）：
+
+```
+createNetPort(direction: 'IN'|'OUT'|'BI', net, x, y, rotation?, mirror?)
+createNetFlag(identification: 'Power'|'Ground'|..., net, x, y, rotation?, mirror?)
+```
+
+先拉 20 单位短引出，再在末端放端口，**39 个 NC 脚全标**：
+
+```
+drcBefore: { total:4,  SHOWDANDLING:1, ATTRMATCHCODE:1, CHECKFLOATPIN:2 }
+drcAfter : { total:45, SHOWDANDLING:29, PORTTONET:10, ONENETNAME:4,
+                       FLAGTONET:1, ATTRMATCHCODE:1 }
+```
+
+**`CHECKFLOATPIN` 确实归零了**，但 39 根短引出的另一端全成了悬空线
+（`SHOWDANDLING` 29）＋端口连到网络的问题（`PORTTONET` 10、`ONENETNAME` 4）。
+**45 远大于 4。**
+
+### 一个附带的确认
+
+`CHECKFLOATPIN` 的违规项里 `primitives` 数组**逐脚列出了 39 个引脚**
+（`U1.11/15/16/23...`、`U3.5/6/12/13`、`U5.2..7`）—— 所以它是**逐脚计数**的，
+不是笼统的 2 条。这也说明：只要有一个脚是悬空的，它就一定报。
+
+### R8 的最终结论（四种方案全部实测）
+
+| 方案 | DRC 总数 | 结果 |
+|---|---|---|
+| 基线（不做任何处理） | **3** | 只有 2 条 CHECKFLOATPIN warn，**error 0** |
+| A：共用 `NC` 网名（Source 层） | 7 | 引入 GLOBALNETSHORTED + FLAGTONET |
+| B：每脚独立网名（Source 层） | 42 | 32 条 SHOWDANDLING |
+| C：`createNetPort`（画布层，全标） | 45 | 29 条 SHOWDANDLING + PORTTONET + ONENETNAME |
+
+**不做处理是最优的。** 任何替代方案都把 warn 数量放大 2~15 倍，并且引入新的错误类型。
+R8 只能等 EDA 实现 `sch_SourcePin.setNoConnect`。
+
+
 
 ---
 
