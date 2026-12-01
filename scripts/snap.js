@@ -39,7 +39,13 @@ try {
   await eda.dmt_EditorControl.openDocument(pageUuid);
   await eda.dmt_EditorControl.waitForDocumentReady(pageUuid, 120000);
   await sleep(2500);
-  try { await eda.dmt_EditorControl.fitDocumentView?.(pageUuid); } catch (e) { log('fitSchErr', String(e && e.message).slice(0, 100)); }
+  // 【适配全图】`doc api` 查到的真实方法名是 `zoomToAllPrimitives`
+  // （DMT_EditorControl 上只有 zoomToRegion / zoomTo / zoomToAllPrimitives /
+  //   zoomToSelectedPrimitives，**没有** fitDocumentView）。
+  // 原代码写的是 `fitDocumentView?.(pageUuid)` —— 可选调用，方法不存在就静默跳过，
+  // 于是截图固定在一个视角上。A3 页面比 A4 大 40%，截出来只能看到一角，
+  // 很容易被误读成"布局跑偏"。这类"静默降级"的坑和 `?.` 其它误用是同一类。
+  try { await eda.dmt_EditorControl.zoomToAllPrimitives(); } catch (e) { log('fitSchErr', String(e && e.message).slice(0, 100)); }
   try { await eda.sch_SelectControl.clearSelection?.(); } catch (e) { /* 清选中失败不阻断 */ }
   await sleep(1500);
   await save(outDir, '1-schematic.png');

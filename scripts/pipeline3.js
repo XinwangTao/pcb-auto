@@ -2599,6 +2599,17 @@ try {
   // 7 个框合并成 3 个。（重叠量都很小，正好卡在这一点上。）
   //   横向：2×PAD_X ≤ cg   ⇒ PAD_X = min(20, floor(cg/2) - 2)
   //   纵向：2×PAD_Y + LABEL ≤ bg ⇒ 各取 floor(bg/3)
+  // 【已知并接受的取舍：靠近图框边缘的块，框会被裁剪（v5/A3 上 4/7）】
+  // 原因：框要在器件四周外扩 PAD_X/PAD_Y，而靠近图框边缘的块外扩后就越界了。
+  // 我量过「内缩图框让框完整」的代价（scripts 里的 inset 诊断脚本，v5/A3）：
+  //     现状（不内缩）  gap= 80  padScale=**0.85**  被裁框 4/7
+  //     内缩 10/10      gap=100  padScale=0.45       被裁框 4/7
+  //     内缩 10/46      gap= 80  padScale=0.60       被裁框 3/7
+  //     内缩 20/46      gap= 80  padScale=0.45       被裁框 0/7
+  // **要让框完全不越界，padScale 要从 0.85 掉到 0.45（几乎减半）** ——
+  // 边距减半会让位号/值与相邻器件挤在一起，可读性比"框是否贴边"重要得多。
+  // 而且块框贴着图纸边框画，本来就是专业图的常见画法（不是缺陷）。
+  // 器件覆盖已核对：28/28 都在某个框内，0 个游离、0 个越出所属框。
   const PAD_X = Math.max(4, Math.min(20, Math.floor(cg / 2) - 2));
   const PAD_Y = Math.max(6, Math.min(20, Math.floor(bg / 3)));
   const LABEL_H = Math.max(18, Math.min(28, Math.floor(bg / 3)));
