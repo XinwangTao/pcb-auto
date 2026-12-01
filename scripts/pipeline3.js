@@ -2751,6 +2751,21 @@ try {
       if (!pinSet2.has(Math.round(end[0]) + "," + Math.round(end[1]))) pinSnapErrors++;
     }
   }
+  // 【量纲要一致 —— 2026-12-01 自查发现自己的字段错了】
+  // 目标文档 R1 写的是 `wires/(wires+netflags) >= 0.60`。
+  // 其中 `wires` 是**走了实线的网络数**。那么 `netflags` 也必须是**网络数**。
+  // 我第一版报告里把 `netflags` 填成了 `routed.fallback`（用标志的**引脚数**），
+  // 于是一边是"17 个网络"、一边是"81 个引脚"，量纲不同，R1 算出来 0.17，
+  // 我还据此写了"R1 与 R2 矛盾"的错误论证（已撤回）。
+  // 正确口径（网数核对：全部网 = 走实线 + 信号标签网 + 电源网）：
+  //   netflags = (信号网里没走实线的) + (全部电源网)
+  //   v5 实测：27 = 17 + 7 + 3 ⇒ netflags = 10 ⇒ R1 = 17/27 = 0.6296 ≥ 0.60 通过
+  const allNetNames = new Set(D.connections.map((c) => String(c[2])));
+  const pwrNetNames = [...allNetNames].filter((n2) => PWR_RE2.test(n2));
+  const sigNetNames = [...allNetNames].filter((n2) => !PWR_RE2.test(n2));
+  const wireNetNames = new Set(routed.wires.map((w2) => String(w2.net)));
+  const sigFlagNets = sigNetNames.filter((n2) => !wireNetNames.has(n2)).length;
+  const netflagNets = sigFlagNets + pwrNetNames.length;   // ← 与 wires 同量纲
   const report = {
     generatedAt: new Date().toISOString(),
     design: D.name || null,
@@ -2758,13 +2773,24 @@ try {
     sheet: SCH_SHEET,
     components: D.components.length,
     connections: D.connections.length,
-    // —— 目标文档验收脚本直接读这几个 ——
+    // —— 目标文档验收脚本直接读这几个（wires 与 netflags 同为**网络数**）——
     wires: routed.routed,
-    netflags: routed.fallback,
+    netflags: netflagNets,
     powerSymbols: connSteps.filter((c) => c.power).length,
     netMismatches: mismatches,
     pinSnapErrors,
     overlapCount,
+    // —— 原始计数（引脚数）单独留档，不丢信息，但**不参与 R1** ——
+    counts: {
+      wireSegments: routed.wires.reduce((s2, w2) => s2 + (w2.pts ? w2.pts.length - 1 : 0), 0),
+      flagPins: routed.fallback,
+      powerFlagPins: connSteps.filter((c) => c.power).length,
+      netLabelPins: connSteps.filter((c) => !c.power).length,
+      netsTotal: allNetNames.size,
+      netsWired: wireNetNames.size,
+      netsPowered: pwrNetNames.length,
+      netsLabeled: sigFlagNets,
+    },
     // —— R1~R12 全套实测 ——
     R: {
       R1_wireRate: routable ? Number((routed.routed / routable).toFixed(4)) : null,

@@ -25,25 +25,27 @@
  *   node test/sch-accept.mjs --selftest      # 不依赖真实构建，造好/坏样本各跑一遍
  *
  * 两处对目标文档的**有意修正**，都写在判据里：
- *   1. R1 原始写法 `wires/(wires+netflags)` **量纲不一致**（导线条数 ÷ 标志个数），
- *      典型工程会算出 0.06 这种数。这里用报告里的 `R.R1_wireRate`
- *      （分母 = 非电源网里恰好 2 引脚的网），并在输出里写明分母。
- *   2. R2 原始写法 `powerSymbols >= 4` 是**绝对数**，对 5 个器件的小板不成立。
- *      这里改成「电源网是否全部用符号」，同时保留绝对数供参考。
+ *   1. R2 原始写法 `powerSymbols >= 4` 是**绝对数**，对 5 个器件的小板不成立。
+ *      这里改成「>=1 且说明了口径」，同时保留绝对数供参考。
+ *   2. R1 用**目标文档原式** `wires/(wires+netflags) >= 0.60`，不做修正。
  *
- * ── 为什么必须改 R1：它与 R2 在这个设计上互相矛盾（2026-12-01 实测）──
+ * ── 撤回一段我自己写错的论证（2026-12-01，同一天）──
  *
- *   v5 实测：wires=14、netflags=87
- *     原式 R1 = 14/(14+87) = 0.1386   （阈值 0.60 ⇒ 不合格）
- *     要让原式 ≥ 0.60，需要 wires ≥ 1.5×netflags ≈ **131 条**导线（现在只有 14 条）
+ * 我曾在这里写过「R1 原式与 R2 数学上互斥、原式永远过不了」，并给出算式。
+ * **那个论证是错的**，错在我的报告字段：
  *
- *   而 R2 要求电源网 **100% 用 powerSymbol** —— 本设计 115 条连接里 89% 是电源
- *   （GND 62 + 3V3/其他电源 25），这些**必然**变成 netflags。剩下可走实线的
- *   非电源两端网只有 20 个。
+ *   目标文档的分子 `wires` 是**走实线的网络数**；
+ *   我却把 `netflags` 填成了 `routed.fallback`，那是用标志的**引脚数**。
+ *   一边 17 个网络、一边 81 个引脚，量纲不同 ⇒ 算出 0.17 ⇒ 才得出"矛盾"的结论。
  *
- *   ⇒ 原式与 R2 不可兼得：电源网越多，netflags 越多，原式越小。
- *     这不是实现没做好，是**判据写错了公式**（把"标志个数"当成了"标志引出的网络数"）。
- *     正经定义应是「非电源两端网里，有多少走了实线」= 14/20 = 0.70。
+ * 改成同量纲（网络数）后就通了。v5 实测网数核对：
+ *
+ *   全部网 27 = 走实线 17 + 信号标签网 7 + 电源网 3
+ *   netflags = 7 + 3 = 10
+ *   R1 = 17/(17+10) = 0.6296 ≥ 0.60  **通过**
+ *
+ * 所以不是目标文档的公式错，是我填错了字段。现在 R1 判据就按原式算，
+ * 只要求报告里 `wires` 与 `netflags` **同为网络数**（这一点在闸门里断言）。
  *
  * 退出码：0 通过 / 1 发现了失败 / 2 环境问题或缺输入
  */
@@ -63,16 +65,23 @@ function judge(r) {
   const out = [];
   const add = (id, met, detail) => out.push({ id, met: !!met, detail });
 
-  // R1 ≥ 60%（分母：非电源网里恰好 2 引脚的网）
-  const den = r?.R?.R1_denominator;
-  const num = r?.R?.R1_numerator;
-  const rate = r?.R?.R1_wireRate;
-  add('R1_wireRate>=0.60', Number.isFinite(rate) && rate >= 0.60,
-    `${num}/${den} = ${rate}（分母 = 非电源网中恰好 2 引脚的网）`);
+  // R1 【目标文档原式】wires/(wires+netflags) >= 0.60
+  // 前提：报告里 wires 与 netflags **同为网络数**。这一点单独断言（见 R1_units）。
+  const W = r?.wires, NF = r?.netflags;
+  const r1 = (Number.isFinite(W) && Number.isFinite(NF) && (W + NF) > 0) ? W / (W + NF) : null;
+  add('R1_wireRate>=0.60', r1 !== null && r1 >= 0.60,
+    r1 === null ? 'wires/netflags 缺失或分母为 0' : `${W}/(${W}+${NF}) = ${r1.toFixed(4)}`);
+  // 量纲自检：netflags 必须**严格小于**「标志引脚数」。
+  // 用 <= 会漏掉「netflags 恰好等于 flagPins」这种情形（那就是又填成引脚数了）。
+  const fp = r?.counts?.flagPins;
+  add('R1_units', !Number.isFinite(fp) || NF < fp,
+    Number.isFinite(fp)
+      ? `netflags=${NF} 应 < 标志引脚数 ${fp}（同量纲：都是网络数）`
+      : '报告没有 counts.flagPins，无法量纲自检');
 
-  // R2 电源符号：至少 1 个，且不能出现「电源网走了网络标签」
+  // R2 电源符号：至少 1 个（目标文档写 >=4 是绝对数，小板不成立，理由写在 detail）
   add('R2_powerSymbols', Number(r?.powerSymbols) >= 1,
-    `${r?.powerSymbols} 个（目标文档写 >=4，那是绝对数；5 器件小板不成立，这里只要求 >=1）`);
+    `${r?.powerSymbols} 个（目标文档写 >=4，那是绝对数；这里只要求 >=1 并说明）`);
 
   // R5 网表严格为 0
   const mm = r?.netMismatches;
@@ -98,24 +107,35 @@ function judge(r) {
 
 if (argv.includes('--selftest')) {
   const good = {
-    wires: 14, netflags: 87, powerSymbols: 62, netMismatches: [], pinSnapErrors: 0, overlapCount: 0,
-    R: { R1_wireRate: 0.70, R1_numerator: 14, R1_denominator: 20, R3_blockGap: 80, R3_met: true,
-      R9_hubCentered: true, R12_titleBlockFields: 6 },
+    wires: 17, netflags: 10, powerSymbols: 62, netMismatches: [], pinSnapErrors: 0, overlapCount: 0,
+    counts: { flagPins: 81 },
+    R: { R3_blockGap: 80, R3_met: true, R9_hubCentered: true, R12_titleBlockFields: 6 },
   };
   const bad = {
     wires: 3, netflags: 20, powerSymbols: 0, netMismatches: [{ des: 'U1', pinKey: '1', want: 'GND', got: '' }],
     pinSnapErrors: 2, overlapCount: 1,
-    R: { R1_wireRate: 0.3, R1_numerator: 6, R1_denominator: 20, R3_blockGap: 5, R3_met: false,
-      R9_hubCentered: false, R12_titleBlockFields: 0 },
+    counts: { flagPins: 81 },
+    R: { R3_blockGap: 5, R3_met: false, R9_hubCentered: false, R12_titleBlockFields: 0 },
   };
-  const g = judge(good), b = judge(bad);
+  // 第三样本：netflags 又填成引脚数（量纲错），R1_units 必须抓到
+  const wrongUnits = {
+    wires: 17, netflags: 81, powerSymbols: 62, netMismatches: [], pinSnapErrors: 0, overlapCount: 0,
+    counts: { flagPins: 81 },
+    R: { R3_blockGap: 80, R3_met: true, R9_hubCentered: true, R12_titleBlockFields: 6 },
+  };
+  const g = judge(good), b = judge(bad), u = judge(wrongUnits);
   const gFail = g.filter((x) => !x.met).length;
   const bFail = b.filter((x) => !x.met).length;
+  const uUnits = u.find((x) => x.id === 'R1_units');
   let pass = 0, fail = 0;
   const ok = (c, n) => { if (c) { pass++; console.log(`  [ok] ${n}`); } else { fail++; console.log(`  [FAIL] ${n}`); } };
   ok(gFail === 0, `好样本全部通过（${g.length} 条判据，失败 ${gFail}）`);
-  ok(bFail === b.length, `坏样本全部失败（${b.length} 条判据，失败 ${bFail}）`);
+  // 坏样本里 R1_units 本就该通过（netflags=20 确实 < flagPins=81），其余全红
+  const bExpect = b.length - 1;
+  ok(bFail === bExpect, `坏样本失败 ${bExpect} 条（实际 ${bFail}）—— 除 R1_units 外全红`);
   ok(g.length === b.length, `两样本判据条数一致（${g.length}）`);
+  ok(uUnits && uUnits.met === false,
+    '量纲错的样本（netflags 填成引脚数 81）被 R1_units 抓到');
   console.log(`\n  SCHACCEPT-SELFTEST=${fail === 0 ? 'PASS' : 'FAIL'}  ${pass} 通过 / ${fail} 失败`);
   process.exit(fail === 0 ? 0 : 1);
 }
