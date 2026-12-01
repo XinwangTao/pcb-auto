@@ -2284,7 +2284,17 @@ const connSteps = [];
 // 否则「算出来够宽、画出来还是叠」。
 // 引出长度取整到 10 的倍数，否则网络标志的锚点落在栅格外（实测 padScale=0.45 时 stub=9）。
 const STUB_BASE = 20;
-const STUB_SCALE = layout.padScale || 1;
+// 【stub 固定 10，**绝不随 padScale 放大**】2026-12-01 用 DRC 的 primitiveId
+// 反查定位到的真因：
+//   R2 (520,900) 的 pin1(3V3, 底) 与 R3 (520,820) 的 pin2(BOOT, 顶) 面对面，
+//   两引脚相距 40。A3 上 padScale=0.8 ⇒ stub = round(20×0.8/10)×10 = **20**，
+//   2×20 = 40 = 引脚间距 ⇒ **两个标志锚点正好重合在 (520,860)**，
+//   于是 3V3 与 BOOT 并网（sch_Drc FLAGTONET 报的那个 primitive 就在 520,860）。
+//   A4 上 padScale=0.35 ⇒ stub = 10，2×10 = 20 < 40，所以 A4 一直没暴露。
+// `padOf()` 里让边距随 padScale 放大是**布局**需要（给标志留地方），
+// 而这里的 stub 是**引出长度** —— 它只要够把标志画出器件外，长了只会跟对面的撞。
+// 固定 10 之后：2×10 = 20 < 40，任何 padScale 下都不会再出现这种重合。
+const STUB_SCALE = 0;   // → stub 走 max(10, …) 的下界，恒为 10
 // 【电源符号 vs 网络标签：两个不同的 API，用错就会画出「信号网用电源箭头」】
 // 实测 2026-11-30：
 //   `sch_SourcePrimitiveComponent.addNetFlag({type:'Ground'|'Power', net, x, y, rotation})`
