@@ -1791,6 +1791,50 @@ finally {
     Write-Host ('独立闸门证据写入失败：' + $_.Exception.Message) -ForegroundColor Red
   }
 }
+# ---------- 维护 out\latest ----------
+# 【为什么需要它】目标文档的验收脚本写的是
+#   node -e "const r=require('./out/latest/layout-report.json'); ..."
+# 而这个仓库**从来没有维护过 out\latest** —— 每次验收都得先手动找最新目录、
+# 抄一段带时间戳的路径进命令，抄错一次就去读了旧板的数据。
+#
+# 为什么不用 junction / 符号链接：`scripts/cleanup.ps1` 会按策略删 `out\` 下的
+# 旧目录（保留最新 40 个 + 每个设计名最新 1 个）。链接指向的目录一旦被删，
+# `out\latest` 就变成悬空链接，`Test-Path` 为 false 而报错信息完全对不上真实原因
+# （踩过的同类坑：`.lastgood` / `.bak` 不是备份，是陷阱）。
+#
+# 所以只**复制小体积的判据文件**，不复制 Gerber/PDF 那类大件：
+#   layout-report.json  ← 目标文档验收脚本要的
+#   _run.json / _log.json ← 排障要看
+#   _gates.independent.json ← 独立复核证据
+# 复制失败只警告，不影响退出码：这是给验收用的便利副本，不是产物本身。
+try {
+  $latestDir = Join-Path $Root 'out\latest'
+  if (Test-Path -LiteralPath $latestDir) { Remove-Item -LiteralPath $latestDir -Recurse -Force -ErrorAction SilentlyContinue }
+  New-Item -ItemType Directory -Force -Path $latestDir | Out-Null
+  $copied = 0
+  foreach ($n in @('layout-report.json', '_run.json', '_log.json', '_gates.independent.json')) {
+    $src = Join-Path $OutDir $n
+    if (Test-Path -LiteralPath $src) {
+      try { Copy-Item -LiteralPath $src -Destination (Join-Path $latestDir $n) -Force; $copied++ } catch { }
+    }
+  }
+  # 指向源目录，让读到副本的人知道该去看哪里
+  try {
+    Set-Content -LiteralPath (Join-Path $latestDir 'SOURCE.txt') -Value $OutDir -NoNewline -Encoding utf8
+  } catch { }
+  # 顺手放一个**可直接执行**的验收脚本：目标文档的最终验证是 `node -e "..."`，
+  # 但那一段照抄会报 R5 FAIL（它写 r.netMismatches === 0，而同一张表的判据定义
+  # 是 netMismatches.length === 0；[] === 0 恒为 false）。与其让人每次手抄+手改，
+  # 不如把修正版落地：node out\latest\accept.js
+  try {
+    $tpl = Join-Path $Root 'src\accept-template.js'
+    if (Test-Path -LiteralPath $tpl) { Copy-Item -LiteralPath $tpl -Destination (Join-Path $latestDir 'accept.js') -Force }
+  } catch { }
+  Write-Host ("out\latest 已更新（{0} 个判据文件 + accept.js → {1}）" -f $copied, $OutDir)
+} catch {
+  Write-Host ('out\latest 更新失败（不影响退出码）：' + $_.Exception.Message) -ForegroundColor DarkYellow
+}
+
 # 三态退出码（见上面「退出码三态」那一段）。
 # $script:ExitCode 未赋值 = 没走到那一段（例如在它之前就 throw 了）⇒ 按 2 处理。
 if ($null -ne $script:ExitCode) { exit [int]$script:ExitCode }
