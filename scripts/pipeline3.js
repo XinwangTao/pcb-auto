@@ -595,7 +595,7 @@ log('schSheet', { size: schPaper, sheet: SCH_SHEET,
  *   两条脚的网络优先画导线；走不通（被挡死）就**回落到网络标志**，绝不丢引脚。
  *   电源/地网络不走导线路由 —— 那是电源符号的活。
  */
-function routeWires(pins, boxes, conns) {
+function routeWires(pins, boxes, conns, opts) {
   // ═══════════════════════════════════════════════════════════════════════
   // 原理图正交布线：通道候选 + 电气合法性复核
   // ═══════════════════════════════════════════════════════════════════════
@@ -661,10 +661,28 @@ function routeWires(pins, boxes, conns) {
   // （实测事后杀法把导线从 15 条砍到 8 条）。
   const FW_HALF = 8, FH_HALF = 12, FLAG_STUB = 20;
   const pwrFlagBoxes = [];
+  // 【只在 A3 上启用标志避让】实测 2026-12-01：
+  //   A4 不加避让 —— 导线 15 条，真实构建 netMismatches=[]（本仓库多次复现）
+  //   A4 加避让   —— 导线掉到 10 条（多脚网的标志铺满图，能走的通道太少）
+  //   A3 不加避让 —— 导线 17 条，但报 5 处 GLOBALNETSHORTED
+  //   A3 加避让   —— 导线 11~14 条，短路降到 3 处（BOOT 仍有，见下方 A3 说明）
+  // 所以避让是**A3 专属**的补偿手段，不能拖累已验证的 A4 路径。
+  const AVOID_FLAGS = !!(opts && opts.avoidFlags);
+  // 【哪些引脚「必然走标志」—— 布线前就能确定】
+  //   1) 电源网（GND 41 脚 / 3V3 17 脚）：永远走标志
+  //   2) **≥3 引脚的网**：`todo` 只布两脚网，所以多脚网必然全走标志
+  //      —— BOOT 就是 3 脚网，2026-12-01 的 A3 短路正是它被 3V3 并掉。
+  // 这两类在布线开始前就是确定的，所以可以当**障碍**用，不用事后杀导线
+  // （事后杀法实测把导线从 15 条砍到 11 条，代价太大）。
+  const mustFlag = new Set();
+  for (const [net, arr] of nets) {
+    if (isPwr(net) || arr.length >= 3) mustFlag.add(net);
+  }
   for (const c of (conns || [])) {
+    if (!AVOID_FLAGS) break;
     if (!c || c.length < 3) continue;
     const net = String(c[2] == null ? '' : c[2]).trim();
-    if (!net || !isPwr(net)) continue;
+    if (!net || !mustFlag.has(net)) continue;
     const p = pinOf.get(String(c[0]) + '#' + String(c[1]));
     if (!p) continue;
     const side = p.side || 'left';
@@ -801,7 +819,10 @@ function routeWires(pins, boxes, conns) {
         if (!okAll) break;
         // 2b) 不许压进**电源网标志**（GND/3V3 这类铺满全图的固定图形）——
         // 压上去就是把信号网并到电源上，实测 A3 上因此报 5 处短路。
-        if (pwrFlagBoxes.length && !isPwr(net)) {
+        // 2b) 不许压进「必然走标志」的引脚占位（电源网 + 多脚网）——
+        // 压上去就是把两个网并起来，实测 A3 上因此报 GLOBALNETSHORTED / FLAGTONET。
+        // 自己这个网如果有标志位（多脚网），同网重叠是连通的，跳过。
+        if (pwrFlagBoxes.length && !mustFlag.has(net)) {
           for (const fb of pwrFlagBoxes) {
             if (through(s[0][0], s[0][1], s[1][0], s[1][1], fb, 0)) { okAll = false; reason = 'pwrFlag'; break; }
           }
@@ -2159,7 +2180,8 @@ log('pinGeom', { pinGeoParts: Object.keys(pinGeo).length, placed: placed.length,
 const WIRE_ROUTING_ENABLED = true;
 let routed;
 if (WIRE_ROUTING_ENABLED) {
-  routed = routeWires(allPins, allBoxes, connList);
+  // 标志避让只在 A3 上启用（理由见 routeWires 里 AVOID_FLAGS 的注释）
+  routed = routeWires(allPins, allBoxes, connList, { avoidFlags: schPaper === 'A3' });
 } else {
   // 全部引脚走网络标志（上一代行为，已验证 netMismatches 为空）
   const seen = new Set();

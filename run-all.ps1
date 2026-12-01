@@ -19,7 +19,13 @@ param(
   # 原来写死 590000（9.8 分钟）。实测大板子不够：ESP32-S3 麦克风（26 器件/111 连接）
   # 光 place+connect 就吃掉 155 秒，布线还要 200~600 秒。默认值保持 590000 不变，
   # 老设计行为完全不变；只有明确需要时才用参数放大，免得拖慢夜间无人值守循环。
-  [int]$InvokeTimeoutMs = 590000
+  [int]$InvokeTimeoutMs = 590000,
+  # 【A3 图幅（默认关）】原理图图幅可以通过**标题栏属性**改成 A3
+  # （Size/Width/Height 三写三中，实测有效），A3 上块间距能从 A4 的 5 提到 64、
+  # padScale 从 0.35 提到 0.8。但该路径**尚未完成真实构建验证**
+  # （2026-11-30 夜连续两次被 Job runner 中断），所以默认关闭。
+  # 打通之后把默认值改成 $true。
+  [switch]$EnableA3
 )
 $ErrorActionPreference = 'Stop'
 
@@ -895,7 +901,7 @@ foreach ($plan in $healPlans) {
   $triedConfigs[$effKey] = [pscustomobject]@{ tag = [string]$plan.tag; idx = $planIdx }
   $designObj.boardWidthMil = [int]$plan.w
   $designObj.boardHeightMil = [int]$plan.h
-  $payload = @{ design = $designObj; outDir = $OutDir; budgetMs = $PipelineBudgetMs } | ConvertTo-Json -Depth 20 -Compress
+  $payload = @{ design = $designObj; outDir = $OutDir; budgetMs = $PipelineBudgetMs; enableA3 = [bool]$EnableA3 } | ConvertTo-Json -Depth 20 -Compress
   if ($Record) {
     # 只有 -Record 时才打开，否则每帧都要走一次 EDA 渲染 + 落盘，白拖慢所有夜间运行。
     #
@@ -908,7 +914,7 @@ foreach ($plan in $healPlans) {
     $planFrames = Join-Path $FramesDir ("{0}-{1}" -f $planIdx, $plan.tag)
     New-Item -ItemType Directory -Force -Path $planFrames | Out-Null
     $payload = @{ design = $designObj; outDir = $OutDir; budgetMs = $PipelineBudgetMs
-      recordMode = $true; framesDir = $planFrames } | ConvertTo-Json -Depth 20 -Compress
+      enableA3 = [bool]$EnableA3; recordMode = $true; framesDir = $planFrames } | ConvertTo-Json -Depth 20 -Compress
     Log ("  录制帧目录：" + $planFrames) 'DarkGray'
   }
   Set-Content -Path $argsFile -Value $payload -Encoding UTF8
