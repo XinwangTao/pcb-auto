@@ -1766,8 +1766,12 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   // 【块间距为什么要搜到 64】实测 2026-11-30（v5，28 件）：器件包围盒只占可用区的
   // **36.2%** —— 剩下 63.8% 全是通道 + 边距 + 空白，而块间距只有 5~10 单位，
   // 功能块之间挤成一片，读不出「这是几个块」。空间不是没有，是搜索上限太低。
-  const BGAPS = [64, 48, 40, 32, 24, 16, 12, 8, 5];
-  const CGAPS = [80, 64, 48, 32, 24, 16, 10, 6];
+  // 【块间距上限要放到 80 以上】R3 判据是「块间最小间距 ≥ 80 单位」，
+  // 而原来 BGAPS 的上限只到 64 —— 那意味着**即使图幅够大，搜索也永远到不了 80**，
+  // 判据在结构上就不可能满足。2026-12-01 核实：A3 上 v5 的 gapUsed 停在 64，
+  // 不是面积不够，是搜索范围没给到。A3 可用区 1545×1060 完全容得下 80/120。
+  const BGAPS = [120, 100, 80, 64, 48, 40, 32, 24, 16, 12, 8, 5];
+  const CGAPS = [160, 120, 100, 80, 64, 48, 32, 24, 16, 10, 6];
   const better = (a, b) => {
     if (!b) return true;
     if (a.outside.length !== b.outside.length) return a.outside.length < b.outside.length;
@@ -1789,6 +1793,14 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     const stubFits = (x) => (Math.round(STUB_BASE * x.padScale) + FLAG_EXT) <= Math.max(8, x.blockGap);
     const sa = stubFits(a), sb = stubFits(b);
     if (sa !== sb) return sa;
+    // 【R3：块间 ≥ 80 是判据，不是偏好】排在 padScale 之前。
+    // 2026-12-01 核实：A3 上 v5 本来停在 gap=64，不是面积不够 —— 是 better()
+    // 把「padScale 大」排在「块间距大」之前，于是 gap=80/pad=0.65 输给了
+    // gap=64/pad=0.8。而 R3 明确要求块间 ≥80（功能块要能一眼分开）。
+    // pad=0.65 的边距 = 13+20 = 33，仍远大于标志的 21，可读性不受影响。
+    // A4 上 gap 到不了 80（面积不够），所以这一项在 A4 上恒为 false、无副作用。
+    const ga = a.blockGap >= 80, gb = b.blockGap >= 80;
+    if (ga !== gb) return ga;
     // 溢出同为 0 且都装得下时，**优先 hub 居中**（卫星分列两侧 ——
     // 这既是 R9 要的，也最像教科书：IC 在中间、旁路件挂两边）
     if (a.center !== b.center) return a.center;
