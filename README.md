@@ -14,7 +14,19 @@
 [![gates](https://github.com/XinwangTao/pcb-auto/actions/workflows/gates.yml/badge.svg)](https://github.com/XinwangTao/pcb-auto/actions/workflows/gates.yml)
 [![release](https://img.shields.io/github/v/release/XinwangTao/pcb-auto?label=release)](https://github.com/XinwangTao/pcb-auto/releases/latest)
 
-**中文** | [English](README.en.md) | [演示片（27.0s）](https://github.com/XinwangTao/pcb-auto/releases/download/v1.1.0/demo.mp4)
+**中文** | [English](README.en.md) | [总演示片（78.4s）](docs/media/showcase.mp4) | [板子发布片（16.8s）](docs/media/reel-9x16.mp4) | [旧版屏录（27.0s）](docs/media/demo.mp4)
+
+## ▶ 演示视频：ESP32-S3 无线麦克风板
+
+[![ESP32-S3 无线麦克风板 · 16.8s 发布片](docs/media/poster-9x16.png)](docs/media/reel-9x16.mp4)
+
+**16.8 s / 1080×1920 / 504 帧 / 3.8 MB** —— [`docs/media/reel-9x16.mp4`](docs/media/reel-9x16.mp4)
+（[16:9 横版](docs/media/reel-16x9.mp4) · [78.4 s 总演示片](docs/media/showcase.mp4) · [1080p](docs/media/showcase-1080p.mp4)）
+
+从 **Gerber 反推几何**逐层点亮：板框 → 铜箔 → 走线按网络顺序 → 双层翻面 → 铺铜 → 丝印 →
+贴片 → 上电 → 真 3D 转台。没有一帧是动画示意；这条片子的源产物来自 EDA run
+`out/ESP32S3_Wireless_Mic_V6a_V4-20261129-173039/`，一条命令可重出（见 [视频配方](video/reel/README.md)）。
+
 
 > **演示片里的画面不是动画示意** —— 每一帧都是嘉立创 EDA 画布上**真实生成的几何**：
 > 流水线在 9 个里程碑调用 EDA 自己的 `getCurrentRenderedAreaImage()` 取回画布图像，
@@ -328,15 +340,37 @@ Netlist.json / TestPoints.xlsx / Board.pdf + 打样清单 / 装配说明 / 成�
 
 ### 演示视频
 
-**[演示片 docs/media/demo.mp4](docs/media/demo.mp4)**（720×1280 / 1.9 MB） —— 27.0 s / 1080×1920 / 810 帧：
+三支片子由**五条独立流水线**的真实产物拼成，**不是一次构建**：板子段来自 EDA run `out/ESP32S3_Wireless_Mic_V6a_V4-20261129-173039/`；外壳段来自 `sw-ai-modeling` 的 SolidWorks 建模 run `20261129-204606-mic-shell-iso`；装配段用真板 OBJ + 真壳 STL 离线逐帧渲染；仿真段是真固件在 wasm 仿真器上的录屏；回放段是 `_run.json` 的确定性重放。片子里的每个数字都能对回对应的源文件，各有一条命令。
 
-- 8 段**全部是真实屏录**，没有一张静态截图
-- 倍速 **2×–32×**（实测 8 段：5/3/2/32/7/3/3/3） 用 `setpts` 烘进文件（屏幕写的倍速 = 文件实长，不是两套账）
-- 首尾全窗 EDA 界面，AI 在操作的 6 段**自动放大到板子**（面积 9.89×）
-- 8 句中文配音 + 硬字幕
+| 片子 | 时长 / 画幅 | 里面是什么 | 一条命令 |
+|---|---|---|---|
+| **[总演示片](docs/media/showcase-1080p.mp4)**（1080p / 13.75 MB；720p 版 7.51 MB 在 [docs/media/showcase.mp4](docs/media/showcase.mp4)；人声版 7.53 MB（720p）在 [docs/media/showcase-voice.mp4](docs/media/showcase-voice.mp4)；三份都是 crf26 投放副本，32 MB 级母版只在 gitignored 的 `video/reel/out/v4/`） | **78.4 s** / 1080×1920 / 30fps / **2352 帧** | 9 章：片头 hook → 标题 → **输入（5.0 s：120 字中文原文逐字打出 + 一次跑通的回执 4:22 / 36 器件 / 135 连接 / 0 错误 / 6/6 独立闸门 / Gerber 119.7 KB）** → 板子（16.8 s，按网络点亮 + 真 3D 转台）→ **AI 建模（10.8 s / 324 帧：36 张特征渲染里 29 张是重复的，去重后 7 张互不相同；另插 2 段真实 CAD 录屏，每段 45 帧）** → **外壳 + 装配（13.0 s：两壳夹板爆开转圈 → 合拢 → 前壳透明 X-ray）** → **嵌入式仿真（6.8 s / 204 帧：2 条识别成功 + 1 条词表外被正确拒绝；全量 capture 是 5 喂入 / 4 命中 / 1 拒绝）** → Agent 回放（17.0 s）→ 数字收尾（4.0 s） | `node video/reel/make-showcase.mjs`（配乐版）/ `node video/reel/make-showcase.mjs --voice`（人声版） |
+| **[板子发布片](docs/media/reel-9x16.mp4)** | 16.8 s / 504 帧 / 竖版 3.98 MB（仓库里另附 [16:9](docs/media/reel-16x9.mp4) 3.02 MB，均为 crf26 投放版；1:1 与 4:5 同样一条命令能出，为省仓库体积未入库：`node video/reel/make-reel.mjs --only 1x1`） | 从 Gerber 反推几何：板框描线 → 铜箔 → 走线**按网络顺序逐条点亮** → 双层翻面 → 铺铜 → 丝印 → 贴片 → 上电 → **真 3D 转台** → 海报帧 | `node video/reel/make-reel.mjs` |
+| Agent 回放片 | 24 s / 3 画幅 | `_run.json` + `_log.json` + 16 张 EDA 自己渲染的画布帧，确定性重放「AI 怎么把这块板画出来」 | `node video/replay/make-replay.mjs` |
+| AI 建模章（总片里的一段） | 10.8 s / 324 帧 / 1080×1920 | **视频流，不是图片切换**：视觉去重后的 7 张特征渲染逐张（每张 18 帧，相邻 4 帧交叉溶解）+ 成品 4 角（每张 15 帧）+ 24 张环绕图（每张 2 帧，共 48 帧）+ 中间 2 段真实 CAD 操作录屏（2× 速，每段 45 帧）；全章连续推近 + 体积读数补间。**36 张源图里 29 张是重复渲染（去重阈值 5e-4，互不相同的最小成对差 5.70e-4），去重后 7 张** | `node video/modeling/prepare-modeling.mjs` + `node video/modeling/condense-modeling.mjs` |
+| 嵌入式仿真章（总片里的一段） | 6.8 s / 204 帧 / 1080×1920 | 真固件跑在 wasm 仿真器上：片内放 3 个事件窗口 = **2 条识别成功 + 1 条词表外被正确拒绝**（`ni_hao` best 0.47 < 阈值 0.62）；全量 capture 是 5 喂入 / 4 命中 / 1 正确拒绝，逐条来自 `capture.json`；片内恒定角标 **EMULATOR 0.715× · NOT REALTIME** | `node video/sim/prepare-sim.mjs` |
+| 外壳 + 装配章（总片里的一段，也可单独出） | 13 s / 390 帧 / 1080×1920 | 真板 OBJ + 真壳 STL：爆开（间隙 ≥32 mm）转一圈 → 合拢 → 装配态转 267° → 前壳透明度 1→0.15 的 X-ray（开孔投影落在器件上）→ 恢复实体 → 收尾。**6/6 开孔射线对位** | `python video/assembly/capture-assembly.py` |
 
-可复现：`pwsh -File video\scripts\make-v11.ps1 -Batch <HHmmss>`，配方见
-[`video/CAMERA-RECIPE.md`](video/CAMERA-RECIPE.md)。
+[![板子发布片海报](docs/media/poster-9x16.png)](docs/media/reel-9x16.mp4)
+
+[![外壳 X-ray](docs/media/shell-xray.png)](docs/media/showcase-1080p.mp4) [![外壳爆开](docs/media/shell-exploded.png)](docs/media/showcase-1080p.mp4)
+
+[![AI 建模成品](docs/media/modeling-final.png)](docs/media/showcase-1080p.mp4) [![嵌入式仿真](docs/media/sim-asr.png)](docs/media/showcase-1080p.mp4)
+
+> 四张封面：上排=外壳爆开态与前壳半透明的 X-ray（**半透明是渲染，不是真剖切**；没有做过实体干涉校核，也没有制造过）；下排=AI 建模第 36 个特征的 iso 渲染（体积 16 446.877 mm³），与仿真里 ASR 命中的一帧（**wasm 仿真器 0.715×，不是真机**）。
+
+**为什么换掉了上一版**（27 s 屏录版仍在 [docs/media/demo.mp4](docs/media/demo.mp4)）：
+旧版 384 帧**一镜到底**——逐帧度量出来 **0 个景别变化、241 帧几乎不动**，看着像数据卡。
+新版把「怎么拍」拆成**分镜表与章节表**（切点由时间轴段边界算出来，不写死帧号），并给每支片配了**成片闸门**：
+黑帧 / 死气 / 「设计好的切点有没有真的发生」/ 章长上限 / 收尾是否停住 / 响度与真峰值。
+总演示片实测：**17 个镜头、最长 510 帧（replay 章，章节上限 620）、最长静止段 22 帧（sim 章，预算 48）、−15.3 LUFS / −1.5 dBTP**，14 道闸门全过。静止段落按章给预算：sim 章 48 帧、其余章 20 帧，超了闸门就红；四画幅发布片本轮**没有**用修复版闸门重跑（读数同旧版，见 `video/reel/README.md` §3 的注记）。
+人声版只换音频、不改画面：同一支片 mux 8 段中文旁白（edge-tts `zh-CN-YunxiNeural` +8%），混音后 −15.1 LUFS / −1.2 dBTP，8 段都落在各自章节窗口内（最小余量 +0.549 s，end 段）。
+
+逐条读数、参考项目（silk-reel / immorcoding PCB / 15 个动画与设计仓库）的取舍与踩坑见
+[`video/reel/README.md`](video/reel/README.md) 与 [`docs/DEMO-REFS.md`](docs/DEMO-REFS.md)。
+
+旧版屏录（8 段真实录屏 / 8 句配音 / 2×–32× 倍速）仍可复现：
+`pwsh -File video\scripts\make-v11.ps1 -Batch <HHmmss>`，配方见 [`video/CAMERA-RECIPE.md`](video/CAMERA-RECIPE.md)。
 
 ### 这个项目到底怎么工作
 

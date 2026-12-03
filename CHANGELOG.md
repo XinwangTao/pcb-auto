@@ -33,6 +33,16 @@
   「3 个 census 串行化」「量具卡住不读旧报告」。
 - `node test/plugin-harness.mjs` 10/10；`node cli/pcb.mjs census --settle 180` 可复跑。
 
+### 文档与演示
+
+- **演示视频入库**：`docs/media/` 新增 ESP32-S3 无线麦克风板的 16.8 s 发布片
+  （[9:16](docs/media/reel-9x16.mp4) / [16:9](docs/media/reel-16x9.mp4)）、78.4 s 总演示片
+  （[720p](docs/media/showcase.mp4) / [1080p](docs/media/showcase-1080p.mp4) / 人声版）与 4 张海报。
+  README 首页置顶该片；此前 README 引用的 12 个 `docs/media/*`、`docs/DEMO-REFS.md`、
+  `video/reel/README.md` 从未入库，GitHub 上全是坏链，这次一并补齐。
+- 新增 [CONTRIBUTING.md](CONTRIBUTING.md)：环境、三条命令、必须自己跑的闸门、
+  目录规矩与并发上限（不是重复 AGENTS.md，而是给第一次来的人一条可执行路径）。
+
 ## [v1.1.0] — 2026-11-27
 
 主题：**把「结论会错」的缺口逐个补掉，并让 CI 真的验证 24 道闸门。**
