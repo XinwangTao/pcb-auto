@@ -1,6 +1,6 @@
 {
   "name": "pcb-auto",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Natural-language (Chinese) idea → orderable PCB, unattended. A measurement-first harness: 5 tools, 4 independent acceptance layers, and a published failure rate you can recompute.",
   "keywords": [
     "pcb",
@@ -46,7 +46,7 @@
     "node": ">=18.17"
   },
   "scripts": {
-    "test": "node test/syntax-gate.mjs && node test/dev-path-scan.mjs && node test/doc-refs.mjs && node test/doc-anchors.mjs && node test/placement-rules.mjs && node test/acoustic-voids-gate.mjs && node test/log-timeline-gate.mjs && node test/console-encoding-gate.mjs && node test/relayout-formfactor-gate.mjs && node test/sch-layout-gate.mjs && node test/sch-corpus-gate.mjs && node test/sch-wire-route-gate.mjs && node test/sch-flag-anchor-gate.mjs && node test/sch-gap-gate.mjs && node test/sch-paper-gate.mjs && node test/sch-accept.mjs --selftest && node test/sch-nc-audit.mjs --selftest && node test/sch-quality-gate.mjs && node test/route-order-gate.mjs && node test/capability-gate.mjs && node test/sizes-accuracy-gate.mjs && node test/drc-verdict-gate.mjs && node test/fabcheck-drc-scope-gate.mjs && node test/fabcheck-selftest.mjs && node test/via-restore-accounting.mjs && node test/epvia-size-gate.mjs && node test/stitch-crossnet-accounting.mjs && node test/runall-exitcode-gate.mjs && node test/runall-fabcheck-on-fail.mjs && node test/smoke.mjs && node test/rundir-space-gate.mjs && node test/plugin-harness.mjs && node test/mutants.mjs",
+    "test": "node test/syntax-gate.mjs && node test/dev-path-scan.mjs && node test/doc-refs.mjs && node test/doc-anchors.mjs && node test/doc-links.mjs && node test/placement-rules.mjs && node test/acoustic-voids-gate.mjs && node test/log-timeline-gate.mjs && node test/console-encoding-gate.mjs && node test/relayout-formfactor-gate.mjs && node test/sch-layout-gate.mjs && node test/sch-corpus-gate.mjs && node test/sch-wire-route-gate.mjs && node test/sch-flag-anchor-gate.mjs && node test/sch-gap-gate.mjs && node test/sch-paper-gate.mjs && node test/sch-accept.mjs --selftest && node test/sch-nc-audit.mjs --selftest && node test/sch-quality-gate.mjs && node test/route-order-gate.mjs && node test/capability-gate.mjs && node test/sizes-accuracy-gate.mjs && node test/drc-verdict-gate.mjs && node test/fabcheck-drc-scope-gate.mjs && node test/fabcheck-selftest.mjs && node test/via-restore-accounting.mjs && node test/epvia-size-gate.mjs && node test/stitch-crossnet-accounting.mjs && node test/runall-exitcode-gate.mjs && node test/runall-fabcheck-on-fail.mjs && node test/smoke.mjs && node test/rundir-space-gate.mjs && node test/plugin-harness.mjs && node test/mutants.mjs",
     "mutants": "node test/mutants.mjs",
     "doc-anchors": "node test/doc-anchors.mjs",
     "fabcheck-selftest": "node test/fabcheck-selftest.mjs",
@@ -59,7 +59,8 @@
     "install-clients": "node install/install.mjs",
     "fabcheck": "node scripts/fabcheck.js",
     "verify": "pwsh -NoProfile -ExecutionPolicy Bypass -File verify-delivery.ps1",
-    "doctor": "node scripts/preflight.mjs"
+    "doctor": "node scripts/preflight.mjs",
+    "doc-links": "node test/doc-links.mjs"
   },
   "bin": {
     "pcb": "cli/pcb.mjs"
