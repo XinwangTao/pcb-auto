@@ -346,15 +346,19 @@ silk 306–324 / parts 324–342 / power 342–354 / turntable 354–474 / poste
 - **结构度量**（帧数 / 分辨率 / 帧率 / 像素格式 / 切点 / 音频响度）在**副本**上量；
 - 副本与母版帧数不一致直接退 1（帧数不同 = 不是同一部片）。
 
-投放副本的判定命令（PowerShell 续行；例为 `docs/media/showcase.mp4`，720×1280 crf26）：
+投放副本的判定命令（PowerShell 续行；例为 `video/reel/out/v4/showcase-crf26.mp4`，720×1280 crf26。
+**投放副本不进仓库** —— 仓库里只保留 16.8 s 发布片 `docs/media/reel-9x16.mp4`，总片需要时现生成）：
 
 ```powershell
-python video/reel/check-film.py --video docs/media/showcase.mp4 --content-master video/reel/out/v4/showcase-score.mp4 `
+python video/reel/check-film.py --video video/reel/out/v4/showcase-crf26.mp4 --content-master video/reel/out/v4/showcase-score.mp4 `
   --props video/public/reel/esp32s3-wireless-mic-v6a-v4.json --shots video/reel/out/v4/shots.json `
   --expect-frames 2352 --expect-size 720x1280 --expect-fps 30 --hold-limit 0 --static-ok 60-150,2232-2352 --lufs -15
 ```
 
-实测（2026-11-30T21:20–21:44+08:00，三条投放副本各跑一遍，输出的 `contentFrom` 均指向母版）：`showcase-1080p.mp4`（1080×1920）/ `showcase.mp4`（720×1280）/ `showcase-voice.mp4`（720×1280 人声）**全部 exit 0**；`chapterStill` 读数 `teaser=0`、`worstStill=22f`（sim 章，预算 48）。
+实测（2026-11-30T21:20–21:44+08:00，三条投放副本各跑一遍，输出的 `contentFrom` 均指向母版）：
+`showcase-1080p.mp4`（1080×1920）/ `showcase.mp4`（720×1280）/ `showcase-voice.mp4`（720×1280 人声）
+**全部 exit 0**；`chapterStill` 读数 `teaser=0`、`worstStill=22f`（sim 章，预算 48）。
+（这三份副本随后**按要求从仓库移除**，只在 `video/reel/out/v4/` 现生成；下面的读数仍是当时的实测。）
 
 ## 5. 一条命令（`make-reel.mjs`）
 
@@ -405,7 +409,9 @@ run **钉死**在 `ESP32S3_Wireless_Mic_V5-20261130-094908`；它被 cleanup 清
 - 实测（2026-11-30T21:13+08:00，`manifest.json` 的 `finishedAt = 2026-11-30T13:13:35.808Z`）：**2352 帧 / 17 个镜头 / 16/16 切点可见 / 最长章节 510 帧（replay，上限 620）/ 最长静止段 22 帧（sim 章，预算 48）/ teaser 章最长静止 0 帧（原 13 帧）/ 0 黑帧 / 亮度均值 28.79**；
   母版 `out/v4/showcase-score.mp4` 32,007,736 B（sha256 `085b2c394398…`）、**−15.3 LUFS / −1.5 dBTP**。
 - 人声版 `out/v4/showcase-voice.mp4`：32,012,761 B（sha256 `050aa84bf1da…`）、**−15.1 LUFS / −1.2 dBTP**；只换音频、不改画面（`narrate.py` 的 8 段都落在各自章节窗口内，混音 LRA 6.4）。
-- 投放副本（crf26，为投放体积重编；32 MB 级母版只在 `out/`，被 gitignore）：
+- 投放副本（crf26，为投放体积重编；32 MB 级母版只在 `out/`，被 gitignore）**不再入库**：本轮只保留
+  16.8 s 发布片 `docs/media/reel-9x16.mp4`。以下是 2026-11-30 对三份投放副本的实测读数（写完即移除，
+  路径只作历史记录，不是仓库内文件）：
   `docs/media/showcase-1080p.mp4` 13,754,464 B（1080×1920，sha `e98e9de650b1…`）、`docs/media/showcase.mp4` 7,511,723 B（720×1280，sha `74d767dacc86…`）、
   `docs/media/showcase-voice.mp4` 7,532,393 B（人声 720×1280，sha `755dd3b32d88…`；**不再是母版的逐字节副本**）。
 - 两个新章的素材都是「每帧可对回真实文件」：
