@@ -51,7 +51,7 @@
 
 | 预算 | 值 | 位置 |
 |---|---|---|
-| 子进程调用上限 | `DEFAULT_TIMEOUT = 45 * 60 * 1000` | `core/ops.mjs` / `plugin/index.js:36` |
+| 子进程调用上限 | `DEFAULT_TIMEOUT = 45 * 60 * 1000` | `core/ops.mjs` / `plugin/index.js:54` |
 | `run-all.ps1` 内部管道预算 | `$PipelineBudgetMs = $InvokeTimeoutMs - 60000`（默认 590000 − 60000 = 530000） | `run-all.ps1:71` |
 | 流水线自用预算 | `BUDGET = Number((A && A.budgetMs) \|\| 530000)` | `scripts/pipeline3.js:26` |
 

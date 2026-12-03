@@ -7,7 +7,31 @@
 
 ## [Unreleased]
 
-（无）
+主题：**批处理不再能把自己打死 —— 并发有上限、超时杀整棵树、临时板可清理。**
+
+### 修复
+
+- **`pcb build` 没有本地并发上限**（`core/ops.mjs`）：每次调用立刻 spawn 一个
+  `pwsh run-all.ps1`，而 `.pipeline.lock` 只是**排队**。批量调用会同时挂着几十个
+  pwsh 等锁，提交内存被吃满后连新进程都起不来（2026-12-03 实测）。
+  现在 `core/build-semaphore.mjs` 在 spawn 之前限流：默认 3（`PCB_AUTO_MAX_BUILDS`），
+  返回值新增 `queueMs` / `concurrency`。`pcb census` 同样限为 1（`PCB_AUTO_MAX_CENSUS`）。
+- **超时/取消只杀直接子进程**（`core/proc-utils.mjs`）：`child.kill()` 留下
+  `lceda-pro.exe` / python / node 孙进程，它们继续持有 EDA session 与内存。
+  现在 Windows 走 `taskkill /T /F`、POSIX 走 `kill(-pgid)`；超时/取消退出码归 2
+  （没能测完），不再冒充「结论为否」。
+- **`run-all.ps1` 两处 python 调用无超时**：改成 `Invoke-PythonTimed`
+  （`Start-Process` + `WaitForExit` + `taskkill /T`），超时默认 300s
+  （`PCB_PYTHON_TIMEOUT_SEC`），并落成「文档未通过 + 写明超时」而非静默挂住。
+- **`fab-census.py` 把超时吞成 `fab_exit=None`**：现在记录 `timed_out` /
+  `error_reason` / `elapsed_s`，顶层给 `dirs_timed_out` 与 `errors[]`；
+  新增 `--timeout`。`tally()` 口径不变。
+
+### 证据
+
+- `node test/concurrency.mjs`：16→21 条断言，含「8 并发峰值 = 3」「孙进程随超时被杀」
+  「3 个 census 串行化」「量具卡住不读旧报告」。
+- `node test/plugin-harness.mjs` 10/10；`node cli/pcb.mjs census --settle 180` 可复跑。
 
 ## [v1.1.0] — 2026-11-27
 

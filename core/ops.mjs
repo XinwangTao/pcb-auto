@@ -10,10 +10,11 @@
  * @module pcb-auto/core
  */
 
-import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { killTree, spawnTree } from './proc-utils.mjs'
+import { buildLimiter, censusLimiter, limiterStats } from './build-semaphore.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 /** 仓库根：core/ 的上一级。`PCB_AUTO_ROOT` 可以覆盖。 */
@@ -29,6 +30,18 @@ const now = () => new Date().toISOString()
  * 跑一个子进程，捕获有界输出。
  * 非零退出码是**数据**，不是异常 —— 上层必须能读到它。
  *
+ * ## 超时 / 取消必须杀整棵进程树（2026-12-03 修）
+ *
+ * 以前这里把 AbortSignal 直接交给 `spawn`。Node 的语义是「结束这个 child」，
+ * 也就是只杀**直接子进程**。而 build 的真实形状是
+ * `node → pwsh run-all.ps1 → lceda-pro.exe / python / node`：
+ * 取消之后第一层没了，孙进程还活着，还握着 `.pipeline.lock` 和 EDA session。
+ * 批处理里这表现为「子进程卡住不退」，然后越积越多把提交内存吃满。
+ *
+ * 现在：取消/超时走 `killTree(pid)`（Windows `taskkill /T /F`，POSIX `kill(-pgid)`）。
+ * 并且**不再把 signal 交给 spawn** —— 由本函数决定「先杀树、再结算」的顺序，
+ * 否则 Node 会先把 child 干掉，我们就拿不到一个仍然有效的 pid 去杀它的后代。
+ *
  * @param {string} cmd
  * @param {string[]} args
  * @param {{cwd?: string, signal?: AbortSignal, timeoutMs?: number}} [opts]
@@ -36,11 +49,6 @@ const now = () => new Date().toISOString()
  */
 function run(cmd, args, opts = {}) {
   return new Promise((settle) => {
-    const signals = []
-    if (opts.signal) signals.push(opts.signal)
-    if (opts.timeoutMs) signals.push(AbortSignal.timeout(opts.timeoutMs))
-    const signal = signals.length ? AbortSignal.any(signals) : undefined
-
     // 收字节，最后再解码 —— 见 decodeText 的注释。中途按字符串拼会让「是不是合法
     // UTF-8」这个判断失去机会，因为 toString('utf8') 已经把坏字节变成 U+FFFD 了。
     const chunks = { out: [], err: [] }
@@ -49,35 +57,20 @@ function run(cmd, args, opts = {}) {
     let timedOut = false
     let aborted = false
     let done = false
+    let child = null
+    let timer = null
+    let settleTimer = null
 
-    const child = spawn(cmd, args, {
-      cwd: opts.cwd || ROOT,
-      signal,
-      windowsHide: true,
-      env: {
-        ...process.env,
-        NO_COLOR: '1',
-        // Windows 上 Python 打管道默认用本地代码页（英文系统 cp1252 / 中文 cp936）。
-        // cp1252 编码不了中文，脚本会抛 UnicodeEncodeError 崩在中途 ——
-        // 于是「一行中文摘要」这件事本身让整个量具返回非 0。
-        // 中文 Windows 上永远复现不了（cp936 能编码中文），只在别人的 CI 上炸。
-        PYTHONIOENCODING: 'utf-8',
-        PYTHONUTF8: '1',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-
-    const collect = (k) => (d) => {
-      if (sizes[k] >= CAP) return
-      chunks[k].push(d)
-      sizes[k] += d.length
+    const cleanup = () => {
+      if (timer) { clearTimeout(timer); timer = null }
+      if (settleTimer) { clearTimeout(settleTimer); settleTimer = null }
+      if (opts.signal) opts.signal.removeEventListener('abort', onAbort)
     }
-    child.stdout.on('data', collect('out'))
-    child.stderr.on('data', collect('err'))
 
     const finish = (code) => {
       if (done) return
       done = true
+      cleanup()
       settle({
         code,
         out: decodeText(Buffer.concat(chunks.out)),
@@ -86,18 +79,81 @@ function run(cmd, args, opts = {}) {
       })
     }
 
-    child.on('error', (e) => {
-      if (e && e.name === 'AbortError') {
-        if (opts.timeoutMs && signal && signal.aborted && opts.signal && !opts.signal.aborted) timedOut = true
-        else aborted = true
-      } else {
-        spawnErr = String(e && e.message ? e.message : e)
+    /**
+     * 取消/超时路径：先杀整棵树，再等 close；close 不来也必须在有限时间内结算。
+     * 绝不为了「等一个已经放弃的进程」而让调用方挂住 —— 那正是这次要修的病。
+     */
+    const terminate = (why) => {
+      if (done) return
+      if (why === 'timeout') timedOut = true
+      else aborted = true
+      if (child && child.pid) {
+        const k = killTree(child.pid)
+        if (!k.ok) spawnErr += `\n[pcb-auto] 杀进程树失败 pid=${child.pid}（${k.via} ${k.detail || ''}）`
       }
+      if (child && child.exitCode !== null) { finish(child.exitCode); return }
+      settleTimer = setTimeout(() => finish(null), 2000)
+      settleTimer.unref?.()
+    }
+
+    function onAbort() { terminate('abort') }
+
+    if (opts.signal && opts.signal.aborted) { aborted = true; finish(null); return }
+
+    const collect = (k) => (d) => {
+      if (sizes[k] >= CAP) return
+      chunks[k].push(d)
+      sizes[k] += d.length
+    }
+
+    try {
+      child = spawnTree(cmd, args, {
+        cwd: opts.cwd || ROOT,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          NO_COLOR: '1',
+          // Windows 上 Python 打管道默认用本地代码页（英文系统 cp1252 / 中文 cp936）。
+          // cp1252 编码不了中文，脚本会抛 UnicodeEncodeError 崩在中途 ——
+          // 于是「一行中文摘要」这件事本身让整个量具返回非 0。
+          // 中文 Windows 上永远复现不了（cp936 能编码中文），只在别人的 CI 上炸。
+          PYTHONIOENCODING: 'utf-8',
+          PYTHONUTF8: '1',
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+    } catch (e) {
+      spawnErr = String(e && e.message ? e.message : e)
+      finish(null)
+      return
+    }
+
+    child.stdout.on('data', collect('out'))
+    child.stderr.on('data', collect('err'))
+
+    child.on('error', (e) => {
+      spawnErr += (spawnErr ? '\n' : '') + String(e && e.message ? e.message : e)
       finish(null)
     })
     child.on('close', (code) => finish(code))
+
+    if (opts.signal) opts.signal.addEventListener('abort', onAbort, { once: true })
+
+    if (opts.timeoutMs && opts.timeoutMs > 0) {
+      timer = setTimeout(() => terminate('timeout'), opts.timeoutMs)
+      timer.unref?.()
+    }
   })
 }
+
+/**
+ * 测试/验收用的入口：直接跑一条命令并暴露超时/取消语义。
+ * 生产路径请走 build / census 等操作。
+ */
+export const runChild = (cmd, args, opts = {}) => run(cmd, args, opts)
+
+/** 并发闸门快照（验收用）：limit / active / queued / peak。 */
+export const concurrencyStats = () => limiterStats()
 
 /**
  * 把子进程吐的字节解成文本。
@@ -389,9 +445,37 @@ export async function build(args, opt = {}) {
   }
 
   const lock = readLock(root)
-  const r = await run(pwshBin(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-    '-File', join(root, 'run-all.ps1'), '-Design', design],
-  { cwd: root, signal: opt.signal, timeoutMs: opt.timeoutMs || DEFAULT_TIMEOUT })
+
+  // ---- 并发闸门：先排队，再 spawn ----
+  // 这一步必须在 spawn 之前。run-all 的 `.pipeline.lock` 是「排队」语义：
+  // 抢不到就每 10s 重试、最长 90 分钟。如果在这里先 spawn，批量调用就会真的
+  // 拉起几十个 pwsh 在锁上排队 —— 每个都先加载一遍运行时，提交内存先被吃满。
+  const queueT0 = Date.now()
+  let release
+  try {
+    release = await buildLimiter.acquire({ signal: opt.signal })
+  } catch {
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      runDir: '',
+      detail: '调用在等待并发构建名额时被取消 —— 没有拉起任何子进程（这是期望行为，不是失败）',
+      queueMs: Date.now() - queueT0,
+      concurrency: buildLimiter.stats(),
+    }
+  }
+  const queueMs = Date.now() - queueT0
+
+  let r
+  try {
+    r = await run(pwshBin(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', join(root, 'run-all.ps1'), '-Design', design],
+    { cwd: root, signal: opt.signal, timeoutMs: opt.timeoutMs || DEFAULT_TIMEOUT })
+  } finally {
+    // 名额必须在这里就还掉：后面读 `_run.json` 不占构建并发。
+    release()
+  }
 
   const all = r.out + '\n' + r.err
   let runDir = extractRunDir(all)
@@ -403,9 +487,16 @@ export async function build(args, opt = {}) {
   const j = runDir ? readJson(join(runDir, '_run.json')) : null
   const gates = (j && j.gates) || {}
   const notStarted = explainNotStarted(r, PWSH_WHAT)
+  // 超时/取消必须出现在 detail 里，否则读者只会看到「产物没写完」而不知道
+  // 是这一轮被我们主动掐掉的。两者的处置完全不同。
+  const stopNote = r.timedOut
+    ? `构建超时（>${Math.round((opt.timeoutMs || DEFAULT_TIMEOUT) / 1000)}s），已杀整棵进程树`
+    : (r.aborted ? '调用被取消，已杀整棵进程树' : '')
   return {
     ok: Boolean(j && j.ok),
-    exitCode: typeof r.code === 'number' ? r.code : 2,
+    // 超时/取消不是「结论为否」：退出码 1 会被读成「板子有问题」，
+    // 而真相是「这一轮没能测完」。按契约归到 2（没能运行/没能测）。
+    exitCode: (r.timedOut || r.aborted) ? 2 : (typeof r.code === 'number' ? r.code : 2),
     at: now(),
     runDir: runDir || '',
     designName: (j && j.designName) || '',
@@ -417,7 +508,13 @@ export async function build(args, opt = {}) {
     artifacts: Number(gates.artifacts || 0),
     elapsedSec: j && j.elapsedMs ? Math.round(j.elapsedMs / 100) / 10 : null,
     lockSeen: lock ? lock.design : null,
-    detail: notStarted || tail(all.trim(), 2000),
+    // 排队等了多久：批量场景下「慢」的归因分水岭 —— 是流水线本身慢，
+    // 还是在等并发名额。
+    queueMs,
+    timedOut: Boolean(r.timedOut),
+    aborted: Boolean(r.aborted),
+    concurrency: buildLimiter.stats(),
+    detail: [stopNote, notStarted || tail(all.trim(), 2000)].filter(Boolean).join('\n\n'),
     logPath: runDir ? join(runDir, '_run.json') : '',
   }
 }
@@ -493,15 +590,48 @@ export async function census(args = {}, opt = {}) {
   const argv = [script, '--quiet']
   if (args.settle) argv.push('--settle', String(args.settle))
   const py = pythonBin()
-  const r = await run(py, argv, { cwd: root, signal: opt.signal, timeoutMs: 15 * 60 * 1000 })
+
+  // 同上：普查也是「先排队再 spawn」。多份普查并发跑只会互相抢磁盘与 node 进程。
+  // 默认上限 1（`PCB_AUTO_MAX_CENSUS` 可调）。
+  const queueT0 = Date.now()
+  let release
+  try {
+    release = await censusLimiter.acquire({ signal: opt.signal })
+  } catch {
+    return fail('调用在等待普查并发名额时被取消 —— 没有拉起任何子进程（这是期望行为，不是失败）', '')
+  }
+  const queueMs = Date.now() - queueT0
+
+  let r
+  try {
+    // timeoutMs 可由调用方覆盖：验收要能在秒级证明「量具卡住 → 不读旧报告」，
+    // 而不是等满 15 分钟。
+    r = await run(py, argv, {
+      cwd: root,
+      signal: opt.signal,
+      timeoutMs: opt.timeoutMs || 15 * 60 * 1000,
+    })
+  } finally {
+    release()
+  }
 
   const failed = {
     ok: false,
-    exitCode: typeof r.code === 'number' && r.code !== 0 ? r.code : 2,
+    // 超时/取消 = 「没能测」，不是「测出来是否」。退出码 1 会被读成后者。
+    exitCode: (r.timedOut || r.aborted)
+      ? 2
+      : (typeof r.code === 'number' && r.code !== 0 ? r.code : 2),
     at: now(),
     source: 'none',
-    reason: r.code === null ? `量具没能启动（${py}）` : `量具退出码 ${r.code}`,
+    reason: r.timedOut
+      ? '量具超时（超过时限），已杀整棵进程树'
+      : (r.aborted ? '调用被取消，已杀整棵进程树'
+        : (r.code === null ? `量具没能启动（${py}）` : `量具退出码 ${r.code}`)),
     dirs: 0, fabOk: 0, blocked: 0, parseErrors: 0, inFlight: 0,
+    queueMs,
+    timedOut: Boolean(r.timedOut),
+    aborted: Boolean(r.aborted),
+    concurrency: censusLimiter.stats(),
     raw: explainNotStarted(r, PYTHON_WHAT(py))
       || tail((r.out + r.err).trim(), 1500)
       // spawn 失败时 stdout/stderr 本来是空的，这段兜底曾经是唯一解释来源。
@@ -590,6 +720,8 @@ export async function census(args = {}, opt = {}) {
     dirs: reportDirs,
     // 本机语料有多大。和 dirs 不相等就说明 headline 描述的不是这台机器。
     localDirs,
+    queueMs,
+    concurrency: censusLimiter.stats(),
     fabOk: j.all.fab_ok || 0,
     blocked: j.all.fab_blocked || 0,
     parseErrors: j.all.fab_error || 0,

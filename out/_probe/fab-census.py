@@ -21,7 +21,7 @@
 一律算在飞。判据从「多久以前写的」换成「是不是这一轮写的」，后者才和"构建中"同义。
 
 输出：out/_probe/fab-census.json
-用法：python fab-census.py [--quiet]
+用法：python fab-census.py [--quiet] [--settle N] [--timeout N]
 """
 import io
 import json
@@ -94,6 +94,15 @@ def main():
             settle = int(sys.argv[sys.argv.index("--settle") + 1])
         except Exception:
             pass
+    # 每目录 fabcheck 的硬截止时间。原来这里是硬编码的 120，而且超时被
+    # `except Exception: pass` 吞掉 —— 下游只看到 fab_exit=None（被归进「解析错」），
+    # 完全查不到是「超时」还是「node 根本没起来」。参数化之后才能证明超时路径会红。
+    timeout_s = 120.0
+    if "--timeout" in sys.argv:
+        try:
+            timeout_s = max(0.0, float(sys.argv[sys.argv.index("--timeout") + 1]))
+        except Exception:
+            timeout_s = 120.0
     outdir = os.path.join(ROOT, "out")
     now = time.time()
     lst = lock_start()
@@ -128,23 +137,41 @@ def main():
     rows = []
     for i, d in enumerate(dirs, 1):
         run = load(os.path.join(d, "_run.json")) or {}
+        # ── 三种结局，一种都不许沉默 ───────────────────────────────────
+        # 旧写法是 `except Exception: code = None`：报告里只留下一个 fab_exit=None，
+        # 被 tally 归进「解析错」，而**为什么**错没有任何字段可查（超时？node 不在？
+        # fabcheck.js 崩了？）。一个只有 None 的字段，对排障等于零信息。
+        # 现在分开记：超时 → timed_out=True + error_reason="timeout: >Ns"；
+        # 启动/执行异常 → error_reason="<异常类型>: <消息>"（截 200 字符防爆行）；
+        # 正常 → fab_exit=退出码。三种都带 elapsed_s。
+        t0 = time.time()
+        code = None
+        raw = ""
+        timed_out = False
+        error_reason = None
         try:
             p = subprocess.run([NODE, FAB, d],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               timeout=120)
+                               timeout=timeout_s)
             code = p.returncode
             raw = p.stdout.decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            error_reason = "timeout: >%gs" % timeout_s
         except Exception as e:
-            code = None
-            raw = ""
+            error_reason = ("%s: %s" % (type(e).__name__, e))[:200]
+        elapsed = round(time.time() - t0, 3)
         blockers = []
         warnings = 0
         try:
             j = json.loads(raw)
             blockers = j.get("blockers") or []
             warnings = len(j.get("warnings") or [])
-        except Exception:
-            pass
+        except Exception as e:
+            # 退出码 0 但输出不是 JSON，同样是「读了却读不懂」：不说的话
+            # tally 会把它算成 fab_ok，而 blockers 永远是 0 条 —— 假通过。
+            if error_reason is None and raw.strip():
+                error_reason = ("json: %s: %s" % (type(e).__name__, e))[:200]
         name = os.path.basename(d)
         # 批次日期从目录名的 -YYYYMMDD- 后缀取
         batch = ""
@@ -160,6 +187,11 @@ def main():
             "blockers": [{"id": b.get("id"), "msg": b.get("msg")} for b in blockers],
             "n_blockers": len(blockers),
             "n_warnings": warnings,
+            # 以下三个是新增的**诊断**字段，不改变上面任何字段的语义：
+            # fab_exit=None 时，timed_out / error_reason 才回答得出「为什么」。
+            "elapsed_s": elapsed,
+            "timed_out": timed_out,
+            "error_reason": error_reason,
             "newest_mtime": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(mtime[d])),
             "age_s": round(now - mtime[d], 1),
         })
@@ -215,6 +247,21 @@ def main():
             "self_ok_true": tally([r for r in v if r["self_ok"] is True]),
         } for k, v in sorted(by_batch.items())},
         "settle_s": settle,
+        # 每目录调用的硬截止时间。没有这个字段，「超时」两个字就不成立：
+        # 同一份语料在 --timeout 120 与 --timeout 5 下会给出两个都成立、
+        # 结论相反的结果（见 AGENTS.md「不许写没有分母的数字」）。
+        "timeout_s": timeout_s,
+        # 超时单独计数：它是「**没量到**」，不是「测出来有问题」，更不是「通过」。
+        "dirs_timed_out": sum(1 for r in rows if r["timed_out"]),
+        # 失败原因必须是**报告里能读到的东西**，不能只留一个 fab_exit=None。
+        # 收录：超时、启动/执行异常、退出码非 0/1、以及退出码 0 但输出不是 JSON。
+        # 注意 tally 的 fab_error 口径**不变**（仍只数非 0/1），所以本数组是
+        # 「比 fab_error 更宽」的清单，不是同一个数的别名。
+        "errors": [
+            {"dir": r["dir"], "fab_exit": r["fab_exit"],
+             "timed_out": r["timed_out"], "error_reason": r["error_reason"]}
+            for r in rows if r["fab_exit"] not in (0, 1) or r["error_reason"]
+        ],
         "in_flight": in_flight,
         "blocked_but_self_ok": [
             {"dir": r["dir"], "blockers": r["blockers"]}
@@ -270,6 +317,21 @@ def main():
     a = summary["all"]
     print("  fabcheck 普查：%d 个目录，可打样 %d，有阻断 %d，解析错 %d"
           % (a["n"], a["fab_ok"], a["fab_blocked"], a["fab_error"]))
+    # 超时/失败**必须**在终端上看得见：报告里的字段只有真去翻 JSON 的人才看得到，
+    # 而「解析错 3」这句话本身不解释任何事（这正是本次事故的形状）。
+    # 退出码保持 0：量具跑完了，只是其中有几个目录没量到 —— 那属于**结论**，
+    # 用退出码表达会让 ops.mjs 当成「量具没跑成」而拒绝读报告。
+    if summary["dirs_timed_out"]:
+        print("  ★ 超时 %d 个（--timeout %gs 内没跑完就被杀）：算「没量到」，不是「通过」"
+              % (summary["dirs_timed_out"], timeout_s))
+    if summary["errors"]:
+        print("  失败/超时明细 %d 条（完整清单见本文件 summary.errors，此处只打前 5 条）："
+              % len(summary["errors"]))
+        for e in summary["errors"][:5]:
+            print("    %s → fab_exit=%r timed_out=%s  %s"
+                  % (e["dir"], e["fab_exit"], e["timed_out"], e["error_reason"]))
+        if len(summary["errors"]) > 5:
+            print("    …另有 %d 条" % (len(summary["errors"]) - 5))
     if in_flight:
         n_settle = sum(1 for x in in_flight if x.get("why") == "settle")
         n_lock = len(in_flight) - n_settle

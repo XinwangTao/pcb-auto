@@ -334,6 +334,99 @@ function Release-Lock {
   if (Test-Path $LockFile) { Remove-Item $LockFile -Force -ErrorAction SilentlyContinue }
 }
 
+# ---------- 0b. python 调用的硬截止时间 ----------
+# 【为什么非有不可】这里原来是 `& $py $mk $OutDir 2>&1 | Out-String`：裸调用 + 管道
+# 本身**没有任何超时**。python 一旦卡住，整条流水线就永不返回；在无人值守的批处理里
+# 还会一层层堆出孤儿进程（2026-12-03 事故的一环）。只有 Start-Process + WaitForExit(ms)
+# 才给出真实截止时间；超时后必须 `taskkill /T` 杀**整棵进程树** —— 只杀父进程的话，
+# python 拉起的子进程会继续写同一批产物，下一轮读到的就是互相打架的文件。
+#
+# 两条硬约定：
+#   1) 超时**不许**落成通过。TimedOut=$true 时 ExitCode 固定 -1，由调用方落成
+#      「未通过 + 一句原因」；这里不 exit 3、不 throw（抛出去会跳过 $finalOk 赋值，
+#      把「文档没生成」变成「终判没算出来」——同一个坑 L1576 那条注释记过）。
+#   2) 超时前已经写进临时文件的内容**照原样**返回，不丢弃也不补写：半截日志比没有
+#      日志好排障，但调用方绝不能把它当「正常完成」。
+$PythonTimeoutSec = 300
+if ($env:PCB_PYTHON_TIMEOUT_SEC) {
+  try { $PythonTimeoutSec = [int]$env:PCB_PYTHON_TIMEOUT_SEC } catch { $PythonTimeoutSec = 300 }
+}
+
+function Invoke-PythonTimed {
+  param(
+    [Parameter(Mandatory = $true)][string]$Python,
+    [Parameter(Mandatory = $true)][string]$Script,
+    [string[]]$Arguments = @(),
+    [int]$TimeoutSec = 300
+  )
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $tag = [Guid]::NewGuid().ToString('N')
+  $tmpBase = [IO.Path]::GetTempPath()
+  $outFile = Join-Path $tmpBase "pcb-py-$tag.out"
+  $errFile = Join-Path $tmpBase "pcb-py-$tag.err"
+  $proc = $null
+  $timedOut = $false
+  $exitCode = -1
+  $raw = ''
+  try {
+    # Start-Process 的 -ArgumentList 是**拼成一条命令行**再交给系统的，不会替带空格的
+    # 参数补引号（实测：`-c "import sys;..."` 会被空格切成两个参数）。所以自己补 ——
+    # 产物目录名里带空格时，不补就会让 python 收到两个不存在的路径。
+    $argList = @(@($Script) + @($Arguments) | ForEach-Object {
+        $s = [string]$_
+        if ($s -match '[\s"]') { '"' + ($s -replace '"', '\"') + '"' } else { $s }
+      })
+    if ($null -eq $argList -or $argList.Count -eq 0) { $argList = @($Script) }
+    $proc = Start-Process -FilePath $Python -ArgumentList $argList -PassThru -NoNewWindow `
+      -RedirectStandardOutput $outFile -RedirectStandardError $errFile -ErrorAction Stop
+    $ms = [int]([Math]::Max(1, $TimeoutSec) * 1000)
+    if (-not $proc.WaitForExit($ms)) {
+      $timedOut = $true
+      # /T = 整棵树，/F = 强制。少了 /T 的那一版会把 node/fabcheck 子进程留在后台。
+      & taskkill.exe /PID $proc.Id /T /F 2>$null | Out-Null
+      $null = $proc.WaitForExit(5000)
+    } else {
+      $exitCode = [int]$proc.ExitCode
+    }
+    # stdout / stderr 只能各占一个文件（Start-Process 不接受同一个文件做两种重定向），
+    # 所以这里按 out + err 拼接：失去两者的**相对顺序**，但内容一条不少。
+    $parts = New-Object System.Collections.Generic.List[string]
+    foreach ($f in @($outFile, $errFile)) {
+      $txt = ''
+      if (Test-Path -LiteralPath $f) {
+        try { $bytes = [IO.File]::ReadAllBytes($f) } catch { $bytes = $null }
+        if ($bytes -and $bytes.Length -gt 0) {
+          try {
+            # 严格 UTF-8：解不开就抛，好过静默塞一堆 U+FFFD 让人以为日志本来就这样。
+            $txt = ([Text.UTF8Encoding]::new($false, $true)).GetString($bytes)
+          } catch {
+            # 非 UTF-8（别的机器上 PYTHONUTF8 没开时会退回代码页）。Latin1 兜底：
+            # 永不抛异常、逐字节保留，退化的只是可读性 —— 不会让整段日志变空。
+            $txt = [Text.Encoding]::Latin1.GetString($bytes)
+          }
+        }
+      }
+      if ($txt) { $parts.Add($txt) }
+    }
+    $raw = ($parts -join '')
+  } catch {
+    # 启动失败（解释器不存在 / 参数非法）：不是超时，但同样不能当成通过。
+    $exitCode = -1
+    if (-not $raw) { $raw = ('启动失败：' + $_.Exception.Message) }
+  } finally {
+    $sw.Stop()
+    foreach ($f in @($outFile, $errFile)) {
+      if ($f -and (Test-Path -LiteralPath $f)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
+  }
+  return [pscustomobject]@{
+    Output   = [string]$raw
+    ExitCode = [int]$exitCode
+    TimedOut = [bool]$timedOut
+    Seconds  = [math]::Round($sw.Elapsed.TotalSeconds, 3)
+  }
+}
+
 $locked = Acquire-Lock
 if (-not $locked) { throw '无法获取流水线锁' }
 try {
@@ -1581,9 +1674,14 @@ if ($verifyOk -eq $true) {
   } else {
     Log '生成制造交付文档（打样清单 / 装配说明 / 成本估算）'
     $docsExit = $null
+    # 超时是**第四种**结局：不是「退出码非 0」，而是「进程被强杀，退出码只能是 -1」。
+    # 单独记一个标记，是因为 -1 也可能是别的原因抛出来的，两者要分开说清楚。
+    $docsTimedOut = $false
     try {
-      $mkOut = (& $py $mk $OutDir 2>&1 | Out-String)
-      $docsExit = $LASTEXITCODE
+      $mkRun = Invoke-PythonTimed -Python $py -Script $mk -Arguments @($OutDir) -TimeoutSec $PythonTimeoutSec
+      $mkOut = [string]$mkRun.Output
+      $docsExit = [int]$mkRun.ExitCode
+      $docsTimedOut = [bool]$mkRun.TimedOut
       Write-Host $mkOut
     } catch {
       $docsExit = -1
@@ -1596,7 +1694,13 @@ if ($verifyOk -eq $true) {
       if (-not (Test-Path -LiteralPath $fp)) { $missing += ($dn + '(缺失)') }
       elseif ((Get-Item -LiteralPath $fp).Length -le 0) { $missing += ($dn + '(空文件)') }
     }
-    if ($docsExit -ne 0) {
+    if ($docsTimedOut) {
+      # 超时必须自成一条原因：只落到下面的「退出码 -1」分支，事后看到的就是
+      # 「解释器退出码 -1」，没人能分辨是卡死被杀、还是脚本自己崩了。
+      $docsOk = $false
+      $docsWhy = ('解释器超时（超过 ' + $PythonTimeoutSec + 's 被 taskkill /T 强杀，含子进程）') +
+        $(if ($missing.Count) { '；缺：' + ($missing -join ',') } else { '' })
+    } elseif ($docsExit -ne 0) {
       $docsOk = $false
       $docsWhy = "解释器退出码 $docsExit" + $(if ($missing.Count) { '；缺：' + ($missing -join ',') } else { '' })
     } elseif ($missing.Count) {
@@ -1775,12 +1879,22 @@ finally {
       #   只在 $docsOk 已为 $true 时重跑：若文档步骤本身失败，重跑会凭空补出文档，
       #   而门禁里记的是 deliverableDocs=false，那会制造新的不一致。
       if ($docsOk -eq $true -and $py -and $mk -and (Test-Path -LiteralPath $mk)) {
+        # 重渲染同样是 python 调用，同样会卡死；而且它**不该**改变任何判据 ——
+        # 失败/超时只保留首轮版本并说清原因，绝不让这一步影响退出码。
+        $mkOut2 = ''
+        $mkExit2 = $null
+        $mkTimedOut2 = $false
         try {
-          $mkOut2 = (& $py $mk $OutDir 2>&1 | Out-String)
-          if ($LASTEXITCODE -eq 0) {
+          $mkRun2 = Invoke-PythonTimed -Python $py -Script $mk -Arguments @($OutDir) -TimeoutSec $PythonTimeoutSec
+          $mkOut2 = [string]$mkRun2.Output
+          $mkExit2 = [int]$mkRun2.ExitCode
+          $mkTimedOut2 = [bool]$mkRun2.TimedOut
+          if ($mkTimedOut2) {
+            Write-Host ('交付文档重渲染超时（超过 {0}s 被 taskkill /T 强杀，含子进程），保留首轮版本' -f $PythonTimeoutSec) -ForegroundColor DarkYellow
+          } elseif ($mkExit2 -eq 0) {
             Write-Host '交付文档已按最终门禁重渲染（门禁行不再显示「未验证」）'
           } else {
-            Write-Host ('交付文档重渲染退出码 {0}，保留首轮版本：{1}' -f $LASTEXITCODE, $mkOut2.Trim()) -ForegroundColor DarkYellow
+            Write-Host ('交付文档重渲染退出码 {0}，保留首轮版本：{1}' -f $mkExit2, $mkOut2.Trim()) -ForegroundColor DarkYellow
           }
         } catch {
           Write-Host ('交付文档重渲染异常，保留首轮版本：' + $_.Exception.Message) -ForegroundColor DarkYellow
