@@ -35,11 +35,11 @@
 
 ### 文档与演示
 
-- **演示视频入库**：`docs/media/` 新增 ESP32-S3 无线麦克风板的 16.8 s 发布片
-  （[9:16](docs/media/reel-9x16.mp4) / [16:9](docs/media/reel-16x9.mp4)）、78.4 s 总演示片
-  （[720p](docs/media/showcase.mp4) / [1080p](docs/media/showcase-1080p.mp4) / 人声版）与 4 张海报。
-  README 首页置顶该片；此前 README 引用的 12 个 `docs/media/*`、`docs/DEMO-REFS.md`、
-  `video/reel/README.md` 从未入库，GitHub 上全是坏链，这次一并补齐。
+- **演示视频入库（只放一支）**：`docs/media/reel-9x16.mp4` —— ESP32-S3 无线麦克风板
+  16.8 s 发布片 + 海报。16:9 / 1:1 / 4:5 与 78.4 s 总片可由同一命令重出，投放副本不入库
+  （母版在 gitignored 的 `video/reel/out/v4/`）。README 首页置顶该片；同时补上
+  `docs/DEMO-REFS.md` 与 `video/reel/README.md` —— 它们此前被 README 引用却从未提交，
+  GitHub 上点开是 404。
 - 新增 [CONTRIBUTING.md](CONTRIBUTING.md)：环境、三条命令、必须自己跑的闸门、
   目录规矩与并发上限（不是重复 AGENTS.md，而是给第一次来的人一条可执行路径）。
 - 英文 README 同步该演示片（原来指向 v1.0.0 release 里的旧片）；新增 [SECURITY.md](SECURITY.md)

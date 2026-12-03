@@ -7,7 +7,8 @@
 <a href="docs/media/reel-9x16.mp4"><img src="docs/media/poster-9x16.png" width="360" alt="ESP32-S3 wireless microphone board · 16.8 s reel"></a>
 
 **16.8 s / 1080×1920 / 504 frames / 3.8 MB** — [`docs/media/reel-9x16.mp4`](docs/media/reel-9x16.mp4)
-([16:9](docs/media/reel-16x9.mp4) · [78.4 s showcase](docs/media/showcase.mp4) · [1080p](docs/media/showcase-1080p.mp4))
+Only this cut ships in the repo; the other aspect ratios and the 78.4 s showcase can be
+regenerated with the same commands and are not committed (see [video/reel/README.md](video/reel/README.md)).
 
 Geometry is reconstructed from the **Gerber**, then lit up layer by layer: outline → copper →
 routing net by net → board flip → pour → silkscreen → assembly → power → real 3D turntable.
