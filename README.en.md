@@ -4,7 +4,7 @@
 
 ## ▶ Demo: ESP32-S3 wireless microphone board
 
-[![ESP32-S3 wireless microphone board · 16.8 s reel](docs/media/poster-9x16.png)](docs/media/reel-9x16.mp4)
+<a href="docs/media/reel-9x16.mp4"><img src="docs/media/poster-9x16.png" width="360" alt="ESP32-S3 wireless microphone board · 16.8 s reel"></a>
 
 **16.8 s / 1080×1920 / 504 frames / 3.8 MB** — [`docs/media/reel-9x16.mp4`](docs/media/reel-9x16.mp4)
 ([16:9](docs/media/reel-16x9.mp4) · [78.4 s showcase](docs/media/showcase.mp4) · [1080p](docs/media/showcase-1080p.mp4))
