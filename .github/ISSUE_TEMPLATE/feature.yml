@@ -1,0 +1,48 @@
+name: 功能 / 平台建议
+description: 新的操作、接入平台、或可复算的改进建议
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先说清**它属于哪一层**：`core` 的行为、某个接入壳（CLI / MCP / 插件 / 安装器）、
+        还是流水线（`scripts/` + EDA）。这决定改动落点，见 [CONTRIBUTING.md](../CONTRIBUTING.md) §改动落在哪。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+      description: 现在为什么做不到 / 哪里会错；有读数就带读数
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你的方案
+      description: 越具体越好；如果涉及「能不能下单」，说明它与 fabcheck 退出码的关系
+    validations:
+      required: true
+
+  - type: textarea
+    id: verify
+    attributes:
+      label: 怎么证明它成了
+      description: 一条能跑的验收命令 + 期望读数（不要写「应该可以」）
+      render: shell
+    validations:
+      required: true
+
+  - type: dropdown
+    id: layer
+    attributes:
+      label: 影响层
+      options:
+        - core/ops.mjs（5 个操作的行为）
+        - scripts/ 流水线
+        - CLI / MCP / DSH 插件 / Claude Code 插件
+        - 文档 / 演示
+        - 不确定
+    validations:
+      required: true

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞（私下报告）
+    url: https://github.com/XinwangTao/pcb-auto/security/advisories/new
+    about: 不要开公开 issue；见 SECURITY.md
+  - name: 先读贡献指南
+    url: https://github.com/XinwangTao/pcb-auto/blob/main/CONTRIBUTING.md
+    about: 环境、必须自己跑的闸门、目录规矩

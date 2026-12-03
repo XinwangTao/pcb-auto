@@ -44,6 +44,10 @@
   目录规矩与并发上限（不是重复 AGENTS.md，而是给第一次来的人一条可执行路径）。
 - 英文 README 同步该演示片（原来指向 v1.0.0 release 里的旧片）；新增 [SECURITY.md](SECURITY.md)
   （私下报告渠道、在/不在范围内的漏洞、7 天内确认）。
+- 补齐社区资料：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)（Contributor Covenant 2.1）、
+  issue 表单（bug / feature / 配置）、[PR 模板](.github/pull_request_template.md) ——
+  GitHub 社区健康度从 71% 到 100%。模板里把「命令 + 退出码 + 关键读数」和
+  「没验到什么」设成必填，避免收到无法复算的报告。
 
 ## [v1.1.0] — 2026-11-27
 

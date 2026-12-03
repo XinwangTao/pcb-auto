@@ -54,3 +54,4 @@ node test/concurrency.mjs    # 本次并发加固的回归：峰值≤上限、�
 2. 只提交**本次相关**的文件；工作区里别人的改动不要顺手带上。
 3. PR 描述里写清：改了什么、怎么验的（命令 + 退出码 + 关键读数）、有什么没验到。
 4. 安全问题不要开公开 issue，用 GitHub Security Advisory 私下报告。
+5. 参与讨论即表示同意 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)（Contributor Covenant 2.1）。

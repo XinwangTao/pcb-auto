@@ -1,0 +1,71 @@
+name: Bug 报告
+description: 可复算的失败 —— 请给命令、退出码与读数
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先读 [CONTRIBUTING.md](../CONTRIBUTING.md)。**不要**贴密钥、令牌或他人隐私路径。
+        安全问题走 [Security Advisory](../security/advisories/new)，不要开公开 issue。
+
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 期望 vs 实际。如果涉及读数，请带分母、settle 窗口与时刻。
+      placeholder: |
+        期望：pcb census 退出码 0，dirs=10
+        实际：退出码 2，reason=...
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 最小复现
+      description: 完整命令 + 输入文件（可贴文件名，不要贴大二进制）+ 退出码
+      render: shell
+      placeholder: |
+        node cli/pcb.mjs fabcheck examples/d1
+        echo $LASTEXITCODE
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 系统
+      options:
+        - Windows
+        - Linux
+        - macOS
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / commit
+      description: git rev-parse --short HEAD 或 release 版本
+      placeholder: 97204ae
+    validations:
+      required: true
+
+  - type: input
+    id: node
+    attributes:
+      label: Node 版本
+      placeholder: node -v
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 关键日志
+      description: 只贴相关片段；长的用 gist / 附件
+      render: text
+    validations:
+      required: false
