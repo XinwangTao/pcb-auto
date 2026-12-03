@@ -42,6 +42,8 @@
   `video/reel/README.md` 从未入库，GitHub 上全是坏链，这次一并补齐。
 - 新增 [CONTRIBUTING.md](CONTRIBUTING.md)：环境、三条命令、必须自己跑的闸门、
   目录规矩与并发上限（不是重复 AGENTS.md，而是给第一次来的人一条可执行路径）。
+- 英文 README 同步该演示片（原来指向 v1.0.0 release 里的旧片）；新增 [SECURITY.md](SECURITY.md)
+  （私下报告渠道、在/不在范围内的漏洞、7 天内确认）。
 
 ## [v1.1.0] — 2026-11-27
 

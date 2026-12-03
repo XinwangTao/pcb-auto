@@ -1,6 +1,19 @@
 # pcb-auto
 
-[中文](README.md) | **English** | [Demo video (31.6s)](https://github.com/XinwangTao/pcb-auto/releases/download/v1.0.0/ai-pcb-v9.mp4)
+[中文](README.md) | **English** | [Demo video (16.8s)](docs/media/reel-9x16.mp4)
+
+## ▶ Demo: ESP32-S3 wireless microphone board
+
+[![ESP32-S3 wireless microphone board · 16.8 s reel](docs/media/poster-9x16.png)](docs/media/reel-9x16.mp4)
+
+**16.8 s / 1080×1920 / 504 frames / 3.8 MB** — [`docs/media/reel-9x16.mp4`](docs/media/reel-9x16.mp4)
+([16:9](docs/media/reel-16x9.mp4) · [78.4 s showcase](docs/media/showcase.mp4) · [1080p](docs/media/showcase-1080p.mp4))
+
+Geometry is reconstructed from the **Gerber**, then lit up layer by layer: outline → copper →
+routing net by net → board flip → pour → silkscreen → assembly → power → real 3D turntable.
+No mock-up frames; the source run is `out/ESP32S3_Wireless_Mic_V6a_V4-20261129-173039/` and one
+command reproduces the film ([video recipe](video/reel/README.md)).
+
 
 > Compile a single Chinese natural-language board idea into fabrication-ready PCB artifacts —
 > Gerber, Excellon drill, BOM, pick-and-place — with **zero human intervention**.
