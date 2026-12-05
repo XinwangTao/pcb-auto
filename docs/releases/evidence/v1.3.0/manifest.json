@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "v1.3.0",
-  "result": "pending",
+  "result": "pass",
   "independentReview": "pending",
   "acceptanceScope": "delivery-engineering",
   "deferredScope": "live-eda-build",
@@ -9,6 +9,6 @@
   "sha256": {
     "baseline.md": "4da343405e963000d4745b3b233927c55db0b87552d2b71ad4a47258ae4ecfc2",
     "test-cases.md": "f3847003576b7c21f9016773998a13a5b2f77bd33319d92503d76cae234ff570",
-    "test-report.md": "e4dfa9c24e5abcbe7d7106541a9e9650beb765670ec9a5e11dffb37f9b46f0a8"
+    "test-report.md": "8d13d1081e26e08076841c8df1fd952a374906aa9e550a548cfd95f0f33f94a7"
   }
 }

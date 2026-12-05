@@ -72,9 +72,11 @@
 
 ### 证据
 
-- `node cli/pcb.mjs census --settle 180` → `2026-12-05T06:48:14Z` / `source=live`：
-  **156 目录 → 114 可打样（73.1 %）/ 42 有阻断（26.9 %）/ 0 解析错**；其中 1 个在飞
-  （同刻磁盘 157）。危险方向分歧 **0 / 106**。
+- `node cli/pcb.mjs census --settle 180` → `2026-12-05T08:13:01Z` / `source=live` /
+  跑的是**本版提交里的** `scripts/fabcheck.js`（sha12 `30CBAC29A8FC`）：
+  **158 目录 → 114 可打样（72.2 %）/ 44 有阻断（27.8 %）/ 0 解析错**，0 个在飞。
+  危险方向分歧 **0 / 106**。（同日更早一次读数 156 → 114：多出来的 2 个目录都不可下单，
+  所以可下单数一直是 114 而占比从 73.1 % 降到 72.2 %。见 `docs/MEASUREMENTS.md`。）
 - `node test/cli-contract.mjs` → 25 项全过（含大小写 / `__proto__` / `constructor` 三类负样本）。
 - `node test/plugin-harness.mjs` → 10 项全过；`node test/mutants.mjs` → 16/16 命中，
   覆盖 15/72 = 20.8 %（自打印分母）。

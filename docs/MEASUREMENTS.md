@@ -11,35 +11,45 @@
 
 | 指标 | 值 | 分母 | settle 窗口 | as-of (ISO 8601) | 复算命令 |
 |---|---|---|---|---|---|
-| 产物目录 `dirs` / `localDirs` / `inFlight` | 156 / 157 / 1 | `out/` 下带 `_run.json` 的目录 | 180 s | 2026-12-05T06:48:14.728Z | `node cli/pcb.mjs census --settle 180` |
-| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | 114 / 42 / 0 | 156 | 180 s | 同上 | 同上 |
-| 可下单率 / 有阻断占比 | 73.1 % / 26.9 % | 114 ÷ 156、42 ÷ 156 | 180 s | 同上 | 同上（两个计数相除） |
-| 自评 `ok=true` / 其中真可下单 | 106 / 106 | 156 | 180 s | 同上 | 同上（输出字段 `selfOkTrue` / `selfOkTrueOk`） |
+| 产物目录 `dirs` / `localDirs` / `inFlight` | 158 / 158 / 0 | `out/` 下带 `_run.json` 的目录 | 180 s | 2026-12-05T08:13:01.951Z | `node cli/pcb.mjs census --settle 180` |
+| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | 114 / 44 / 0 | 158 | 180 s | 同上 | 同上 |
+| 可下单率 / 有阻断占比 | 72.2 % / 27.8 % | 114 ÷ 158、44 ÷ 158 | 180 s | 同上 | 同上（两个计数相除） |
+| 自评 `ok=true` / 其中真可下单 | 106 / 106 | 158 | 180 s | 同上 | 同上（输出字段 `selfOkTrue` / `selfOkTrueOk`） |
 | 危险方向分歧（自评 ok 但不可下单） | 0 | 106 | 180 s | 同上 | 同上（106 − 106） |
-| 悲观方向分歧（自评失败但可下单） | 8 | 50 | 180 s | 2026-12-05T14:47:39+08:00 | 读 `out/_probe/fab-census.json` 的 `self_ok_false` |
-| 阻断实例分类 | `drc.leaves.open` 42 · `gerber.coord.outside` 23 · `file.missing` 6 · `pnp.outside` 5 · `drill.outside` 3 · `gerber.copper.thin` 2 · `antenna.keepout.copper` 2 · `netlist.parse` 1 | 实例数（一个目录可有多条） | 180 s | 2026-12-05T06:48:14.728Z | census 输出的 `blockerMap` |
+| 悲观方向分歧（自评失败但可下单） | 8 | 52 | 180 s | 同上 | 读 `out/_probe/fab-census.json` 的 `self_ok_false`（158 − 106 = 52 个自评失败，其中 8 个其实可下单） |
+| 阻断实例分类 | `drc.leaves.open` 44 · `gerber.coord.outside` 23 · `file.missing` 12 · `pnp.outside` 5 · `drill.outside` 3 · `gerber.copper.thin` 2 · `antenna.keepout.copper` 2 · `netlist.parse` 2 | 实例数（一个目录可有多条） | 180 s | 2026-12-05T08:13:01.951Z | census 输出的 `blockerMap` |
 | `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-05T06:54:18.808Z | `node cli/pcb.mjs fabcheck examples/d1` |
 | `doctor` | 退出 0 · 7 通过 / 3 提醒 / 0 阻塞 | 10 项前置检查 | 不设窗口 | 2026-12-05T06:51:25.939Z | `node cli/pcb.mjs doctor` |
 | `npm test` 串起来的闸门数 | 34 | `package.json` 的 `scripts.test` 按 `&&` 分段 | 不设窗口 | 2026-12-05T06:57:55.795Z | `node -e "console.log(require('./package.json').scripts.test.split('&&').length)"` |
 | CLI 契约测试 | 25 项全过 | 25 个 `check()` | 不设窗口 | 2026-12-05T06:56:10.788Z | `node test/cli-contract.mjs` |
 | 插件装载测试 | 10 项全过 | 10 项 | 不设窗口 | 2026-12-05T14:30:03+08:00 | `node test/plugin-harness.mjs` |
 | `fabcheck` 判据突变测试 | 16 / 16 命中 · 覆盖 15 / 72 = 20.8 % | 16 个突变 / 72 个注册判据 | 不设窗口 | 2026-12-05T06:55:08.807Z | `node test/mutants.mjs` |
-| `npm pack --dry-run` | 442 文件 · 打包 1.9 MB · 解包 5.6 MB | `package.json` 的 `files` 白名单 | 不设窗口 | 2026-12-05T06:57:06.716Z | `npm pack --dry-run --json` |
+| `npm pack --dry-run` | 451 文件 · 打包 1.90 MB · 解包 5.45 MB | `package.json` 的 `files` 白名单 | 不设窗口 | 2026-12-05T16:14+08:00 | `npm pack --dry-run --json` |
 | 无人值守记录 | 83 条 / 4 轮 / ok 70、not ok 13 | `logs/overnight-summary.json` 的条目 | 不设窗口 | 2026-11-26T01:56:18+08:00 – 2026-11-26T09:22:02+08:00 | `node -e "console.log(require('./logs/overnight-summary.json').length)"` |
 
-`npm pack` 的发布前基线是 **429 文件 / 打包 1.9 MB / 解包 5.5 MB**（2026-12-05 白名单收敛后）；
-本页复算变成 442 / 5.6 MB，是因为并行切片又新增了文档（`docs/**/*.md` 在白名单里）。
-**文件数会随文档增长，打包体积基本不变** —— 引用时带上 as-of。
+`npm pack` 从 v1.2.0 的 **6.4 MB 打包 / 589 文件**（`files` 含 `test/ scripts/ designs/ api/`，
+打出去的是源码快照）收敛到 **1.90 MB 打包 / 451 文件**（`files` 白名单 + `.npmignore`）。
+**文件数会随文档增长，打包体积基本不变** —— 引用时带上 as-of；
+判据是「买包的人拿到它能不能跑这 6 个操作」，不是「文不文档齐全」。
 
 ## 分母为什么会变
 
-同一份 `out/`，三个数**都成立**，差值全部来自「那 1 个还没沉淀的目录」和「什么时候扫」：
+同一份 `out/`，几个数**都成立**，差值全部来自「什么时候扫」与「哪个 `fabcheck` 版本在跑」。
+下面这组是**同一天内**三次读数，可见分母怎么动、以及哪个量其实很稳：
 
-| 口径 | 目录数 | 依据 |
-|---|---|---|
-| settle 180 s（census 权威读数） | **156** | 1 个在飞目录被 settle 过滤掉 |
-| settle 0（不设静默窗口） | **157** | 把在飞目录 `AI_闭环步进驱动板_51p9fc0-20261205-143132` 也算进来（它当时 age 129.4 s，小于 180 s） |
-| 实时扫描（2026-12-05T06:53:12.169Z 直接数 `out/*/_run.json`） | **157** | 同一个目录已落盘（mtime 14:48:22 +08:00），settle 窗口已过 |
+| 口径 | 目录数 | 可下单 | 扫描时刻（as-of） | 依据 |
+|---|---|---|---|---|
+| settle 180 s（**本页权威读数**，跑的是本版提交里的 `fabcheck.js` sha12 `30CBAC29A8FC`） | **158** | **114** | 2026-12-05T08:13:01.951Z | 0 个在飞；0 解析错 |
+| settle 180 s（更早一次，工作树里的 `fabcheck` 多了一版「修复指引」输出，sha12 `FA5D001397BD`） | 156 | 114 | 2026-12-05T06:48:14.728Z | 当时 1 个在飞（`AI_闭环步进驱动板_51p9fc0-20261205-143132`，age 129.4 s < 180 s） |
+| settle 0 / 实时扫描 | 157 | — | 2026-12-05T06:53:12.169Z | 同那个在飞目录已落盘（mtime 14:48:22 +08:00） |
+
+**读法**：`fabOk` 从 156 那次到 158 那次**一直是 114** —— 新增的两个目录都是不可下单的
+（`drc.leaves.open` 由 42 涨到 44），所以「可下单数」稳而「占比」从 73.1 % 降到 72.2 %。
+**占比会动，绝对数更稳**；引用时两者都要带 as-of。
+
+两者 `fabcheck` 的差异是**纯输出**的（只给 `blockers[]` 附加一个 `fix` 文案字段），
+`git diff` 里唯一的逻辑行是 `blockers: blockers.map((b) => (FIX[b.id] ? { ...b, fix: … } : b))`，
+不碰 `verdict` / 计数 / 退出码。所以 114 这个数在两个版本下相同，不是巧合。
 
 另两条口径规则：
 
