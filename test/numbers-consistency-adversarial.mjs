@@ -36,6 +36,31 @@ function gate() {
   }
 }
 
+/**
+ * ## 「未来 as-of」用例必须**动态**算，不能写死
+ *
+ * 原先这两例写死 `2026-12-05T23:59:59`。跑得早的时候它确实在「未来」，闸门判红；
+ * 但当真实时钟走到 23:57，它就只差 2 分钟 —— 落在闸门 10 分钟的时钟容差之内，
+ * 于是闸门「不再红」。**那是时间走到了夹具前面，不是闸门失效。**
+ *
+ * 一个依赖墙上时钟的测试会随日期自己变绿/变红，这种测试比没有更糟：
+ * 它会在某个无关的下午突然报警，或者在最需要它的时候安静。
+ * 所以未来时间一律用 `Date.now() + N 天` 现算。
+ */
+const DAY = 24 * 3600 * 1000
+const futureMs = Date.now() + 400 * DAY
+const pad = (n) => String(n).padStart(2, '0')
+const futureIso = (() => {
+  // 以 +08:00 表示，格式与仓库其它 as-of 一致
+  const d = new Date(futureMs + 8 * 3600 * 1000)
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}+08:00`
+})()
+const futureLoose = (() => {
+  // 非 ISO 形态（用空格分隔、无秒、无时区）—— 闸门也必须认出来
+  const d = new Date(futureMs + 8 * 3600 * 1000)
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
+})()
+
 const CASES = [
   // ── 必须变红：v1/v2/v3/v4/v5 各轮被打穿的地方 ──
   { id: 'A1', why: 'v1 击穿点：总表目录数 159→158', file: 'docs/MEASUREMENTS.md',
@@ -74,7 +99,7 @@ const CASES = [
   { id: 'C2', why: 'r6 洞②：blocker_ids 分类改一个数（33 → 28）', file: 'docs/MEASUREMENTS.md',
     from: '`gerber.coord.outside` 33', to: '`gerber.coord.outside` 28', expect: 'red' },
   { id: 'C3', why: 'r6 洞③：塞一条未来 as-of 的当期读数', file: 'README.md',
-    from: '\n## 已知限制', to: '\n另外截至 2026-12-05T23:59:59+08:00 有 159 个产物目录。\n\n## 已知限制', expect: 'red' },
+    from: '\n## 已知限制', to: '\n另外截至 ' + futureIso + ' 有 159 个产物目录。\n\n## 已知限制', expect: 'red' },
   { id: 'C4', why: 'blocker_ids 改另一个分类（7 → 6）', file: 'docs/MEASUREMENTS.md',
     from: '`pnp.outside` 7', to: '`pnp.outside` 6', expect: 'red' },
   // ── 第 7 轮复核打穿出来的洞（现在必须红）──
@@ -87,7 +112,7 @@ const CASES = [
   { id: 'D4', why: 'r7：blocker 行塞不带反引号的伪分类', file: 'docs/MEASUREMENTS.md',
     from: '`netlist.parse` 1', to: '`netlist.parse` 1 · bogus.category 3', expect: 'red' },
   { id: 'D5', why: 'r7：非 ISO 形态的未来时间（2026-12-05 23:59）', file: 'README.md',
-    from: '\n## 已知限制', to: '\n另外截至 2026-12-05 23:59 有 159 个产物目录。\n\n## 已知限制', expect: 'red' },
+    from: '\n## 已知限制', to: '\n另外截至 ' + futureLoose + ' 有 159 个产物目录。\n\n## 已知限制', expect: 'red' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',
