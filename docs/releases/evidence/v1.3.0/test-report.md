@@ -13,7 +13,7 @@
 | ID | 状态 | 证据（命令与读数） | 边界 |
 |---|---|---|---|
 | T1 | pass | **干净树** `npm test` 本身即含本闸门，整套退出 0；单跑 `node test/syntax-gate.mjs` → `SYNTAX=PASS 380 个有可检语法的文件全部通过（3 个警告）`，另 439 个文件无可检语法未解析，2026-12-05T17:46:59+08:00（干净 worktree 实测）| 分母 **380** = 真被解析的文件数（不是 439 —— 那 439 个没检）；439 个 `.md/.json/.csv` 未解析，**不算通过** |
-| T2 | pass | **干净树** `node test/doc-links.mjs` → `DOC-LINKS=PASS 243 个本地链接全部指向存在的文件（98 个已跟踪 md）`；`node test/doc-refs.mjs` → `DOCREFS=PASS 发布文档 121 处引用有效（16 处核对了内容锚点）`；`node test/doc-anchors.mjs` → `DOC-ANCHORS=PASS 26 个符号全部覆盖，409 处引用无一越界`；三条退出码均 0，2026-12-05T16:06:57+08:00 | 只覆盖已跟踪 md；三个分母都给了时刻 |
+| T2 | pass | **干净树** `node test/doc-links.mjs` → `DOC-LINKS=PASS 245 个本地链接全部指向存在的文件（98 个已跟踪 md）`；`node test/doc-refs.mjs` → `DOCREFS=PASS 发布文档 121 处引用有效（16 处核对了内容锚点）`；`node test/doc-anchors.mjs` → `DOC-ANCHORS=PASS 26 个符号全部覆盖，409 处引用无一越界`；三条退出码均 0，2026-12-05T16:06:57+08:00 | 只覆盖已跟踪 md；三个分母都给了时刻 |
 | T3 | pass | **干净树** `node test/cli-contract.mjs` → `CONTRACT=PASS 25 项全过（0 跳过）`，退出 0，2026-12-05T16:09:38+08:00。**兑现了一次真实修复**：第一版断言「无 EDA 时恰好 1 个阻塞项」，在干净树里红了 —— 没有 `npm install` 的 clone 缺 acorn/eslint-scope，doctor 正确地多报一条阻塞项，于是 `blockerCount=2`。断言改成「退出 1、EDA 在阻塞项里、每个阻塞项都给出做法」，并在主工作树注入回归（把 EDA 的 blocker 降级成 warn）证明它**仍然会红**：`CONTRACT=FAIL 23 过 / 2 失败`，还原后 byte 级一致（sha256_12 `7DED5C692119` 前后相同）→ 复跑 PASS | 25 个 `check()`；负样本三类（大小写 / `__proto__`·`constructor`·`toString` / 注入回归）都在 |
 | T4 | pass | **干净树** `node test/plugin-harness.mjs` → `PLUGIN=PASS 10 项全过`（55 s 量级） | 用加载器钩子替换 DSH 专有 import；被测 `plugin/index.js` 未被测试改写 |
 | T5 | pass | **干净树** `node test/mutants.mjs` → `MUTANTS=PASS 16/16 命中 · 覆盖判据 15 / 共 72（20.8%）· 未命中 0`，`fabcheck sha256_12=30CBAC29A8FC`，2026-12-05T08:06:45Z | 20.8 % 的分母是 fabcheck 的 72 个注册判据；覆盖只统计真的在突变输出里出现的 id |
@@ -28,7 +28,7 @@
 ```bash
 # 先在干净 clone / worktree 里（这才代表本版提交）
 git worktree add --detach /tmp/pcb-clean <commit>
-cd /tmp/pcb-clean && npm test          # T1–T5 全在这一套里（36 道闸门，含 cli-contract 与 numbers-consistency）
+cd /tmp/pcb-clean && npm test          # T1–T5 全在这一套里（37 道闸门，含 cli-contract 与 numbers-consistency 及其对抗套件）
 node test/cli-contract.mjs             # T3 单跑（它已在 npm test 里，单跑便于看细节）
 node tools/release-check.mjs --compute # 三份 md 的 sha256
 node tools/release-check.mjs           # E1 门禁本身
@@ -45,7 +45,7 @@ node cli/pcb.mjs census --settle 180        # T7（快照里 fabcheck_sha256_12 
 - **T1**：`SYNTAX=PASS 380 个有可检语法的文件全部通过（3 个警告）`；`另 439 个文件没有可检语法
   （.md/.json/.csv…），未解析 —— 它们不算「通过」`。干净树的分母比主工作树小（380 vs 585），
   因为主工作树里有并行会话未提交的文件。
-- **T2**：`DOC-LINKS=PASS 243 个本地链接（98 个已跟踪 md）`；`DOCREFS=PASS 121 处引用
+- **T2**：`DOC-LINKS=PASS 245 个本地链接（98 个已跟踪 md）`；`DOCREFS=PASS 121 处引用
   （16 处核对了内容锚点）`；`DOC-ANCHORS=PASS 26 个符号 / 409 处引用无一越界`。
 - **T3**：`CONTRACT=PASS 25 项全过（0 跳过）`。修复前后的负样本见上表 T3 一格。
 - **T4**：`PLUGIN=PASS 10 项全过`。

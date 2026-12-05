@@ -88,7 +88,7 @@ gdigrab 录桌面，同时跑同一套流水线。
 
 ## 验证是怎么做的（这是项目最硬的部分）
 
-`npm test` 现在跑 **16 道闸门**，合计约 400 条断言。每道闸门都要能回答三个问题：
+`npm test` 现在跑几十道闸门（**具体条数只在 [MEASUREMENTS.md](MEASUREMENTS.md) 维护**——它会变，抄在这里一定过期），合计约 400 条断言。每道闸门都要能回答三个问题：
 它能**失败**吗？它在**自己的职责范围内**失败吗？它的**分母**是多少、**时刻**是几点？
 
 - 每道闸门都有红/绿双向证明：故意破坏 → 必须红并退出 1；还原 → 必须重新变绿且**逐字节复原**。
@@ -127,7 +127,7 @@ node cli/pcb.mjs list                                  # 有哪些设计
 node cli/pcb.mjs build designs/mic-esp32s3-v5.json     # 出一块板（约 7 分钟）
 node cli/pcb.mjs fabcheck out/<产物目录>                # 唯一的下单权威
 node cli/pcb.mjs census --settle 180                   # 全语料普查（带时刻）
-npm test                                               # 16 道闸门
+npm test                                               # 全部闸门（条数见 MEASUREMENTS.md）
 ```
 
 数字口径：任何百分比都要带**分母 + 窗口 + 时刻**。同一个 `out/` 语料在 settle 0 / 180 / 实时扫描下

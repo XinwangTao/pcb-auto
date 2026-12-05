@@ -88,6 +88,12 @@ if (!Number.isFinite(dirs) || dirs <= 0) {
   env(`快照 all.n=${dirs} 不是正数。`, '0 个目录不是「全部通过」，是没有样本。')
 }
 
+// as-of 的毫秒值：多处要用（过去时判定、未来时间判定），先算好。
+const asOfMs = Date.parse(asOf)
+if (Number.isNaN(asOfMs)) {
+  env(`measured_at 不是可解析的时间：${asOf}`, 'as-of 必须是 ISO 8601。')
+}
+
 const pctOf = (num) => ((num / dirs) * 100).toFixed(1)
 const okPct = pctOf(fabOk)
 const blkPct = pctOf(blocked)
@@ -107,11 +113,27 @@ const NEAR = '[^\\n]{0,12}'
  * 运行时把豁免逐条打印出来 —— 放行了什么，评审者看得见。
  * 加一条豁免就是加一次公开的、需要理由的例外。
  */
-const lineAllowed = (s, l) =>
-  (s.staleOk || []).some((re) => re.test(l)) ||
-  // 行内自带「这是旧值」的明确标记 → 放行。标记必须是**明确的过去时措辞**，
-  // 不接受「历史」这种到处都能塞的词。
-  /(?:这是 20\d\d-\d\d 的旧读数|已过期|曾是|当时|以前是|旧读数|previously|no longer current)/.test(l)
+/**
+ * ## 豁免规则：**显式 allowlist + 行内过去时标记，两者都要**
+ *
+ * 第 7 轮复核打穿点：allowlist 是「整行豁免」，于是在一条本来合法的历史行末尾
+ * 追加「（当前也是 73.1 %）」就能把**真错值**藏进豁免里 —— 整行被放行，
+ * 而那半句说的是现值。
+ *
+ * 所以改成**双条件**：
+ *   1. 该行命中入口显式声明的 `staleOk` 正则（是「哪一行」，不是任意行），**且**
+ *   2. 该行里确实有**过去时的证据**（旧日期 / 已过期 / 曾经 / 更早 …）。
+ *
+ * 只满足 1 会被「往后追加现值」绕过；只满足 2 会让任何写「历史」二字的行都豁免。
+ * 两个都满足，才是「这一行在讲过去」。
+ */
+const PAST_MARKER = /(?:已过期|曾是|曾经|当时|以前|更早|降到|旧读数|旧值|previously|no longer|used to)/i
+/** 该行里是否出现**早于快照 as-of** 的时间戳（这是最硬的「这一行在讲过去」的证据）。 */
+const hasOlderTimestamp = (l, refMs) =>
+  [...l.matchAll(/20\d\d-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d)?(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?/g)]
+    .map((m) => Date.parse(m[0]))
+    .some((ms) => Number.isFinite(ms) && ms < refMs)
+const lineAllowed = (s, l) => (s.staleOk || []).some((re) => re.test(l)) && PAST_MARKER.test(l)
 
 const onOneLine = (text, re) => text.split('\n').some((line) => re.test(line))
 
@@ -278,6 +300,7 @@ const SURFACES = [
       /占比」由 73\.1 % 降到 71\.7 %/,
       /^\| settle 180 s（同日更早/,   // 「分母为什么会变」表：记录同日三次读数，本职
       /被 T7 覆盖，未入库/,          // 溯源表：说明 T6 那次被覆盖，本职
+      /不改写旧页面里的历史结论/,     // 「已过期」节的收尾句：在讲「这些是历史」
     ],
     // 总表**整块逐字冻结**。v4 只冻结 3 行，于是把「闸门数 36→37」
     // 和「自评失败 53→52」改掉仍 PASS。权威表不是散文，就该被逐字钉住。
@@ -338,7 +361,7 @@ for (const s of SURFACES) {
   for (const f of FORBID) {
     for (const l of text.split('\n')) {
       if (!f.re.test(l)) continue
-      if (lineAllowed(s, l)) {
+      if (lineAllowed(s, l) || ((s.staleOk || []).some((re) => re.test(l)) && hasOlderTimestamp(l, asOfMs))) {
         excused.push(l.trim().slice(0, 70))
         continue
       }
@@ -391,19 +414,20 @@ if (!blockerLine) {
     const re = new RegExp(`${esc(id)}\`?\\s*[·,]?\\s*${n}(?![\\d])`)
     if (!re.test(blockerLine)) blockerProblems.push(`${id} 应为 ${n}`)
   }
-  // 反向：不许出现该行里没有的 id（防止写多余分类）
-  const listed = blockerLine.match(/`([a-z]+\.[a-z.]+)`/g) || []
-  const listedIds = listed.map((s) => s.replace(/`/g, ''))
-  for (const id of listedIds) {
+  // 反向：不许出现该行里没有的 id（防止写多余分类）。
+  // 第 7 轮复核打穿点：只扫**反引号里**的 id，于是往该行塞一个不带反引号的
+  // `bogus.category 3` 仍 PASS。现在两种形态都扫：
+  //   1) 反引号包裹的 id
+  //   2) 裸的 `xxx.yyy` 形态（这里用「点号分隔的小写标识符」判定，足够覆盖分类名）
+  const listedBacktick = (blockerLine.match(/`([a-z][a-z0-9]*\.[a-z][a-z0-9.]*)`/g) || []).map((s) => s.replace(/`/g, ''))
+  const listedBare = (blockerLine.match(/(?<![`a-zA-Z0-9.])([a-z][a-z0-9]*\.[a-z][a-z0-9.]*)(?!`)/g) || [])
+  for (const id of new Set([...listedBacktick, ...listedBare])) {
     if (!(id in blockerIds)) blockerProblems.push(`多出快照里没有的分类 ${id}`)
   }
 }
 
 // ② as-of 不许是未来时间（相对本闸门运行时刻）。
-const asOfMs = Date.parse(asOf)
-if (Number.isNaN(asOfMs)) {
-  env(`measured_at 不是可解析的时间：${asOf}`, 'as-of 必须是 ISO 8601。')
-}
+// （asOfMs 已在前面定义 —— 过去时判定也要用它，所以统一提前算。）
 const nowMs = Date.now()
 const FUTURE_TOLERANCE_MS = 10 * 60 * 1000 // 允许 10 分钟时钟偏差
 const asOfProblems = []
@@ -413,16 +437,93 @@ if (asOfMs - nowMs > FUTURE_TOLERANCE_MS) {
   )
 }
 // 各入口里出现的 as-of 必须就是快照那一个（不允许再出现第二个 as-of）
+//
+// 第 7 轮复核打穿点：只认 `...T...` 的严格 ISO 形态，于是往 README 写
+// 「截至 `2026-12-05 23:59`」仍 PASS。**认不出的形态等于没检查**，
+// 所以这里扩到四种常见写法，任何一种落到未来都红。
+const TIME_PATTERNS = [
+  /20\d\d-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)/g, // ISO 8601
+  /20\d\d-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?/g, // 「2026-12-05 23:59」/ 「2026-12-05T23:59」
+  /20\d\d\/\d\d\/\d\d[ T]\d\d:\d\d/g, // 「2026/12/05 23:59」
+]
 for (const s of SURFACES) {
   const abs2 = join(ROOT, s.rel)
   if (!existsSync(abs2)) continue
   const txt = readFileSync(abs2, 'utf8')
-  const found = [...txt.matchAll(/20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)/g)].map((m) => m[0])
+  const found = TIME_PATTERNS.flatMap((re) => [...txt.matchAll(re)].map((m) => m[0]))
   for (const f of new Set(found)) {
     const fMs = Date.parse(f)
     if (Number.isNaN(fMs)) continue
     // 未来时间：任何入口都不许有
     if (fMs - nowMs > FUTURE_TOLERANCE_MS) asOfProblems.push(`${s.name} 里出现未来时间 ${f}`)
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────
+ * ③ **否定语境**：子串匹配认不出「114 不可下单」和「114 可下单」的区别。
+ *
+ * 第 7 轮复核打穿点（本轮最危险的一个）：
+ *   - `STATUS` 写「114 不可下单」   → PASS
+ *   - `README` 写「114 个不可下单」 → PASS
+ *   - `README.en` 写「114 not orderable」→ PASS
+ *   - 写「45 无阻断」               → PASS
+ * 这些都是**把结论说反**的句子，比数字过期更严重：读者会得到相反的理解。
+ * 纯文本闸门无法证明语义，但「数字紧邻一个否定词」是明确可判的矛盾，必须红。
+ * ──────────────────────────────────────────────────────────────── */
+const NEGATED = [
+  { what: `${fabOk} 被说成「不可下单」`, re: new RegExp(`${numRe(fabOk)}${NEAR}(?:个)?[^\\n]{0,4}(?:不可下单|不能下单|无法下单)`) },
+  { what: `${fabOk} 被说成「not orderable」`, re: new RegExp(`${numRe(fabOk)}${NEAR}[^\\n]{0,12}not orderable`, 'i') },
+  { what: `${blocked} 被说成「无阻断」`, re: new RegExp(`${numRe(blocked)}${NEAR}(?:个)?[^\\n]{0,4}(?:无阻断|没有阻断|零阻断)`) },
+  { what: `${blocked} 被说成「no blocked」`, re: new RegExp(`${numRe(blocked)}${NEAR}[^\\n]{0,8}no blocked`, 'i') },
+]
+const negProblems = []
+for (const s of SURFACES) {
+  const abs2 = join(ROOT, s.rel)
+  if (!existsSync(abs2)) continue
+  const txt = readFileSync(abs2, 'utf8')
+  for (const l of txt.split('\n')) {
+    for (const n of NEGATED) {
+      if (n.re.test(l)) negProblems.push(`${s.name}：${n.what} → 「${l.trim().slice(0, 70)}」`)
+    }
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────
+ * ④ **闸门条数**：只要某个入口写了「N 道闸门」，N 就必须等于真实的段数。
+ *
+ * 第 7 轮复核打穿点：把 test-report 的「36 道闸门」改成 38 仍 PASS。
+ * 这个数在 package.json 里可以精确算出，所以没有理由不钉。
+ * 这也正是本轮真实抓到的一处内容错（证据包写 36，实际 37）。
+ * ──────────────────────────────────────────────────────────────── */
+const gateCountProblems = []
+let actualGateCount = null
+try {
+  const pkgPath = join(ROOT, 'package.json')
+  if (existsSync(pkgPath)) {
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+    const t = pkg?.scripts?.test || ''
+    if (t) actualGateCount = t.split('&&').map((x) => x.trim()).filter(Boolean).length
+  }
+} catch {
+  /* 读不到就跳过这项检查（不猜） */
+}
+if (actualGateCount) {
+  for (const s of SURFACES) {
+    // CHANGELOG 按定义就是「历代写过什么」：里面出现 3/7/16/24 道闸门是**史实**，
+    // 不是现值主张。对历史文档套「现值必须等于当前值」只会逼人篡改历史记录。
+    if (s.rel === 'CHANGELOG.md') continue
+    const abs2 = join(ROOT, s.rel)
+    if (!existsSync(abs2)) continue
+    const txt = readFileSync(abs2, 'utf8')
+    for (const l of txt.split('\n')) {
+      for (const m of l.matchAll(/(\d+)\s*道\s*闸门|(\d+)\s*gates?\b/gi)) {
+        const claimed = Number(m[1] ?? m[2])
+        // 允许「37 道闸门」这种精确写法；对「几十道」之类模糊措辞不匹配（正则要求数字）。
+        if (Number.isFinite(claimed) && claimed !== actualGateCount) {
+          gateCountProblems.push(`${s.name} 写「${claimed} 道闸门」，实际 ${actualGateCount} → 「${l.trim().slice(0, 60)}」`)
+        }
+      }
+    }
   }
 }
 
@@ -449,6 +550,36 @@ if (asOfProblems.length) {
   })
 } else {
   results.push({ ok: true, name: 'as-of 合理性（不许未来时间）', why: '一致', hints: [], excused: [] })
+}
+
+if (negProblems.length) {
+  results.push({
+    ok: false,
+    name: '否定语境（结论被说反）',
+    why: `${negProblems.length} 处把结论写成相反的意思`,
+    hints: negProblems.slice(0, 6),
+    excused: [],
+  })
+} else {
+  results.push({ ok: true, name: '否定语境（结论被说反）', why: '一致', hints: [], excused: [] })
+}
+
+if (gateCountProblems.length) {
+  results.push({
+    ok: false,
+    name: '闸门条数（必须等于 package.json 的 scripts.test 段数）',
+    why: `${gateCountProblems.length} 处与实测 ${actualGateCount} 不符`,
+    hints: gateCountProblems.slice(0, 6),
+    excused: [],
+  })
+} else {
+  results.push({
+    ok: true,
+    name: '闸门条数（必须等于 package.json 的 scripts.test 段数）',
+    why: actualGateCount ? `一致（${actualGateCount}）` : '跳过（读不到 package.json）',
+    hints: [],
+    excused: [],
+  })
 }
 
 const bad = results.filter((r) => !r.ok)
