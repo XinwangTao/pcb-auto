@@ -68,7 +68,7 @@ drifts. Cite it like this: "as of `<MEASUREMENTS.md as-of>`, N of M directories 
 
 Current headline (quote it only together with its as-of): as of **2026-12-05T17:04:17+08:00**, with
 `census --settle 180` (`source=live`, using this release's `scripts/fabcheck.js` sha12 `30CBAC29A8FC`),
-**114 of 159 settled product directories were orderable (71.7 %)**, 45 blocked and 0 parse errors. Denominators, blocker classes, disagreement counts and the overnight
+**114 of 159 settled product directories were orderable (71.7 %)**, 45 blocked (28.3 %) and 0 parse errors. Denominators, blocker classes, disagreement counts and the overnight
 records are all in MEASUREMENTS.md. Recompute with `node cli/pcb.mjs census --settle 180`.
 
 The denominator is not stable by construction: with settle 0 / 180 / live scan you get three

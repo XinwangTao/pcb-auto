@@ -17,7 +17,7 @@
 | 自评 `ok=true` / 其中真可下单 | 106 / 106 | 159 | 180 s | 同上 | 同上（输出字段 `selfOkTrue` / `selfOkTrueOk`） |
 | 危险方向分歧（自评 ok 但不可下单） | 0 | 106 | 180 s | 同上 | 同上（106 − 106） |
 | 悲观方向分歧（自评失败但可下单） | 8 | 53 | 180 s | 同上 | 同一次 census 输出：`selfOkFalse = dirs − selfOkTrue`（159 − 106 = 53），其中 8 个其实可下单 |
-| 阻断实例分类 | `drc.leaves.open` 45 · `gerber.coord.outside` 28 · `file.missing` 12 · `pnp.outside` 6 · `drill.outside` 4 · `gerber.copper.thin` 2 · `antenna.keepout.copper` 2 · `netlist.parse` 2 | 实例数（一个目录可有多条） | 180 s | 2026-12-05T17:04:17+08:00 | 同一次 census 输出的 `blockerMap` |
+| 阻断实例分类 | `drc.leaves.open` 45 · `gerber.coord.outside` 33 · `pnp.outside` 7 · `file.missing` 6 · `drill.outside` 5 · `gerber.copper.thin` 2 · `antenna.keepout.copper` 2 · `netlist.parse` 1 | 实例数（一个目录可有多条；合计 101 > 45 个目录，因为同一目录可有多条阻断） | 180 s | 2026-12-05T17:04:17+08:00 | 快照的 `blocker_ids` |
 | `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-05T06:54:18.808Z | `node cli/pcb.mjs fabcheck examples/d1` |
 | `doctor` | 退出 0 · 7 通过 / 3 提醒 / 0 阻塞 | 10 项前置检查 | 不设窗口 | 2026-12-05T06:51:25.939Z | `node cli/pcb.mjs doctor` |
 | `npm test` 串起来的闸门数 | 36 | `package.json` 的 `scripts.test` 按 `&&` 分段 | 不设窗口 | 2026-12-05T06:57:55.795Z | `node -e "console.log(require('./package.json').scripts.test.split('&&').length)"` |
@@ -51,10 +51,21 @@
 见脚本 L133-145；加 `-SkipCensus` 才跳过、沿用上一次的 JSON）。
 所以任何「复算：读快照」的说法都必须同时说**哪一版快照**。
 
-**随本版入库的那一版是谁写的**：`verify-delivery.ps1` 在 T6 里跑的时候内部普查写的
-（`measured_at = 2026-12-05T17:04:17+08:00` 正是 T6 的执行窗口起点，T6 结束于 16:26:04）。
-它与 T7 那次 `node cli/pcb.mjs census --settle 180` 用的是同一个 `fabcheck`（`30CBAC29A8FC`）
-与同一份语料，所以两者读数一致；本页锚的是**入库的那一版**，不是「某次随便跑的结果」。
+**随本版入库的那一版是谁写的**：是 **T7 的 `node cli/pcb.mjs census --settle 180`** 写的 ——
+`measured_at = 2026-12-05T17:04:17+08:00` 是那次普查**开始扫描**的时刻（`fab-census.py` 在扫描
+开头打时间戳），该次命令在 `17:04:36` 返回。产出的 `fabcheck` 是 `30CBAC29A8FC`，与提交里的一致。
+
+T6 的 `verify-delivery.ps1` **也会**在其内部跑一次普查（脚本 L133-145），但它那一次是
+`16:25:19` 写的；随后 T7 的 census 覆盖了同一个文件。所以：
+
+| 时刻 | 谁写的 | 去哪了 |
+|---|---|---|
+| `2026-12-05T16:25:19+08:00` | T6 的 `verify-delivery.ps1` 内部普查 | 被 T7 覆盖，未入库 |
+| `2026-12-05T17:04:17+08:00` | **T7 的 `census --settle 180`** | **随本版入库（本页锚的就是这一版）** |
+
+本页锚的是**入库的那一版**，不是「某次随便跑的结果」。两个写者用同一个 `fabcheck`、
+同一份语料，所以读数互相一致 —— 但**时间戳必须归给真正最后写它的那一个**，
+否则就变成「数字对、出处错」。
 
 两者 `fabcheck` 的差异是**纯输出**的（只给 `blockers[]` 附加一个 `fix` 文案字段），
 `git diff` 里唯一的逻辑行是 `blockers: blockers.map((b) => (FIX[b.id] ? { ...b, fix: … } : b))`，

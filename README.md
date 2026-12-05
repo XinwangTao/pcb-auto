@@ -89,7 +89,7 @@ node cli/pcb.mjs build designs/d1-sht30.json   # 仅 Windows + EDA Pro 4.1.111�
 
 ## 数字：只在 [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) 维护
 
-Headline（as-of **2026-12-05T17:04:17+08:00**，`census --settle 180`，`source=live`，跑的是本版提交里的 `scripts/fabcheck.js` sha12 `30CBAC29A8FC`）：**159 个沉淀产物目录 → 114 个可下单（71.7 %）**，45 个有阻断，0 个解析失败。复算：`node cli/pcb.mjs census --settle 180`。
+Headline（as-of **2026-12-05T17:04:17+08:00**，`census --settle 180`，`source=live`，跑的是本版提交里的 `scripts/fabcheck.js` sha12 `30CBAC29A8FC`）：**159 个沉淀产物目录 → 114 个可下单（71.7 %）、45 个有阻断（28.3 %）**，0 个解析失败。复算：`node cli/pcb.mjs census --settle 180`。
 
 一个数字要成立必须同时给三样：**分母、settle 窗口、as-of**——同一个 `out/` 在 settle 0 / 180 / 实时扫描下会给出三个**都成立**的目录数。**能不能下单只认 `fabcheck` 退出码，不是 `_run.json.ok`**：后者只回答「流水线自己跑完了没有」，两者是不同问题。
 

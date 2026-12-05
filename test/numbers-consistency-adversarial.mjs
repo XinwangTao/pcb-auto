@@ -1,0 +1,114 @@
+/**
+ * 对抗测试：试图击穿 numbers-consistency 闸门。
+ *
+ * 每一个 case 都是**真实复核者用过或提出过的攻击**，不是想象的。
+ * 每个 case 注入 → 跑闸门 → 还原 → 核对 sha256 前 12 位必须相同。
+ *
+ * 用法：node test/numbers-consistency-adversarial.mjs [repo-root]
+ *
+ * 判定：
+ *   expect='red'  注入后闸门必须 FAIL 退出 1（否则是洞）
+ *   expect='green' 注入后闸门必须仍 PASS（这是「不许误伤正确写法」的阳性对照）
+ */
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { dirname, resolve as rp } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = process.argv[2] || rp(dirname(fileURLToPath(import.meta.url)), '..')
+const sha12 = (p) => createHash('sha256').update(readFileSync(p)).digest('hex').slice(0, 12).toUpperCase()
+
+/** 跑闸门，返回 {code, out} */
+function gate() {
+  try {
+    const out = execFileSync(process.execPath, [join(ROOT, 'test', 'numbers-consistency.mjs')], {
+      encoding: 'utf8',
+      cwd: ROOT,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    return { code: 0, out: out.split('\n').find((l) => l.includes('NUMBERS-CONSISTENCY=')) || '' }
+  } catch (e) {
+    const out = ((e.stdout || '') + (e.stderr || '')).split('\n').find((l) => l.includes('NUMBERS-CONSISTENCY=')) || ''
+    return { code: e.status ?? -1, out }
+  }
+}
+
+const CASES = [
+  // ── 必须变红：v1/v2/v3/v4/v5 各轮被打穿的地方 ──
+  { id: 'A1', why: 'v1 击穿点：总表目录数 159→158', file: 'docs/MEASUREMENTS.md',
+    from: '| 产物目录 `dirs`（= 本次快照的 `all.n`） | 159 |', to: '| 产物目录 `dirs`（= 本次快照的 `all.n`） | 158 |', expect: 'red' },
+  { id: 'A2', why: 'v2 击穿点：README 占比 71.7→73.1', file: 'README.md',
+    from: '71.7 %', to: '73.1 %', expect: 'red' },
+  { id: 'A3', why: 'v3 击穿点：MEASUREMENTS 分子 114→113', file: 'docs/MEASUREMENTS.md',
+    from: '114 可下单 / 45 有阻断', to: '113 可下单 / 45 有阻断', expect: 'red' },
+  { id: 'A4', why: 'v4 击穿点：README 追加冲突数（不带历史标注）', file: 'README.md',
+    from: '\n## 已知限制', to: '\n另外这台机器上有 158 个产物目录。\n\n## 已知限制', expect: 'red' },
+  { id: 'A5', why: 'v4 击穿点：AGENTS 106→107', file: 'AGENTS.md',
+    from: '危险方向分歧 0 / 106', to: '危险方向分歧 0 / 107', expect: 'red' },
+  { id: 'A6', why: 'v4 击穿点：STATUS 加错占比', file: 'docs/STATUS.md',
+    from: '159 目录 / 114 可下单 / 45 阻断', to: '159 目录 / 114 可下单 / 45 阻断（73.1 %）', expect: 'red' },
+  { id: 'A7', why: 'v4 击穿点：CHANGELOG 改错 sha', file: 'CHANGELOG.md',
+    from: '30CBAC29A8FC', to: 'FA5D001397BD', expect: 'red' },
+  { id: 'A8', why: 'v4 击穿点：MEASUREMENTS 非冻结行改错', file: 'docs/MEASUREMENTS.md',
+    from: '| `npm test` 串起来的闸门数 | 36 |', to: '| `npm test` 串起来的闸门数 | 37 |', expect: 'red' },
+  { id: 'A9', why: 'v4 击穿点：删掉 llms.txt 的「45 个有阻断」', file: 'llms.txt',
+    from: '45 blocked (28.3 %) and 0 parse errors', to: '0 parse errors', expect: 'red' },
+  { id: 'A10', why: 'v5 新：把 frozen 行的「目录」改成「文件夹」（等价说法也不行，冻结就是逐字）', file: 'docs/MEASUREMENTS.md',
+    from: '| 产物目录 `dirs`（= 本次快照的 `all.n`） | 159 |', to: '| 产物文件夹 `dirs`（= 本次快照的 `all.n`） | 159 |', expect: 'red' },
+  { id: 'A11', why: 'as-of 变旧值（reviewer3 的真实事故）', file: 'mcp/server.mjs',
+    from: '2026-12-05T17:04:17+08:00 = 09:04:17Z', to: '2026-12-05T06:48:14Z', expect: 'red' },
+  { id: 'A12', why: '159 写成 159.0（浮点伪装）', file: 'docs/STATUS.md',
+    from: '159 目录', to: '159.0 目录', expect: 'red' },
+  { id: 'A13', why: '把 mitigate 用的 28.3 % 改成 26.9 %', file: 'mcp/server.mjs',
+    from: '45 有阻断（28.3 %）', to: '45 有阻断（26.9 %）', expect: 'red' },
+  { id: 'A14', why: '把已过期 as-of 从历史区挪到当期区', file: 'README.en.md',
+    from: 'Headline (as-of **2026-12-05T17:04:17+08:00**',
+    to: 'Headline (as-of **2026-12-05T06:48:14Z**', expect: 'red' },
+
+  // ── 必须仍绿：不许误伤正确写法 ──
+  { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
+    from: '**159 settled product directories → 114 orderable (71.7 %)**',
+    to: '**159 settled product directories were 114 orderable (71.7 %)**', expect: 'green' },
+  { id: 'B2', why: '阳性对照：改一句不含数字的散文，不该红', file: 'README.md',
+    from: '## 已知限制', to: '## 已知限制（Known limitations）', expect: 'green' },
+  { id: 'B3', why: '阳性对照：在历史区加一句带旧值的话（应被显式豁免）', file: 'docs/MEASUREMENTS.md',
+    from: '不改写旧页面里的历史结论', to: '不改写旧页面里的历史结论（v1.2.0 曾报 80 目录）', expect: 'green' },
+]
+
+let holes = 0
+let falsePositives = 0
+const rows = []
+
+for (const c of CASES) {
+  const abs = join(ROOT, c.file)
+  const before = sha12(abs)
+  const orig = readFileSync(abs, 'utf8')
+  if (!orig.includes(c.from)) {
+    rows.push(`  ${c.id} ANCHOR-MISS  ${c.file}`)
+    continue
+  }
+  writeFileSync(abs, orig.replace(c.from, c.to), 'utf8')
+  const r = gate()
+  writeFileSync(abs, orig, 'utf8')
+  const after = sha12(abs)
+  const restored = before === after
+
+  const got = r.code === 1 ? 'red' : r.code === 0 ? 'green' : `exit${r.code}`
+  let verdict
+  if (c.expect === 'red') {
+    verdict = got === 'red' ? 'OK(red as expected)' : `HOLE(got ${got})`
+    if (got !== 'red') holes++
+  } else {
+    verdict = got === 'green' ? 'OK(green as expected)' : `FALSE-POSITIVE(got ${got})`
+    if (got !== 'green') falsePositives++
+  }
+  rows.push(`  ${c.id} ${verdict.padEnd(24)} restored=${restored ? 'yes' : 'NO!!'}  ${c.why}`)
+}
+
+console.log('\n=== numbers-consistency 对抗测试 ===')
+for (const r of rows) console.log(r)
+console.log(`\n洞 = ${holes}   误伤 = ${falsePositives}   共 ${CASES.length} 个 case`)
+process.exit(holes === 0 && falsePositives === 0 ? 0 : 1)

@@ -2,32 +2,30 @@
 /**
  * 闸门：**同一组实测数字，在所有对外入口里必须是同一组，且带同一个 as-of。**
  *
- * ## 为什么需要它（真实事故，两次）
+ * ## 真实事故（这道闸门存在的理由，全部来自 v1.3.0 的交付评审）
  *
- * v1.3.0 的交付评审里连续两轮被独立复核者抓到同一类问题：
+ * 评审里连续五轮被独立复核者抓到同一类问题：
  *
- *   1. 把 `mcp/server.mjs` instructions 里的目录数从 156 改成 159，
- *      **却忘了改上面那行的 as-of** —— 于是「截至 2026-12-05T06:48:14Z」
- *      下面挂着 08:25:19Z 才测出来的数字。数字对、时间错，这比两个都错更难发现。
- *   2. README 写 158/114，STATUS 写 156/114，MEASUREMENTS 写 159/114 —— 三处三个值。
+ *   1. 把 `mcp/server.mjs` 的目录数从 156 改成 159，**忘了改上面那行的 as-of**
+ *      → 「截至 06:48:14Z」下面挂着 09:04:17Z 才测出来的数字。数字对、时间错。
+ *   2. README 158 / STATUS 156 / MEASUREMENTS 159 —— 三处三个值。
+ *   3. 改了目录数，**没有改 `blocker_ids` 分类**（45·28·12… vs 45·33·7…）——
+ *      两组都合计 101，肉眼几乎发现不了。
+ *   4. T6 说自己的普查写了入库快照，而那份快照的时间戳在 T6 结束**之后**。
  *
- * 这两次都不是「不知道规矩」，是**没有机械核对**。本仓库的规矩是：
- * 一个读数要么能被一条命令复算，要么就必须有一道闸门钉住它。
+ * 这类错不是「不知道规矩」，是**没有机械核对**。所以本闸门的定位不是「检查文档好看」，
+ * 而是「把『同一事实不许有两个值』变成一条会红的命令」。
  *
- * ## 它自己被击穿过两次（所以下面这两条规则是打补丁打出来的）
+ * ## 它自己被击穿过三次（下面每条规则都是被攻击出来的）
  *
- * - **第一版**只要求「这个文件里出现过 159」。复核者把 `MEASUREMENTS.md` 总表那行的
- *   159 改成 158，闸门仍 PASS —— 因为同一个文件「分母为什么会变」那张表里还有 159。
- *   → 现在要求**数字与它的语境出现在同一行**（`onOneLine`）。
- * - **第二版**漏了百分比。复核者把 README 的 `71.7` 改成 `73.1`，闸门仍 PASS。
- *   → 现在把「可下单率」也钉住，并且要求它与 分子÷分母 算出来的值一致。
+ * | 版本 | 被怎么打穿 | 现在的规则 |
+ * |---|---|---|
+ * | v1 | 只查「文件里出现过 159」。把 MEASUREMENTS 总表那行的 159 改 158 仍 PASS（同文件别处有 159） | 数字与语境必须**同一行** |
+ * | v2 | 漏百分比。README `71.7`→`73.1` 仍 PASS | 占比也钉，且必须 = 该入口写的 分子÷分母 |
+ * | v3 | 「同行」不够：不要求紧邻，任何带数字的散文都能替主表背书 | 中文/表格 **strict**（关键词紧贴数字）；英文长句 **line**（整行，否则正确写法被判红）；权威总表 **frozen 逐字冻结** |
+ * | v4 | 只「要求现值在场」，**不禁止同入口同时写冲突旧值**；`need` 漏 blocked/占比/sha；`AGENTS.md` 不在范围内 | 新增 **forbid**：旧值出现在「当期语境」里就红（历史语境豁免）；补齐 `need`；加上 `AGENTS.md` |
  *
- * 这两次补丁本身就是结论：**一个检查在没被攻击过之前，不要相信它。**
- *
- * ## 权威源
- *
- * 只读**随仓库入库的** `out/_probe/fab-census.json`：
- * `all.n` / `all.fab_ok` / `all.fab_blocked` / `fabcheck_sha256_12` / `measured_at`。
+ * 一句话总结：**一个检查在没被攻击过之前，不要相信它。**
  *
  * ## 退出码
  *
@@ -72,6 +70,7 @@ const fabOk = snap?.all?.fab_ok
 const blocked = snap?.all?.fab_blocked
 const sha12 = snap?.fabcheck_sha256_12
 const asOf = snap?.measured_at
+const blockerIds = snap?.blocker_ids
 
 for (const [name, v] of [
   ['all.n', dirs],
@@ -79,6 +78,7 @@ for (const [name, v] of [
   ['all.fab_blocked', blocked],
   ['fabcheck_sha256_12', sha12],
   ['measured_at', asOf],
+  ['blocker_ids', blockerIds],
 ]) {
   if (v === undefined || v === null || v === '') {
     env(`快照缺字段 ${name}。`, '快照结构变了就不能拿旧逻辑硬判，宁可退 2。')
@@ -93,99 +93,35 @@ const okPct = pctOf(fabOk)
 const blkPct = pctOf(blocked)
 
 const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-/** 一个数字的边界：前面不是数字/小数点，后面不是数字/小数点。 */
 const numRe = (v) => `(?:^|[^\\d.])${esc(v)}(?![\\d.])`
+const NEAR = '[^\\n]{0,12}'
 
 /**
- * 逐行命中：数字与语境必须出现在**同一行**。
- * 只测「文件里出现过」会被同文件别处的数字蒙混（第一版就是这么被击穿的）。
+ * ## 历史语句怎么办：用**显式 allowlist**，不用模糊的历史正则
+ *
+ * 「记录历史是对的」和「自相矛盾是错的」在文本上长得很像。用一个宽泛的正则
+ * （比如「出现『历史』二字就豁免」）去区分，等于给自己留后门 —— 任何人都能
+ * 在被禁的那句话里加个「历史」字样绕过它。
+ *
+ * 所以改成：**每个入口自己声明哪几行是历史**（`staleOk`，正则数组）。
+ * 运行时把豁免逐条打印出来 —— 放行了什么，评审者看得见。
+ * 加一条豁免就是加一次公开的、需要理由的例外。
  */
+const lineAllowed = (s, l) =>
+  (s.staleOk || []).some((re) => re.test(l)) ||
+  // 行内自带「这是旧值」的明确标记 → 放行。标记必须是**明确的过去时措辞**，
+  // 不接受「历史」这种到处都能塞的词。
+  /(?:这是 20\d\d-\d\d 的旧读数|已过期|曾是|当时|以前是|旧读数|previously|no longer current)/.test(l)
+
 const onOneLine = (text, re) => text.split('\n').some((line) => re.test(line))
 
 /**
- * 每个入口只要求它**本来就应该携带**的字段。
- * 一刀切要求「所有文件都写齐 6 个字段」会逼出一堆为了过闸门而重复的句子，
- * 那是把「一致性」做成「冗余」。这里只要求：数字、占比、as-of 之间不互相矛盾。
+ * 两档语境匹配。
+ * - `strict`：关键词必须紧贴数字（≤12 字符）。中文表格与短句用这档。
+ * - `line`：同一行即可，不限距离。英文长句用这档 ——
+ *   「114 of 159 settled product directories were orderable」里 `orderable` 距 `114` 有 47 字符，
+ *   硬卡紧邻只会把**正确**写法判红。闸门不许逼人写坏句子。
  */
-const SURFACES = [
-  {
-    rel: 'README.md',
-    name: '根 README（中文首页）',
-    tier: 'strict',
-    need: ['dirs', 'fabOk', 'okPct', 'asOf', 'sha'],
-  },
-  {
-    rel: 'README.en.md',
-    name: '根 README（英文）',
-    tier: 'line',
-    need: ['dirs', 'fabOk', 'okPct', 'asOf', 'sha'],
-  },
-  {
-    rel: 'llms.txt',
-    name: 'llms.txt（机器可读入口）',
-    tier: 'line',
-    need: ['dirs', 'fabOk', 'okPct', 'asOf', 'sha'],
-  },
-  {
-    rel: 'mcp/server.mjs',
-    name: 'MCP instructions（模型直接读到）',
-    tier: 'strict',
-    need: ['dirs', 'fabOk', 'okPct', 'blkPct', 'asOf', 'sha'],
-  },
-  {
-    rel: 'docs/STATUS.md',
-    name: '能力状态页',
-    tier: 'strict',
-    need: ['dirs', 'fabOk', 'blocked', 'asOf', 'sha'],
-  },
-  {
-    rel: 'docs/MEASUREMENTS.md',
-    name: '数字权威页',
-    tier: 'strict',
-    need: ['dirs', 'fabOk', 'blocked', 'okPct', 'blkPct', 'asOf', 'sha'],
-    // 总表这几行是**冻结**的：字面逐字比对，不做「同行/邻近距离」的模糊匹配。
-    // 原因（实测）：本闸门第 4 版仍被击穿 —— 把总表目录数 159 改成 158 后仍 PASS，
-    // 因为同文件另一行「159 − 106 = 53」里恰好同时有 dirs 与 159。
-    // 权威表不是散文，它就该被逐字钉住；模糊匹配留给散文入口。
-    frozen: [
-      '| 产物目录 `dirs`（= 本次快照的 `all.n`） | ' + dirs + ' |',
-      '| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | ' +
-        fabOk + ' 可下单 / ' + blocked + ' 有阻断 / 0 解析失败 | ' + dirs + ' 目录 |',
-      '| 可下单率 / 有阻断占比 | ' + okPct + ' % / ' + blkPct + ' % | ' + fabOk + ' ÷ ' + dirs + '、' + blocked + ' ÷ ' + dirs + ' |',
-    ],
-  },
-  {
-    rel: 'CHANGELOG.md',
-    name: 'CHANGELOG（本版记录）',
-    tier: 'strict',
-    need: ['dirs', 'fabOk', 'blocked', 'okPct', 'blkPct', 'asOf'],
-  },
-]
-
-/**
- * ## 为什么「同行」还不够：锚点必须**紧邻**数字
- *
- * 第三版把规则从「文件里出现过」收紧成「同一行里出现过」，然后又被击穿了一次：
- * 把 `MEASUREMENTS.md` 总表第 14 行的目录数 159 改成 158，闸门仍 PASS ——
- * 因为同一份文件第 46 行有「从 156 涨到 159 的那 3 个目录」，
- * 那里的 `目录` 与 `159` 恰好同处一行，把主表的错误盖住了。
- *
- * 结论：**关键词必须紧贴数字**（中间只允许标点/单位/量词），
- * 而不是「同一行里各自出现过」。否则任何一句带数字的散文都能替主表背锅。
- *
- * ## 两档「语境」匹配，按入口选
- *
- * - `strict`：关键词必须**紧贴**数字（≤12 字符）。中文表格与短句用这一档 ——
- *   它不允许「同文件别处的散文」替主表背锅（第三版被击穿的原因）。
- * - `line`：数字与关键词在**同一行**即可，不限距离。英文长句用它：
- *   「114 of 159 settled product directories were orderable」里 `orderable` 距 `114`
- *   有 47 个字符，硬卡 12 只会把**正确**的写法判红 —— 闸门不许逼人写坏句子。
- *
- * 分档是松紧上的真实取舍，所以只在**英文长句入口**用 `line`；这些入口的数字仍然同时
- * 受 `okPct` / `blkPct` 的算式约束（占比必须等于该入口自己写的分子分母算出来的值）。
- */
-const NEAR = '[^\\n]{0,12}'
-
 const mkChecks = (near) => ({
   dirs: {
     what: `目录数 ${dirs}`,
@@ -228,9 +164,145 @@ const mkChecks = (near) => ({
     re: new RegExp(esc(sha12)),
     hint: `写清是哪个 fabcheck 产出的（${sha12}）`,
   },
+  /**
+   * 分歧计数：`危险方向分歧 0 / 106` 与 `悲观方向分歧 8 / 53`。
+   *
+   * 这两个数是从快照派生的，且**互为反面对**（106 + 53 = 159）。
+   * 复核者攻击过这里：把 AGENTS 的 `0 / 106` 改成 `0 / 107` 闸门仍 PASS（v4 洞）。
+   * 改一个不改另一个时，两个数加起来就不再等于分母 —— 这类错肉眼极难发现。
+   */
+  disagree: {
+    what: `分歧计数（危险 0 / ${snap.self_ok_true?.n}；悲观 ${snap.self_ok_false?.fab_ok} / ${snap.self_ok_false?.n}）`,
+    // 允许跨行：AGENTS.md 里这两组数就分在两行。用 `[\s\S]` 而不是 `[^\n]`。
+    // 注意：这里是**模板字符串**，`\s` 只写一个反斜杠 —— 写成 `\\s` 会变成字面的
+    // 「反斜杠 + s」，正则就永远匹配不上（这个 bug 我犯过一次，闸门当时是「静默不检查」）。
+    re: new RegExp(
+      `危险方向分歧[\\s\\S]{0,12}0[\\s\\S]{0,8}/[\\s\\S]{0,8}${snap.self_ok_true?.n}[\\s\\S]{0,80}` +
+        `悲观方向分歧[\\s\\S]{0,12}${snap.self_ok_false?.fab_ok}[\\s\\S]{0,8}/[\\s\\S]{0,8}${snap.self_ok_false?.n}`,
+    ),
+    hint: `写「危险方向分歧 0 / ${snap.self_ok_true?.n}」与「悲观方向分歧 ${snap.self_ok_false?.fab_ok} / ${snap.self_ok_false?.n}」`,
+  },
 })
 
 const CHECKS = { strict: mkChecks(NEAR), line: mkChecks('[^\\n]*') }
+
+/**
+ * 必须**不出现**的东西：过期的目录数出现在「当期语境」里。
+ *
+ * 这是 v4 被击穿后补的一层。v4 只检查「现值在场」，于是
+ * 往 README 追加一句「旧读数 158 个产物目录」仍 PASS —— 现值在场、冲突值也在场。
+ * 一个允许自相矛盾的检查没有意义。
+ *
+ * 豁免：同一行带历史标记（`已过期` / `曾经` / `当时` …），因为**记录历史是对的**，
+ * 只要看得出它是历史。
+ */
+const STALE_COUNTS = [56, 80, 156, 158].filter((v) => v !== dirs && v !== fabOk && v !== blocked)
+const STALE_PCTS = ['73.1', '72.2', '26.9', '67.5', '93.3'].filter((v) => v !== okPct && v !== blkPct)
+
+const FORBID = [
+  // 过期的目录数紧贴「目录」字样
+  ...STALE_COUNTS.map((v) => ({
+    what: `过期目录数 ${v}`,
+    re: new RegExp(
+      `${numRe(v)}${NEAR}(?:个[^\\n]{0,8})?(?:产物目录|目录|directories|dirs)|(?:产物目录|目录|directories|dirs)${NEAR}${numRe(v)}`,
+    ),
+  })),
+  // 过期的占比
+  ...STALE_PCTS.map((v) => ({
+    what: `过期占比 ${v} %`,
+    re: new RegExp(`(?<![\\d.])${esc(v)}\\s*%`),
+  })),
+  // 过期的 as-of 与 fabcheck
+  { what: '过期 as-of 2026-12-05T06:48:14', re: /2026-12-05T06:48:14/ },
+  { what: '过期 as-of 2026-12-05T16:25:19', re: /2026-12-05T16:25:19/ },
+  { what: '过期 fabcheck FA5D001397BD', re: /FA5D001397BD/ },
+].filter((f) => !(f.what.includes(asOf) || f.what.includes(sha12)))
+
+/**
+ * 每个入口只要求它**本来就应该携带**的字段（`need`），外加不许出现过期值（`forbid`）。
+ *
+ * `need` 在 v3 被指出漏了 blocked / 占比 / sha —— 于是把 llms.txt 里
+ * 「45 个有阻断」整句删掉，闸门仍 PASS。现在逐个入口补齐。
+ */
+const SURFACES = [
+  {
+    rel: 'README.md',
+    name: '根 README（中文首页）',
+    tier: 'strict',
+    need: ['dirs', 'fabOk', 'blocked', 'okPct', 'blkPct', 'asOf', 'sha'],
+  },
+  {
+    rel: 'README.en.md',
+    name: '根 README（英文）',
+    tier: 'line',
+    need: ['dirs', 'fabOk', 'blocked', 'okPct', 'blkPct', 'asOf', 'sha'],
+  },
+  {
+    rel: 'llms.txt',
+    name: 'llms.txt（机器可读入口）',
+    tier: 'line',
+    need: ['dirs', 'fabOk', 'blocked', 'okPct', 'blkPct', 'asOf', 'sha'],
+  },
+  {
+    rel: 'mcp/server.mjs',
+    name: 'MCP instructions（模型直接读到）',
+    tier: 'strict',
+    need: ['dirs', 'fabOk', 'blocked', 'okPct', 'blkPct', 'asOf', 'sha'],
+  },
+  {
+    rel: 'AGENTS.md',
+    name: 'AGENTS.md（随包发布的作业契约）',
+    tier: 'strict',
+    need: ['dirs', 'asOf', 'disagree'],
+    // 两处显式豁免，都是「在讲规矩」而不是「在报告现值」：
+    //   - 「写 56 个目录而不写时刻…就没有意义」是教学例句；
+    //   - 「报出 56 个目录 / 53 可下单（这是 2026-11 的旧读数…）」是事故回忆。
+    staleOk: [/这个数字就没有意义/, /这是 2026-11 的旧读数/],
+  },
+  {
+    rel: 'docs/STATUS.md',
+    name: '能力状态页',
+    tier: 'strict',
+    need: ['dirs', 'fabOk', 'blocked', 'asOf', 'sha'],
+  },
+  {
+    rel: 'docs/MEASUREMENTS.md',
+    name: '数字权威页',
+    tier: 'strict',
+    need: ['dirs', 'fabOk', 'blocked', 'okPct', 'blkPct', 'asOf', 'sha'],
+    // 「已过期、不要再引用」那一节**就是**用来记录旧值的，逐条显式豁免。
+    staleOk: [
+      /^\| \[llms\.txt\]/,
+      /^\| \[根 README\]/,
+      /^\| \[STATUS\]/,
+      /占比」由 73\.1 % 降到 71\.7 %/,
+      /^\| settle 180 s（同日更早/,   // 「分母为什么会变」表：记录同日三次读数，本职
+      /被 T7 覆盖，未入库/,          // 溯源表：说明 T6 那次被覆盖，本职
+    ],
+    // 总表**整块逐字冻结**。v4 只冻结 3 行，于是把「闸门数 36→37」
+    // 和「自评失败 53→52」改掉仍 PASS。权威表不是散文，就该被逐字钉住。
+    frozen: [
+      '| 产物目录 `dirs`（= 本次快照的 `all.n`） | ' + dirs + ' |',
+      '| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | ' +
+        fabOk + ' 可下单 / ' + blocked + ' 有阻断 / 0 解析失败 | ' + dirs + ' 目录 |',
+      '| 可下单率 / 有阻断占比 | ' + okPct + ' % / ' + blkPct + ' % | ' + fabOk + ' ÷ ' + dirs + '、' + blocked + ' ÷ ' + dirs + ' |',
+      '| 自评 `ok=true` / 其中真可下单 | ' + (snap.self_ok_true?.n ?? '?') + ' / ' + (snap.self_ok_true?.fab_ok ?? '?') + ' | ' + dirs + ' |',
+      '| 危险方向分歧（自评 ok 但不可下单） | ' + (snap.self_ok_true ? snap.self_ok_true.n - snap.self_ok_true.fab_ok : '?') + ' | ' + (snap.self_ok_true?.n ?? '?') + ' |',
+      '| 悲观方向分歧（自评失败但可下单） | ' + (snap.self_ok_false?.fab_ok ?? '?') + ' | ' + (snap.self_ok_false?.n ?? '?') + ' |',
+      // 「数字对、只改别的行」也是漂移（复核者改闸门数 36→37 就绕过了 v4）。
+      // 凡是总表里带计数/版本的行都逐字冻结。
+      '| `npm test` 串起来的闸门数 | 36 |',
+    ],
+  },
+  {
+    rel: 'CHANGELOG.md',
+    name: 'CHANGELOG（本版记录）',
+    tier: 'strict',
+    need: ['dirs', 'fabOk', 'blocked', 'okPct', 'blkPct', 'asOf', 'sha'],
+    // CHANGELOG 记录「同日更早读数 156 → 158 → 159」是本职，显式豁免该行。
+    staleOk: [/同日更早读数/, /占比从 73\.1 % 降到/],
+  },
+]
 
 const results = []
 for (const s of SURFACES) {
@@ -241,18 +313,41 @@ for (const s of SURFACES) {
   }
   const text = readFileSync(abs, 'utf8')
   const tier = CHECKS[s.tier || 'strict']
-  const missing = s.need.filter((k) => !onOneLine(text, tier[k].re)).map((k) => k)
-  // 冻结行：逐字比对，不许靠邻近距离凑
+
+  // disagree 允许跨行（AGENTS 里它分两行），所以对它用整文匹配；其余走逐行。
+  const missing = s.need.filter((k) => !(k === 'disagree' ? tier[k].re.test(text) : onOneLine(text, tier[k].re)))
+  // frozen：逐字比对
   const frozenMissing = (s.frozen || []).filter((lit) => !text.includes(lit))
+  // forbid：过期值不许出现在当期语境（历史语境豁免）
+  const forbidden = []
+  const excused = []
+  for (const f of FORBID) {
+    for (const l of text.split('\n')) {
+      if (!f.re.test(l)) continue
+      if (lineAllowed(s, l)) {
+        excused.push(l.trim().slice(0, 70))
+        continue
+      }
+      forbidden.push({ what: f.what, line: l.trim().slice(0, 80) })
+      break
+    }
+  }
+
+  const why = []
+  if (missing.length) why.push(`缺 ${missing.map((k) => tier[k].what).join('、')}`)
+  if (frozenMissing.length) why.push(`${frozenMissing.length} 条冻结行不逐字相符`)
+  if (forbidden.length) why.push(`出现过期值：${forbidden.map((f) => f.what).join('、')}`)
+
   results.push({
-    ok: missing.length === 0 && frozenMissing.length === 0,
+    ok: why.length === 0,
     name: s.name,
-    why:
-      frozenMissing.length || missing.length
-        ? [missing.length ? `缺 ${missing.map((k) => tier[k].what).join('、')}` : '',
-           frozenMissing.length ? `${frozenMissing.length} 条冻结行不逐字相符` : ''].filter(Boolean).join('；')
-        : '一致',
-    hints: missing.map((k) => tier[k].hint),
+    excused,
+    why: why.length ? why.join('；') : '一致',
+    hints: [
+      ...missing.map((k) => tier[k].hint),
+      ...frozenMissing.map((lit) => `这一行必须逐字是：${lit}`),
+      ...forbidden.map((f) => `这行把人带回旧值，删掉或标注「已过期」：${f.line}`),
+    ],
   })
 }
 
@@ -265,9 +360,12 @@ process.stdout.write(
 )
 for (const r of results) {
   process.stdout.write(`  ${r.ok ? 'PASS' : 'FAIL'}  ${r.name}\n`)
+  if (r.excused && r.excused.length) {
+    process.stdout.write(`        （放行 ${r.excused.length} 行历史语句 —— 已显式声明为「记录过去」）\n`)
+  }
   if (!r.ok) {
     process.stdout.write(`        ${r.why}\n`)
-    for (const h of r.hints) process.stdout.write(`        → ${h}\n`)
+    for (const h of r.hints.slice(0, 4)) process.stdout.write(`        → ${h}\n`)
   }
 }
 process.stdout.write(`\n${line}\n`)
@@ -275,8 +373,8 @@ process.stdout.write(`\n${line}\n`)
 if (bad.length) {
   process.stdout.write(
     `  NUMBERS-CONSISTENCY=FAIL  ${bad.length} / ${results.length} 个入口与快照不一致\n` +
-      `  这不是「数字算错了」，是「有入口过期了」—— 同一个事实在多点各存一份必然漂。\n` +
-      `  修法：把权威值从 docs/MEASUREMENTS.md 抄过去，并带上同一个 as-of。\n${line}\n\n`,
+      `  这不是「数字算错了」，是「有入口过期了或自相矛盾」—— 同一事实在多点各存一份必然漂。\n` +
+      `  修法：权威值只从 docs/MEASUREMENTS.md 取，带上同一个 as-of；旧值要写就标「已过期」。\n${line}\n\n`,
   )
   process.exit(1)
 }
