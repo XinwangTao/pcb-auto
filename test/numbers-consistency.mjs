@@ -142,7 +142,7 @@ const NEAR = '[^\\n]{0,12}'
  * 只满足 1 会被「往后追加现值」绕过；只满足 2 会让任何写「历史」二字的行都豁免。
  * 两个都满足，才是「这一行在讲过去」。
  */
-const PAST_MARKER = /(?:已过期|曾是|曾经|当时|以前|更早|降到|旧读数|旧值|previously|no longer|used to)/i
+const PAST_MARKER = /(?:已过期|曾是|曾经|当时|以前|更早|降到|旧读数|旧值|引述|另一(?:个)?会话|并行的?会话|不是本版|previously|no longer|used to)/i
 /** 该行里是否出现**早于快照 as-of** 的时间戳（这是最硬的「这一行在讲过去」的证据）。 */
 const hasOlderTimestamp = (l, refMs) =>
   [...l.matchAll(/20\d\d-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d)?(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?/g)]
@@ -349,7 +349,14 @@ const SURFACES = [
     tier: 'strict',
     need: ['dirs', 'fabOk', 'blocked'],
     // 证据里 T7 行必须与快照的 factor 一致；历史读数行显式豁免。
-    staleOk: [/同日更早/, /同 fabcheck、同语料/],
+    // 另：T6 用 -SkipCensus 时会读到磁盘上**别的会话**留下的 JSON，
+    // 那份 JSON 有自己的 as-of 与 fabcheck 版本 —— 记录它属于「引述他人证据」，
+    // 不是「把旧值当现值」。逐行显式豁免，并把行内容打印出来供审阅。
+    staleOk: [/同日更早/, /同 fabcheck、同语料/, /磁盘上那份 JSON/],
+    // 注：命中 staleOk 还不够，该行还必须带「过去时证据」。T6 引述的那份 JSON 的
+    // measured_at（22:59:09）在**时钟上晚于**发布快照（17:04:17），所以它不算「更早」。
+    // 这种「引述他人证据」必须靠行内显式标记（见 FORBID 的 HISTORY_MARK）来放行 ——
+    // 也就是说：想让闸门放行，就得在纸上把它写成「这不是本版读数」。
   },
   // 注：baseline.md 是「范围声明」，按设计**不含**现值数字（它说清测什么、阈值是什么），
   // 所以不列在这里。「数字必须在场」的要求只对「报告现状」的文件成立，
