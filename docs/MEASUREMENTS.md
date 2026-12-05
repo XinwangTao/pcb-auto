@@ -20,7 +20,7 @@
 | 阻断实例分类 | `drc.leaves.open` 45 · `gerber.coord.outside` 33 · `pnp.outside` 7 · `file.missing` 6 · `drill.outside` 5 · `gerber.copper.thin` 2 · `antenna.keepout.copper` 2 · `netlist.parse` 1 | 实例数（一个目录可有多条；合计 101 > 45 个目录，因为同一目录可有多条阻断） | 180 s | 2026-12-05T17:04:17+08:00 | 快照的 `blocker_ids` |
 | `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-05T06:54:18.808Z | `node cli/pcb.mjs fabcheck examples/d1` |
 | `doctor` | 退出 0 · 7 通过 / 3 提醒 / 0 阻塞（**前提：仓库根已 `npm install`**；干净 clone 里会多一条 acorn/eslint-scope 缺失，正确地报成阻塞，退出 1） | 10 项前置检查 | 不设窗口 | 2026-12-05T06:51:25.939Z | `node cli/pcb.mjs doctor` |
-| `npm test` 串起来的闸门数 | 37 | `package.json` 的 `scripts.test` 按 `&&` 分段 | 不设窗口 | 2026-12-05T06:57:55.795Z | `node -e "console.log(require('./package.json').scripts.test.split('&&').length)"` |
+| `npm test` 串起来的闸门数 | 38 | `package.json` 的 `scripts.test` 按 `&&` 分段 | 不设窗口 | 2026-12-05T06:57:55.795Z | `node -e "console.log(require('./package.json').scripts.test.split('&&').length)"` |
 | CLI 契约测试 | 25 项全过 | 25 个 `check()` | 不设窗口 | 2026-12-05T06:56:10.788Z | `node test/cli-contract.mjs` |
 | 插件装载测试 | 10 项全过 | 10 项 | 不设窗口 | 2026-12-05T14:30:03+08:00 | `node test/plugin-harness.mjs` |
 | `fabcheck` 判据突变测试 | 16 / 16 命中 · 覆盖 15 / 72 = 20.8 % | 16 个突变 / 72 个注册判据 | 不设窗口 | 2026-12-05T06:55:08.807Z | `node test/mutants.mjs` |

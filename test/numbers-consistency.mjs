@@ -331,7 +331,7 @@ const SURFACES = [
       '| 悲观方向分歧（自评失败但可下单） | ' + (snap.self_ok_false?.fab_ok ?? '?') + ' | ' + (snap.self_ok_false?.n ?? '?') + ' |',
       // 「数字对、只改别的行」也是漂移（复核者改闸门数 36→37 就绕过了 v4）。
       // 凡是总表里带计数/版本的行都逐字冻结。
-      '| `npm test` 串起来的闸门数 | 37 |',
+      '| `npm test` 串起来的闸门数 | 38 |',
     ],
   },
   {
@@ -465,9 +465,35 @@ if (asOfMs - nowMs > FUTURE_TOLERANCE_MS) {
 // 第 7 轮复核打穿点：只认 `...T...` 的严格 ISO 形态，于是往 README 写
 // 「截至 `2026-12-05 23:59`」仍 PASS。**认不出的形态等于没检查**，
 // 所以这里扩到四种常见写法，任何一种落到未来都红。
+/*
+ * ## ⚠ 时区陷阱：不带时区的时间串，`Date.parse` 会按**本机时区**解释
+ *
+ * 这一条把 CI 打红过（本地全绿、推上去就红）：
+ * 文档里写 `2026-12-05T23:33:46`（省略 `+08:00`），本机是 +08:00 时解析正确；
+ * 而 GitHub runner 是 **UTC**，同一个串被解析成 `2026-12-05T23:33:46Z`，
+ * 比 CI 当时的 `17:13Z` 晚了 6 个多小时 → 被判成「未来时间」→ 假红。
+ *
+ * 一个「在作者机器上永远绿、在 CI 上永远红」的检查，比没有更糟：
+ * 它会训练人忽略 CI。所以无时区的时间串**不走** `Date.parse`，
+ * 而是按本仓库的书写惯例补 `+08:00` —— 本仓库所有 as-of 都是东八区。
+ * （若将来真有 UTC 书写需求，必须显式带 `Z`，那时它自己就会被正确解析。）
+ */
+const TZ_DEFAULT = '+08:00'
+/** 把「可能不带时区」的时间串转成毫秒；不带时区就按东八区解释。 */
+const parseStamp = (raw) => {
+  const s = String(raw).trim()
+  const hasZone = /(?:Z|[+-]\d\d:\d\d)$/.test(s)
+  if (hasZone) return Date.parse(s)
+  // 统一成 `YYYY-MM-DDTHH:mm[:ss]` 再补时区
+  const m = s.match(/^(\d{4})[-/](\d{2})[-/](\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/)
+  if (!m) return NaN
+  const [, y, mo, d, hh, mm, ss] = m
+  return Date.parse(`${y}-${mo}-${d}T${hh}:${mm}:${ss || '00'}${TZ_DEFAULT}`)
+}
+
 const TIME_PATTERNS = [
-  /20\d\d-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)/g, // ISO 8601
-  /20\d\d-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?/g, // 「2026-12-05 23:59」/ 「2026-12-05T23:59」
+  /20\d\d-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)/g, // ISO 8601（带时区）
+  /20\d\d-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?(?!\s*(?:Z|[+-]\d\d:\d\d))/g, // 不带时区（按东八区解释）
   /20\d\d\/\d\d\/\d\d[ T]\d\d:\d\d/g, // 「2026/12/05 23:59」
 ]
 for (const s of SURFACES) {
@@ -476,7 +502,7 @@ for (const s of SURFACES) {
   const txt = readFileSync(abs2, 'utf8')
   const found = TIME_PATTERNS.flatMap((re) => [...txt.matchAll(re)].map((m) => m[0]))
   for (const f of new Set(found)) {
-    const fMs = Date.parse(f)
+    const fMs = parseStamp(f)
     if (Number.isNaN(fMs)) continue
     // 未来时间：任何入口都不许有
     if (fMs - nowMs > FUTURE_TOLERANCE_MS) asOfProblems.push(`${s.name} 里出现未来时间 ${f}`)
