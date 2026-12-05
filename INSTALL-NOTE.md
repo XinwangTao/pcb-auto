@@ -11,10 +11,14 @@
 ## 这个包**故意不含** `test/`
 
 发布包走白名单（`tools/pack-release.mjs`），只装「跑得起来所需」的运行时文件：
-`core/ cli/ mcp/ plugin/ install/ tools/ .claude-plugin/`、`scripts/`（`.js/.mjs/.ps1/.py`）、
+`core/ cli/ mcp/ plugin/ install/ .claude-plugin/`、`.agents/`（Skill 包）、`scripts/`（`.js/.mjs/.ps1/.py`）、
 `docs/`（只有 `.md`）、`examples/`、`designs/_catalog.json`、根目录的若干文件
 （`package.json` / `README*` / `AGENTS.md` / `LICENSE` / `NOTICE.md` / `CHANGELOG.md` /
 `INSTALL-NOTE.md` 等），外加 `out/_probe/` 的量具与快照、`run-all.ps1` / `verify-delivery.ps1`。
+
+**`tools/` 目录在包里是空的**：`release-check.mjs` 与 `pack-release.mjs` 被**故意排除**
+（它们要有证据目录、git 历史与打包上下文才有意义，装给终端用户没用）。
+所以 `npm run release-check` / `npm run pack:release` 在这个包里跑不了 —— 下面一起列出。
 
 `test/` 是**源码快照**的一部分，不进包。所以下面这些脚本在这个包里会报 `MODULE_NOT_FOUND`
 —— **这不是装坏了**：
@@ -25,7 +29,8 @@ npm run test:ci
 npm run mutants
 npm run doc-links
 npm run doc-anchors
-npm run release-check
+npm run release-check        # tools/release-check.mjs 不在包里
+npm run pack:release         # tools/pack-release.mjs 不在包里
 npm run fabcheck-selftest
 npm run via-restore
 npm run epvia-size-gate

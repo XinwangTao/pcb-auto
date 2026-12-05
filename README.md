@@ -79,7 +79,7 @@ node cli/pcb.mjs build designs/d1-sht30.json   # 仅 Windows + EDA Pro 4.1.111�
 > **想自己跑校验/闸门，请用 `git clone`，不要用 Release 的 `.tgz`。**
 > 发布包走白名单（`tools/pack-release.mjs`），**故意不含 `test/`** —— 它只装「跑得起来所需」的
 > 运行时文件。所以 `.tgz` 里 `npm test`（38 道闸门）、`npm run release-check`、
-> `npm run mutants` 等 11 个脚本都会 `MODULE_NOT_FOUND`，**这不是装坏了**。
+> `npm run mutants` 等 12 个脚本都会 `MODULE_NOT_FOUND`（清单见包内 `INSTALL-NOTE.md`），**这不是装坏了**。
 > 打包件适合「只想调 CLI / MCP / 插件」的场景；要复算、要验闸门、要看证据一致性，
 > 都得从仓库克隆：
 >

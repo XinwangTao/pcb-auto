@@ -106,8 +106,26 @@ jobs:
           $names = tar -tzf $tarball.FullName
           if (-not ($names -match 'INSTALL-NOTE\.md$')) { throw "包内缺 INSTALL-NOTE.md" }
           if (-not ($names | Where-Object { $_ -match 'out/_probe/' })) { throw "包内缺 out/_probe（census 量具与快照）" }
-          if ($names | Where-Object { $_ -match '^package/test/' }) { throw "包内不该有 test/（白名单只装运行时）" }
-          Write-Host "包内自检通过：INSTALL-NOTE.md 在、out/_probe 在、test/ 不在"
+
+          # 包内**不该有** test/。注意两种布局都要拦：
+          #   - pack-release.mjs 打的是「仓库根」布局，条目形如 `test/syntax-gate.mjs`
+          #   - npm pack 打的是 `package/` 布局，条目形如 `package/test/syntax-gate.mjs`
+          # 上一版只写了 `^package/test/`，而发布实际走 pack-release（无 package/ 前缀），
+          # 于是这条守卫**永远不会触发** —— 一个永远不触发的守卫等于没有守卫。
+          # 所以同时认两种，并且下面用一个注入反例证明它真的会 throw。
+          $leaked = @($names | Where-Object { $_ -match '^(?:package/)?test/' })
+          if ($leaked.Count -gt 0) {
+            throw "包内不该有 test/（白名单只装运行时），但发现 $($leaked.Count) 条，例如：$($leaked[0])"
+          }
+          # 守卫自证：拿一条**故意构造**的泄漏条目过一遍同样的判据，必须被抓到。
+          # 不做这一步的话，「守卫写错所以永不触发」和「守卫正确所以没触发」看起来一模一样。
+          $probe = @('package/test/syntax-gate.mjs', 'test/syntax-gate.mjs', 'test/nested/x.mjs')
+          foreach ($p in $probe) {
+            if (-not (@($p) | Where-Object { $_ -match '^(?:package/)?test/' })) {
+              throw "守卫自证失败：构造的泄漏条目 '$p' 没被 ^(?:package/)?test/ 抓到 —— 守卫写坏了"
+            }
+          }
+          Write-Host "包内自检通过：INSTALL-NOTE.md 在、out/_probe 在、test/ 不在（守卫已用注入条目自证会拦）"
           $hash = (Get-FileHash $tarball.FullName -Algorithm SHA256).Hash.ToLower()
           # sha256sum 格式（哈希 + 两个空格 + 裸文件名），且钉成 LF + 无 BOM：
           # 下载方在 GNU coreutils / macOS shasum 上都要能直接 `-c` 校验。

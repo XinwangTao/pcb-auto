@@ -124,6 +124,9 @@ const CASES = [
   // ── 第 10 轮：我修时区时用「排除法」拼正则，留下了「空格 + 显式时区」的缝 ──
   { id: 'E4', why: 'r10：空格分隔 + 显式时区的未来 as-of 曾完全漏检', file: 'README.md',
     from: '\n## 已知限制', to: '\n另外截至 ' + futureIso.replace('T', ' ') + ' 有 159 个产物目录。\n\n## 已知限制', expect: 'red' },
+  // ── 第 10 轮 B：斜杠形态带时区后缀时会被截断 ──
+  { id: 'E5', why: 'r10：斜杠形态 + Z 后缀曾按 +08:00 误解释', file: 'README.md',
+    from: '\n## 已知限制', to: '\n另外截至 ' + futureLoose.replace(/-/g, '/') + 'Z 有 159 个产物目录。\n\n## 已知限制', expect: 'red' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',
