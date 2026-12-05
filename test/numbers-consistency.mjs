@@ -291,7 +291,7 @@ const SURFACES = [
       '| 悲观方向分歧（自评失败但可下单） | ' + (snap.self_ok_false?.fab_ok ?? '?') + ' | ' + (snap.self_ok_false?.n ?? '?') + ' |',
       // 「数字对、只改别的行」也是漂移（复核者改闸门数 36→37 就绕过了 v4）。
       // 凡是总表里带计数/版本的行都逐字冻结。
-      '| `npm test` 串起来的闸门数 | 36 |',
+      '| `npm test` 串起来的闸门数 | 37 |',
     ],
   },
   {
@@ -302,6 +302,20 @@ const SURFACES = [
     // CHANGELOG 记录「同日更早读数 156 → 158 → 159」是本职，显式豁免该行。
     staleOk: [/同日更早读数/, /占比从 73\.1 % 降到/],
   },
+  {
+    // 第 6 轮复核打穿点：**发布物证据本身不受检查**。
+    // 把 test-report 里的「159 目录 → 114 可打样」改成 158/113 仍 PASS ——
+    // 而证据包恰恰是这个版本「值得信」的全部依据。漏掉它等于闸门没管最关键的那份文件。
+    rel: 'docs/releases/evidence/v1.3.0/test-report.md',
+    name: '发布证据（test-report）',
+    tier: 'strict',
+    need: ['dirs', 'fabOk', 'blocked'],
+    // 证据里 T7 行必须与快照的 factor 一致；历史读数行显式豁免。
+    staleOk: [/同日更早/, /同 fabcheck、同语料/],
+  },
+  // 注：baseline.md 是「范围声明」，按设计**不含**现值数字（它说清测什么、阈值是什么），
+  // 所以不列在这里。「数字必须在场」的要求只对「报告现状」的文件成立，
+  // 对「声明范围」的文件提这个要求只会逼它抄一份迟早会漂的数字。
 ]
 
 const results = []
@@ -349,6 +363,92 @@ for (const s of SURFACES) {
       ...forbidden.map((f) => `这行把人带回旧值，删掉或标注「已过期」：${f.line}`),
     ],
   })
+}
+
+/* ────────────────────────────────────────────────────────────────
+ * 两项「跨文件但不属于某个入口」的检查。
+ * 两者都是第 6 轮复核打穿出来的：
+ *   ① 把 MEASUREMENTS「`gerber.coord.outside` 33」改成 28 仍 PASS ——
+ *      阻断分类是 8 个数字的组合，两组都能合计到 101，肉眼几乎不可能发现。
+ *   ② 「as-of」只要求等于快照的 measured_at，但**没检查它是不是未来时间** ——
+ *      往 README 塞一条 as-of=23:59:59 的「当期读数」仍 PASS。
+ *      as-of 在未来的读数是物理上不可能的，必须红。
+ * ──────────────────────────────────────────────────────────────── */
+
+// ① blocker_ids 逐项核对：MEASUREMENTS 必须逐项写出快照里的分类与计数。
+const blockerRow = results.find((r) => r.rel === 'docs/MEASUREMENTS.md')
+const measText = existsSync(join(ROOT, 'docs', 'MEASUREMENTS.md'))
+  ? readFileSync(join(ROOT, 'docs', 'MEASUREMENTS.md'), 'utf8')
+  : ''
+const blockerEntries = Object.entries(blockerIds)
+const blockerLine = measText.split('\n').find((l) => l.includes('阻断实例分类'))
+const blockerProblems = []
+if (!blockerLine) {
+  blockerProblems.push('MEASUREMENTS 里找不到「阻断实例分类」这一行')
+} else {
+  for (const [id, n] of blockerEntries) {
+    // 该行必须出现 "id" 且紧跟 "n"（允许 · / 空格 / 反引号分隔）
+    const re = new RegExp(`${esc(id)}\`?\\s*[·,]?\\s*${n}(?![\\d])`)
+    if (!re.test(blockerLine)) blockerProblems.push(`${id} 应为 ${n}`)
+  }
+  // 反向：不许出现该行里没有的 id（防止写多余分类）
+  const listed = blockerLine.match(/`([a-z]+\.[a-z.]+)`/g) || []
+  const listedIds = listed.map((s) => s.replace(/`/g, ''))
+  for (const id of listedIds) {
+    if (!(id in blockerIds)) blockerProblems.push(`多出快照里没有的分类 ${id}`)
+  }
+}
+
+// ② as-of 不许是未来时间（相对本闸门运行时刻）。
+const asOfMs = Date.parse(asOf)
+if (Number.isNaN(asOfMs)) {
+  env(`measured_at 不是可解析的时间：${asOf}`, 'as-of 必须是 ISO 8601。')
+}
+const nowMs = Date.now()
+const FUTURE_TOLERANCE_MS = 10 * 60 * 1000 // 允许 10 分钟时钟偏差
+const asOfProblems = []
+if (asOfMs - nowMs > FUTURE_TOLERANCE_MS) {
+  asOfProblems.push(
+    `快照的 measured_at=${asOf} 在未来（现在 ${new Date(nowMs).toISOString()}）—— 这份「测量」不可能存在`,
+  )
+}
+// 各入口里出现的 as-of 必须就是快照那一个（不允许再出现第二个 as-of）
+for (const s of SURFACES) {
+  const abs2 = join(ROOT, s.rel)
+  if (!existsSync(abs2)) continue
+  const txt = readFileSync(abs2, 'utf8')
+  const found = [...txt.matchAll(/20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)/g)].map((m) => m[0])
+  for (const f of new Set(found)) {
+    const fMs = Date.parse(f)
+    if (Number.isNaN(fMs)) continue
+    // 未来时间：任何入口都不许有
+    if (fMs - nowMs > FUTURE_TOLERANCE_MS) asOfProblems.push(`${s.name} 里出现未来时间 ${f}`)
+  }
+}
+
+if (blockerProblems.length) {
+  results.push({
+    ok: false,
+    name: '阻断分类（blocker_ids 逐项）',
+    why: `与快照不符 ${blockerProblems.length} 项`,
+    hints: blockerProblems.slice(0, 8),
+    excused: [],
+  })
+  if (blockerRow) blockerRow.ok = false
+} else {
+  results.push({ ok: true, name: '阻断分类（blocker_ids 逐项）', why: '一致', hints: [], excused: [] })
+}
+
+if (asOfProblems.length) {
+  results.push({
+    ok: false,
+    name: 'as-of 合理性（不许未来时间）',
+    why: `${asOfProblems.length} 处`,
+    hints: asOfProblems.slice(0, 6),
+    excused: [],
+  })
+} else {
+  results.push({ ok: true, name: 'as-of 合理性（不许未来时间）', why: '一致', hints: [], excused: [] })
 }
 
 const bad = results.filter((r) => !r.ok)

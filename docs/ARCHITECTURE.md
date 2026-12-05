@@ -229,8 +229,8 @@ Python 的解析顺序在 `tool-paths.ps1` 里被刻意排在 PATH 之前的两�
 
 ## 12. 测试闸门
 
-入口 `npm test` 串行跑 **36 道**闸门（段数由 `package.json` 的 `scripts.test` 按 `&&` 分隔得出，
-别把 36 抄成常量 —— 它会变）。下表只挑 **10 道**说明「它们各自证明什么」，不是全集。
+入口 `npm test` 串行跑 **37 道**闸门（段数由 `package.json` 的 `scripts.test` 按 `&&` 分隔得出，
+别把 37 抄成常量 —— 它会变）。下表只挑 **11 道**说明「它们各自证明什么」，不是全集。
 
 | # | 闸门 | 证明什么 | 退出码 |
 |---|---|---|---|
@@ -243,7 +243,8 @@ Python 的解析顺序在 `tool-paths.ps1` 里被刻意排在 PATH 之前的两�
 | 7 | `test/plugin-harness.mjs` | `plugin/index.js` 被 `apply()` 后真往工具表里放下 6 个工具 | 0 / 1 |
 | 8 | `test/mutants.mjs` | `fabcheck` 的每条判据都能被一个具体故障点亮 | 0 / 1 / 2 |
 | 9 | `test/cli-contract.mjs` | 6 个 op 的 access 元数据 / `describe` / 错误信封 / MCP 版本单源都对得上契约（含大小写、`__proto__`、`constructor` 三类负样本） | 0 / 1 / 2 |
-| 10 | `test/numbers-consistency.mjs` | 7 个对外入口（README 中/英、llms.txt、MCP instructions、STATUS、MEASUREMENTS、CHANGELOG）里的目录数 / 可下单数 / 可下单率 / 阻断数 / as-of / fabcheck sha 与**随仓库入库的** `out/_probe/fab-census.json` 同源 | 0 / 1 / 2 |
+| 10 | `test/numbers-consistency.mjs` | 11 个对外入口（README 中/英、llms.txt、MCP instructions、AGENTS、STATUS、MEASUREMENTS、CHANGELOG、test-report）里的目录数 / 可下单数 / 可下单率 / 阻断数 / 阻断分类 / as-of / fabcheck sha 与**随仓库入库的** `out/_probe/fab-census.json` 同源；过期值与未来 as-of 也会红 | 0 / 1 / 2 |
+| 11 | `test/numbers-consistency-adversarial.mjs` | 上面那条闸门**自己**站得住：21 条注入（18 必须红、3 阳性对照必须绿）全部逐字节还原，0 洞 0 误伤 | 0 / 1 |
 
 退出码契约（`test/` 下通用）：
 

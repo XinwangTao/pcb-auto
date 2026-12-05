@@ -84,7 +84,7 @@
   拿掉 `independentReview` 的 `pass` 它会红（证明这道门禁不是装饰）。
 - `pwsh -File install/install.ps1 -Check -From dist` → `check passed` / 退出 `0`；
   篡改 `SHA256SUMS.txt` 一行后 → 退出 `1`（负样本真红）。
-- 全量 `npm test`：36 道闸门，约 6–7 分钟（`test/cli-contract.mjs` 与 `test/numbers-consistency.mjs` 本版起接进这条链）；`npm run test:ci` 是同一套的 CI 范围复现。
+- 全量 `npm test`：37 道闸门，约 6–7 分钟（`test/cli-contract.mjs`、`test/numbers-consistency.mjs` 及其对抗套件本版起接进这条链）；`npm run test:ci` 是同一套的 CI 范围复现。
 
 ### 已知限制（本版未解）
 

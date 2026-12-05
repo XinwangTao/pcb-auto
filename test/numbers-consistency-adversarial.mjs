@@ -68,6 +68,15 @@ const CASES = [
     from: 'Headline (as-of **2026-12-05T17:04:17+08:00**',
     to: 'Headline (as-of **2026-12-05T06:48:14Z**', expect: 'red' },
 
+  // ── 第 6 轮复核打穿出来的 3 个洞（现在必须红）──
+  { id: 'C1', why: 'r6 洞①：发布证据本身不被检查（test-report 159/114 → 158/113）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '**159 目录 → 114 可打样', to: '**158 目录 → 113 可打样', expect: 'red' },
+  { id: 'C2', why: 'r6 洞②：blocker_ids 分类改一个数（33 → 28）', file: 'docs/MEASUREMENTS.md',
+    from: '`gerber.coord.outside` 33', to: '`gerber.coord.outside` 28', expect: 'red' },
+  { id: 'C3', why: 'r6 洞③：塞一条未来 as-of 的当期读数', file: 'README.md',
+    from: '\n## 已知限制', to: '\n另外截至 2026-12-05T23:59:59+08:00 有 159 个产物目录。\n\n## 已知限制', expect: 'red' },
+  { id: 'C4', why: 'blocker_ids 改另一个分类（7 → 6）', file: 'docs/MEASUREMENTS.md',
+    from: '`pnp.outside` 7', to: '`pnp.outside` 6', expect: 'red' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',
