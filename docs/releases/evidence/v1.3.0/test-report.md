@@ -12,9 +12,9 @@
 
 | ID | 状态 | 证据（命令与读数） | 边界 |
 |---|---|---|---|
-| T1 | pass | **最终提交的干净树** `npm test` 本身即含本闸门，整套退出 0；单跑 `node test/syntax-gate.mjs` → `SYNTAX=PASS 381 个有可检语法的文件全部通过（3 个警告）`，另 **440** 个文件无可检语法未解析，2026-12-06T01:58:56+08:00（`4ea9708` 的干净 worktree 实测；提交基准见「复跑命令」最后一行的说明）| 分母 **381** = 真被解析的文件数；另有 **440** 个 `.md/.json/.csv` 未解析，**不算通过**。（这两个数是同一份清单的两半，必须互补：381 + 440 = 该树全部受跟踪文件） |
-| T2 | pass | **最终提交的干净树** `node test/doc-links.mjs` → `DOC-LINKS=PASS`：全部本地链接都指向存在的文件（99 个已跟踪 md）；**链接条数不在此写死** —— 文档每次增删一个链接它就变，复跑以当时输出为准；`node test/doc-refs.mjs` → `DOCREFS=PASS 发布文档 121 处引用有效（16 处核对了内容锚点）`；`node test/doc-anchors.mjs` → `DOC-ANCHORS=PASS 26 个符号全部覆盖，409 处引用无一越界`；三条退出码均 0，2026-12-06T02:2X:XX+08:00（内容定稿提交的干净 worktree 实测） | 只覆盖已跟踪 md；三个分母都给了时刻 |
-| T3 | pass | **干净树** `node test/cli-contract.mjs` → `CONTRACT=PASS 25 项全过（0 跳过）`，退出 0，2026-12-06T02:2X:XX+08:00（内容定稿提交的干净 worktree 实测）。**兑现了一次真实修复**：第一版断言「无 EDA 时恰好 1 个阻塞项」，在干净树里红了 —— 没有 `npm install` 的 clone 缺 acorn/eslint-scope，doctor 正确地多报一条阻塞项，于是 `blockerCount=2`。断言改成「退出 1、EDA 在阻塞项里、每个阻塞项都给出做法」，并在主工作树注入回归（把 EDA 的 blocker 降级成 warn）证明它**仍然会红**：`CONTRACT=FAIL 23 过 / 2 失败`，还原后 byte 级一致（sha256_12 `7DED5C692119` 前后相同）→ 复跑 PASS | 25 个 `check()`；负样本三类（大小写 / `__proto__`·`constructor`·`toString` / 注入回归）都在 |
+| T1 | pass | **内容定稿提交 `783a60b` 的干净树** `npm test` 本身即含本闸门，整套退出 0；单跑 `node test/syntax-gate.mjs` → `SYNTAX=PASS 381 个有可检语法的文件全部通过（3 个警告）`，另 **440** 个文件无可检语法未解析，2026-12-06T02:24:51+08:00（内容定稿提交 `783a60b` 的干净 worktree 实测，该提交时刻 02:24:41；提交基准见「复跑命令」最后一行）| 分母 **381** = 真被解析的文件数；另有 **440** 个 `.md/.json/.csv` 未解析，**不算通过**。（这两个数是同一份清单的两半，必须互补：381 + 440 = 该树全部受跟踪文件） |
+| T2 | pass | **内容定稿提交 `783a60b` 的干净树** `node test/doc-links.mjs` → `DOC-LINKS=PASS`：全部本地链接都指向存在的文件（99 个已跟踪 md）；**链接条数不在此写死** —— 文档每次增删一个链接它就变，复跑以当时输出为准；`node test/doc-refs.mjs` → `DOCREFS=PASS 发布文档 121 处引用有效（16 处核对了内容锚点）`；`node test/doc-anchors.mjs` → `DOC-ANCHORS=PASS 26 个符号全部覆盖，409 处引用无一越界`；三条退出码均 0，2026-12-06T02:25:05–06+08:00（内容定稿提交 `783a60b` 的干净 worktree 实测） | 只覆盖已跟踪 md；三个分母都给了时刻 |
+| T3 | pass | **干净树** `node test/cli-contract.mjs` → `CONTRACT=PASS 25 项全过（0 跳过）`，退出 0，2026-12-06T02:25:06+08:00（内容定稿提交 `783a60b` 的干净 worktree 实测）。**兑现了一次真实修复**：第一版断言「无 EDA 时恰好 1 个阻塞项」，在干净树里红了 —— 没有 `npm install` 的 clone 缺 acorn/eslint-scope，doctor 正确地多报一条阻塞项，于是 `blockerCount=2`。断言改成「退出 1、EDA 在阻塞项里、每个阻塞项都给出做法」，并在主工作树注入回归（把 EDA 的 blocker 降级成 warn）证明它**仍然会红**：`CONTRACT=FAIL 23 过 / 2 失败`，还原后 byte 级一致（sha256_12 `7DED5C692119` 前后相同）→ 复跑 PASS | 25 个 `check()`；负样本三类（大小写 / `__proto__`·`constructor`·`toString` / 注入回归）都在 |
 | T4 | pass | **干净树** `node test/plugin-harness.mjs` → `PLUGIN=PASS 10 项全过`（55 s 量级） | 用加载器钩子替换 DSH 专有 import；被测 `plugin/index.js` 未被测试改写 |
 | T5 | pass | **干净树** `node test/mutants.mjs` → `MUTANTS=PASS 16/16 命中 · 覆盖判据 15 / 共 72（20.8%）· 未命中 0`，`fabcheck sha256_12=30CBAC29A8FC`，2026-12-05T08:06:45Z | 20.8 % 的分母是 fabcheck 的 72 个注册判据；覆盖只统计真的在突变输出里出现的 id |
 | T6 | pass | **干净 worktree（当时 HEAD = `8a6451e`；本文件随后只改了文字与 as-of，未改任何被测脚本）+ 真实语料**（`out/` 与 `video/out` 以 junction 挂入），脚本用**本版提交里的** `verify-delivery.ps1`（sha12 `0FB4D195F6EF`，全文无 `brief`）：`pwsh -NoProfile -File verify-delivery.ps1 -SkipCensus` → 退出 0，`VERDICT=PASS`，**PASS 18 / INFO 12 / WARN 3 / FAIL 0 / ERROR 0，另 1 项 SKIP**（SKIP 就是被跳过的普查），耗时 66 s，2026-12-05T23:33:46+08:00。WARN 3 条是「同名键不同义」，不是证据矛盾 | **必须带 `-SkipCensus`**：不带它脚本会重跑普查并**重写入库的 `out/_probe/fab-census.json`**，等于验证动作改掉被测证据；带上它则读磁盘上「上一次」的 JSON —— 而作者语料是**活的**（并行构建在跑），所以本行 INFO 里的普查口径（163 目录 / 116 可打样，来自磁盘上另一会话在 `22:59:09` 写下的 JSON）是**那份 JSON 的读数**，与发布冻结快照 159/114/45 @ 17:04:17 是两个不同时刻的测量，各自带 as-of，不可混引。裸 clone 缺这两类语料 → 同一命令给 `VERDICT=NOSAMPLE` + 退出 2（没法判定，不是通过）。不带 `-SkipCensus` 时同一树给 PASS 19（普查那项从 SKIP 变 PASS），差 1 项可解释 |
@@ -73,7 +73,13 @@ T1/T2/T3 在任何一次增删文件后都会失效。把它们绑在同一个�
 git log --oneline 8a6451e..<本文件所在提交> -- verify-delivery.ps1 scripts/
 # 期望：空
 
-# 2) 全部改动路径（用来确认「没有碰到不该碰的」）
+# 2) 「誊写读数」这一步不该动任何被计数的文件：
+git diff --stat <内容定稿提交>..<本文件所在提交> -- README.md README.en.md llms.txt mcp/server.mjs AGENTS.md docs/STATUS.md docs/MEASUREMENTS.md CHANGELOG.md
+# 期望：空 —— 读数是「量出来的」，不是「改出来的」。
+# 这条断言正是为了防止「数字对、时间错」：as-of 必须晚于内容定稿，
+# 而誊写这一步又不许改动被计数的内容。
+
+# 3) 全部改动路径（用来确认「没有碰到不该碰的」）
 git log --name-only --format='' 8a6451e..<本文件所在提交> | sort -u
 # 期望：只出现 test/ 下的文件、package.json、tools/pack-release.mjs、.github/workflows/release.yml、
 #      docs/ 与证据包、README / INSTALL-NOTE / CHANGELOG。
