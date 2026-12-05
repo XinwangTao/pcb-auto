@@ -20,6 +20,13 @@
  *
  * 退出码：0 = 可以跑；1 = 有阻塞项（必须修）；2 = 检查器自身跑不起来
  * 警告（WARN）不阻塞 —— 它们是「这台机器上大概率会踩，但也许不会」的项。
+ *
+ * 用法：
+ *   node scripts/preflight.mjs           # 给人看的文本（`npm run doctor` 走这条）
+ *   node scripts/preflight.mjs --json    # 单行 JSON（core 的 doctor 操作解析这条）
+ *
+ * 【为什么要有 --json】`core/ops.mjs` 的 `doctor` 操作复用本脚本，而不是再写一份检查清单。
+ * 两份清单一定会漂，漂开的表现是「doctor 说没装、但流水线跑得好好的」—— 最坏的假警。
  */
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -32,13 +39,46 @@ const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const require = createRequire(import.meta.url);
 
-const blockers = [];
-const warns = [];
-const oks = [];
+const JSON_MODE = process.argv.includes('--json');
 
-const ok = (m) => oks.push(m);
-const warn = (m) => warns.push(m);
-const bad = (m) => blockers.push(m);
+/**
+ * 每条检查一个 `{ status, message }`。
+ * 以前是三个平行数组，只够给文本输出用；现在同一条记录**同时**驱动
+ * 「给人看的文本」和「给 core doctor 解析的 JSON」，不可能两处漂。
+ *
+ * status: 'ok' | 'warn' | 'blocker' —— 只有 blocker 影响退出码。
+ */
+const checks = [];
+const ok = (m) => checks.push({ status: 'ok', message: m });
+const warn = (m) => checks.push({ status: 'warn', message: m });
+const bad = (m) => checks.push({ status: 'blocker', message: m });
+
+/**
+ * 检查器自己崩了 = 「没能测」= 退出 2。
+ *
+ * 以前没有这条：任何未捕获异常都会让 node 以 **1** 结束，而 1 的意思是
+ * 「有阻塞项」—— 两者处置正好相反（去修环境 vs 去改板子/设计）。
+ * 这和 `test/` 下三个闸门的 0/1/2 约定是同一条规矩。
+ */
+function reportUnmeasured(why) {
+  const payload = {
+    ok: false,
+    exitCode: 2,
+    at: new Date().toISOString(),
+    error: { code: 'MEASUREMENT_FAILED', message: why, detail: {} },
+    checks,
+  };
+  if (JSON_MODE) process.stdout.write(JSON.stringify(payload) + '\n');
+  else {
+    console.log('');
+    console.log(`  PREFLIGHT=UNMEASURED  检查器自己没能跑完：${why}`);
+    console.log('  （退出码 2 = 没能测量。不要把它读成「有阻塞项」，那是 1。）');
+    console.log('');
+  }
+  process.exitCode = 2;
+}
+process.on('uncaughtException', (e) => reportUnmeasured(e && e.stack ? String(e.stack).split('\n')[0] : String(e)));
+process.on('unhandledRejection', (e) => reportUnmeasured(String(e)));
 
 function tryRun(cmd, args) {
   try {
@@ -99,8 +139,16 @@ if (PWSH) {
 // LCEDA_PRO_EXE 这个环境变量与另三个安装路径）。两份清单迟早会漂，
 // 而漂开的表现是「doctor 说没装、但流水线跑得好好的」——最坏的那种假警。
 // 所以直接调那份唯一实现。
+//
+// 【显式指定又指错 ⇒ 直接按「EDA 不可用」处理】不再继续去猜别的路径。
+// 这样「没有 EDA 的机器」可以用一个不存在的 PCB_AUTO_LCEDA 稳定复现 ——
+// 否则你没法把本机的 lceda-pro 卸掉来验证这条分支（测试要用）。
+const LCEDA_PIN = process.env.PCB_AUTO_LCEDA || process.env.LCEDA_PRO_EXE || '';
+const lcedaPinnedBad = Boolean(LCEDA_PIN) && !fs.existsSync(LCEDA_PIN);
 let lceda = null;
-if (PWSH) {
+if (lcedaPinnedBad) {
+  bad(`EDA 不可用：PCB_AUTO_LCEDA=${LCEDA_PIN} 不存在 ⇒ pcb build 无法运行（其余操作不受影响）`);
+} else if (PWSH) {
   const r = tryRun(PWSH, ['-NoProfile', '-Command',
     `. '${path.join(ROOT, 'scripts', 'tool-paths.ps1')}'; Resolve-LcedaCli`]);
   const line = r.out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).pop() || '';
@@ -185,15 +233,37 @@ if (PWSH) {
 }
 
 // ── 输出 ───────────────────────────────────────────────────────────────
-console.log('');
-console.log('  ── 部署前置检查 ──');
-for (const s of oks) console.log(`  ✓ ${s}`);
-for (const s of warns) console.log(`  ! ${s}`);
-for (const s of blockers) console.log(`  ✗ ${s}`);
-console.log('');
-if (blockers.length) {
-  console.log(`  PREFLIGHT=BLOCKED  ${blockers.length} 个阻塞项 / ${warns.length} 个提醒 —— 修完再跑。`);
-  process.exit(1);
+const blockers = checks.filter((c) => c.status === 'blocker').map((c) => c.message);
+const warns = checks.filter((c) => c.status === 'warn').map((c) => c.message);
+const oks = checks.filter((c) => c.status === 'ok').map((c) => c.message);
+const exitCode = blockers.length ? 1 : 0;
+
+if (JSON_MODE) {
+  // 单行 JSON：`core/ops.mjs` 的 doctor 用 `JSON.parse` 直接读。
+  // 文本模式下的那些空行 / 缩进都不该出现在这里。
+  process.stdout.write(JSON.stringify({
+    ok: exitCode === 0,
+    exitCode,
+    at: new Date().toISOString(),
+    checks,
+    blockers,
+    warns,
+    oks,
+    node: process.versions.node,
+    root: ROOT,
+  }) + '\n');
+  process.exitCode = exitCode;
+} else {
+  console.log('');
+  console.log('  ── 部署前置检查 ──');
+  for (const s of oks) console.log(`  ✓ ${s}`);
+  for (const s of warns) console.log(`  ! ${s}`);
+  for (const s of blockers) console.log(`  ✗ ${s}`);
+  console.log('');
+  if (blockers.length) {
+    console.log(`  PREFLIGHT=BLOCKED  ${blockers.length} 个阻塞项 / ${warns.length} 个提醒 —— 修完再跑。`);
+  } else {
+    console.log(`  PREFLIGHT=OK  没有阻塞项（${oks.length} 项通过 / ${warns.length} 个提醒）`);
+  }
+  process.exitCode = exitCode;
 }
-console.log(`  PREFLIGHT=OK  没有阻塞项（${oks.length} 项通过 / ${warns.length} 个提醒）`);
-process.exit(0);

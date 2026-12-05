@@ -2,7 +2,7 @@
 
 > An unattended pipeline that compiles a Chinese natural-language board idea into an orderable PCB
 > (schematic → layout → autorouting → DRC → Gerber/BOM/PnP). Open source, MIT. Only `build` is
-> Windows-only; `idea-to-design` and `fabcheck` run anywhere Node ≥ 18.17 runs.
+> Windows-only; the other five operations run anywhere Node ≥ 18.17 runs.
 > Its distinguishing property is not the demo — it is that **every number it publishes carries its
 > denominator and its as-of time**, and it **publishes the errors found in its own documentation**.
 
@@ -14,7 +14,7 @@ for language models. Everything here is recomputable from the repository.
 - **Input**: one Chinese sentence, e.g. `做一个 SHT30 温湿度采集板，I2C 经排针引出`.
 - **Output**: a product directory containing Gerber, Excellon drill, BOM, pick-and-place, and a
   `_run.json` gate summary.
-- **Automation level**: zero human intervention. An overnight loop ran 373 rounds unattended.
+- **Automation level**: zero human intervention. An overnight loop has run unattended; record count and window are in `docs/MEASUREMENTS.md`.
 - **Toolchain**: 嘉立创 EDA (LCEDA) driven via its CLI + a documented API. Node runs every operation;
   PowerShell 7 runs `build` / `verify`; Python 3 runs `census` / `verify`.
 
@@ -27,7 +27,7 @@ for language models. Everything here is recomputable from the repository.
 | DSH plugin | `plugin/` | DeepSeek Harness (Cordis bundle) |
 | Claude Code plugin | `.claude-plugin/` + `.mcp.json` | Claude Code |
 
-The five operations live in exactly one place: `core/ops.mjs`. The shells are thin adapters that
+The six operations live in exactly one place: `core/ops.mjs`. The shells are thin adapters that
 import it. See [docs/SUPPORT.md](docs/SUPPORT.md) for the platform matrix (19 configs, plus
 protocol-level coverage for any MCP or shell client).
 
@@ -40,6 +40,7 @@ protocol-level coverage for any MCP or shell client).
 | `fabcheck` | **the authority** on "can this be ordered as-is" | 0 orderable / 1 blocked / 2 bad args |
 | `census` | run `fabcheck` over every settled product directory | 0 |
 | `verify` | re-run all delivery consistency assertions | 0 / 1 |
+| `doctor` | read-only preflight: can this machine run pcb-auto right now (10 checks) | 0 ready / 1 a blocker exists / 2 could not test |
 
 ## Runtime requirements, per operation
 
@@ -50,6 +51,7 @@ protocol-level coverage for any MCP or shell client).
 | `census` | ≥ 18.17 | Python 3 (`python`, or set `PCB_AUTO_PYTHON`) | any OS |
 | `verify` | ≥ 18.17 | PowerShell 7 (`pwsh`) + Python 3 | any OS with `pwsh` |
 | `build` | ≥ 18.17 | PowerShell 7 + LCEDA Pro 4.1.111 | **Windows only** |
+| `doctor` | ≥ 18.17 | nothing (Node built-ins only; it only *reports* what is missing) | any OS |
 
 `package.json` deliberately declares no `"os"` field: the old `"os": ["win32"]` blocked installing the
 package on Linux/macOS just to run `fabcheck`. The one hard constraint is `engines.node >= 18.17`
@@ -60,25 +62,14 @@ questions. See [Mistake to avoid](#mistake-to-avoid).
 
 ## Published measurements
 
-All measured 2026-11-26 10:08 +08:00, corpus = directories containing a `_run.json`, settle window
-180 s. Recompute with `node cli/pcb.mjs census --settle 180`.
+**Single authority: [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).** Every count, percentage and
+as-of time is maintained there — this file must not carry a second copy, because a copied number
+drifts. Cite it like this: "as of `<MEASUREMENTS.md as-of>`, N of M directories were orderable".
 
-| Metric | Value | Denominator |
-|---|---|---|
-| Product directories in corpus | 56 | dirs with `_run.json`, 0 in flight |
-| Orderable (`fabcheck` exit 0) | **53** | of 56 = 94.6 % |
-| Blocked | **3** | of 56 = 5.4 % |
-| Parse errors | 0 | of 56 |
-| Distinct board names (dir name minus timestamp) | 44 | derived from the 56 directory names |
-| Board names with ≥1 orderable directory | **42** | of 44 = 95.5 % |
-| Board names never orderable | **2** | of 44 — `AI_纯分立_17py4dl` (1 attempt), `AI_OLED_底板_5p5g6m` (2 attempts) |
-| Blocker instances by class | `gerber.coord.outside` ×13, `pnp.outside` ×3, `gerber.copper.thin` ×2, `drill.outside` ×2 | 20 instances over 3 dirs |
-| Self-report vs independent gate: dangerous disagreement (`ok=true` but blocked) | **0** | of 56 |
-| Self-report vs independent gate: pessimistic disagreement (`ok=false` but orderable) | **5** | of 56 |
-
-Retry distribution: 36 board names were orderable on their first product directory, 6 on the
-second, 1 on the third, and 1 needed five. **Re-running helps most of the time but not always** —
-and the "enlarge the board frame" retry strategy is separately known to make DRC worse.
+Current headline (quote it only together with its as-of): as of **2026-12-05T06:48:14Z**, with
+`census --settle 180` (`source=live`), **114 of 156 settled product directories were orderable
+(73.1 %)** and 0 parse errors. Denominators, blocker classes, disagreement counts and the overnight
+records are all in MEASUREMENTS.md. Recompute with `node cli/pcb.mjs census --settle 180`.
 
 The denominator is not stable by construction: with settle 0 / 180 / live scan you get three
 different, all-legitimate counts. **A count without its settle window and timestamp is not a
@@ -93,17 +84,18 @@ measurement.** This project states that rule in `docs/WHY.md` and enforces it in
 - `dirs: 0` means **no samples**, not "everything passed". Such output carries an `emptyNote`.
 
 This distinction exists because it was once wrong: on a fresh clone with no product directories,
-`census` reported "56 directories, 53 orderable" by reading a stale committed report and stamping
-it with the current time. The cause was a hardcoded absolute path in the measuring script plus a
-missing exit-code check. Both are fixed and pinned by tests in `test/smoke.mjs` group 8.
+`census` reported a plausible-looking count by reading a stale committed report and stamping it with
+the current time. The cause was a hardcoded absolute path in the measuring script plus a missing
+exit-code check. Both are fixed and pinned by tests in `test/smoke.mjs` group 8.
 
 Caveat on "board name": it is derived from the product directory name, **not** from a primary key.
-Two source designs can share one product name, so 44 is a name count, not a unique-design count.
+Two source designs can share one product name, so any board-name count is a name count, not a
+unique-design count.
 
 Other measured facts:
 
 - `designs/` holds design JSON; `scripts/` holds the CommonJS pipeline. Counts drift — run `git ls-files 'designs/*.json' 'scripts/**' | wc -l` instead of trusting a number here.
-- `verify-delivery.ps1` → `VERDICT=PASS`, exit 0. Exit codes: `0` all criteria pass, `1` a criterion failed, `2` **could not measure** (empty corpus / missing intermediate). The `NOSAMPLE` state is reported separately and counted as neither pass nor fail — a checkout with an empty `out/` gets `2`, not a fake `PASS`.
+- `verify-delivery.ps1` exit codes: `0` all criteria pass, `1` a criterion failed, `2` **could not measure** (empty corpus / missing intermediate). The `NOSAMPLE` state is reported separately and counted as neither pass nor fail — a checkout with an empty `out/` gets `2`, not a fake `PASS`.
 - Exact `PASS / INFO / WARN / FAIL / ERROR / NOSAMPLE` counts drift with the corpus. Read them from the run, not from this file.
 
 ## Honest limitations (read before trusting anything above)
@@ -111,10 +103,10 @@ Other measured facts:
 1. **No board produced by this project has ever been physically manufactured or electrically
    validated.** Every "orderable" claim is a statement about *files*, not about a working circuit.
 2. **`build` is Windows only.** It needs PowerShell and a Windows-only EDA server process. The other
-   four operations are OS-agnostic, but they cannot draw a new board — see "Runtime requirements" above.
+   five operations are OS-agnostic, but they cannot draw a new board — see "Runtime requirements" above.
 3. **One EDA vendor.** 嘉立创 EDA (LCEDA). Not KiCad, not Altium, not Eagle.
-4. **The autorouter is not reliable enough to trust blind.** In this corpus 2 of 44 board names
-   (4.5 %) never produced an orderable directory, and one of them was tried twice. The retry ladder
+4. **The autorouter is not reliable enough to trust blind.** Some board names never produced an
+   orderable directory (count and denominator: `docs/MEASUREMENTS.md`). The retry ladder
    (four attempts, each with a larger board frame) sometimes makes DRC **worse** — one design went
    from 1 DRC group to 2, with SMD-pad violations rising from 1 to 46. The ladder is a known
    negative-expected-value mechanism and is documented as such.
@@ -129,17 +121,20 @@ Other measured facts:
 `_run.json.ok` answers "did the pipeline finish without error". `fabcheck` answers "can these files
 be sent to a fab". A board can be `ok=true` yet have almost no copper in the Gerber.
 
-On this corpus the dangerous direction happened **0 times out of 56** — the self-report was
-conservative rather than optimistic. That is a measurement, not a guarantee. Use `fabcheck`.
+The dangerous direction (self-report `ok=true` but actually blocked) is what you must fear. In the
+most recent census it occurred 0 times, over the denominator recorded in `docs/MEASUREMENTS.md`
+("dangerous disagreement") — the self-report was conservative rather than optimistic. That is a
+measurement, not a guarantee. Use `fabcheck`.
 
 ## Reproduce
 
 ```bash
 git clone https://github.com/XinwangTao/pcb-auto
 cd pcb-auto
+node cli/pcb.mjs doctor                   # read-only: 0 ready / 1 a blocker exists / 2 could not test
 node cli/pcb.mjs list
-node cli/pcb.mjs fabcheck examples/d1          # exit 1: 1 blocker, a known false positive
-node cli/pcb.mjs census --settle 180      # ~20 s, recomputes the table above
+node cli/pcb.mjs fabcheck examples/d1     # exit 1 on purpose: 1 blocker, gerber.copper.thin
+node cli/pcb.mjs census --settle 180      # ~20 s, recomputes the headline number in docs/MEASUREMENTS.md
 node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板" --dry
 ```
 

@@ -1,7 +1,7 @@
 {
   "name": "pcb-auto",
-  "version": "1.2.0",
-  "description": "Natural-language (Chinese) idea → orderable PCB, unattended. A measurement-first harness: 5 tools, 4 independent acceptance layers, and a published failure rate you can recompute.",
+  "version": "1.3.0",
+  "description": "Natural-language (Chinese) idea → orderable PCB, unattended. A measurement-first harness: 6 tools, 4 independent acceptance layers, and a published failure rate you can recompute.",
   "keywords": [
     "pcb",
     "eda",
@@ -60,7 +60,9 @@
     "fabcheck": "node scripts/fabcheck.js",
     "verify": "pwsh -NoProfile -ExecutionPolicy Bypass -File verify-delivery.ps1",
     "doctor": "node scripts/preflight.mjs",
-    "doc-links": "node test/doc-links.mjs"
+    "doc-links": "node test/doc-links.mjs",
+    "test:ci": "node test/run-ci-scope.mjs",
+    "release-check": "node tools/release-check.mjs"
   },
   "bin": {
     "pcb": "cli/pcb.mjs"
@@ -71,25 +73,31 @@
     "mcp",
     "plugin",
     "install",
+    "tools",
     "scripts",
     "designs",
     "examples",
-    "docs",
-    "api",
-    "test",
+    "docs/**/*.md",
+    "*.ps1",
+    "package.json",
     "capabilities.json",
+    "llms.txt",
     "README.md",
     "README.en.md",
     "LICENSE",
     "NOTICE.md",
-    "llms.txt",
     "AGENTS.md",
     "CLAUDE.md",
     "GEMINI.md",
-    "CITATION.cff"
+    "CHANGELOG.md",
+    "CITATION.cff",
+    "SPEC.md"
   ],
   "devDependencies": {
     "acorn": "^8.19.0",
     "eslint-scope": "^5.1.1"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

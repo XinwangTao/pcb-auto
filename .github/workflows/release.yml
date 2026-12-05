@@ -1,0 +1,110 @@
+name: release
+
+# tag 触发的发布门禁：先把「发布证据包」机械校验一遍、再把整套闸门跑一遍，
+# 两关都绿才允许创建 Release 并附资产。
+#
+# 为什么门禁在 publish 之前：GitHub Release 一旦创建，下载链接就对外了。
+# 先发后审等于把未验证的结论当成已发布事实 —— 这个仓库的立场是「主张必须由
+# 可复跑的检查背书」，所以顺序只能是 verify → publish。
+#
+# 为什么 publish 只在 windows-latest：npm test 里有 7 道闸门要 pwsh 7，
+# 而本项目唯一有完整流水线的平台是 Windows。接入层由 smoke.yml 在两平台覆盖。
+#
+# 为什么这里不跑 run-all.ps1 / build / census：runner 上没有 lceda-pro，
+# 现场 EDA 构建属 deferredScope（见 docs/releases/evidence/<版本>/baseline.md）。
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: 发布证据包 + 整套闸门
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 证据文件的 git 跟踪状态由 `git ls-files` 判定，需要真实索引；
+          # 打 tag 的提交也要能被 tag 名对上 —— 不要浅克隆。
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # 与 gates.yml 同一理由：`scripts/staticcheck.js`（契约闸门）需要 acorn +
+      # eslint-scope 才能真正解析 invoke 函数体；缺了它只报「解析器不可用，本关跳过」，
+      # 也就是契约闸门静默关闭而没有任何一处会红。
+      - name: 装测试依赖（acorn / eslint-scope）
+        run: npm install --no-audit --no-fund
+
+      # 退出码 1 = 证据包有检查项不符（结论：不该发）；2 = 环境问题（没能测量）。
+      # 两种都不能继续发布。
+      - name: 发布证据包机械校验
+        run: node tools/release-check.mjs
+
+      # 公开主张（README 的闸门数量、契约、文档引用）由整套闸门验证。
+      - name: 整套闸门
+        run: npm test
+
+  publish:
+    name: 创建 Release 并附资产
+    needs: verify
+    # 只发 vX.Y.Z：预发布 tag（含 `-`，如 v1.3.0-rc.1）被拒绝，
+    # draft / prerelease 也不走这条路 —— 发布是显式动作，不靠人记得点开关。
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # 只有这一 job 需要写权限；verify 仍是只读
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # tag / package.json / 证据目录三方对账。只对账一处是不够的：
+      # 一个 tag 打在一个没改版本号的提交上时，Release 的下载地址与内容会永久错位。
+      - name: 版本三方对账（tag / package.json / 证据目录）
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag -replace '^v', ''
+          $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($pkgVersion -ne $version) {
+            throw "tag=$tag 但 package.json 的 version=$pkgVersion —— 不许给没改版本号的提交打发布 tag"
+          }
+          $evidence = "docs/releases/evidence/$tag/manifest.json"
+          if (-not (Test-Path $evidence)) { throw "缺 $evidence —— 没有证据包不许发" }
+          Write-Host "OK: tag=$tag / package.json=$pkgVersion / 证据目录=$tag"
+
+      - name: 打 tarball 与 SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          npm pack --pack-destination dist
+          if ($LASTEXITCODE -ne 0) { throw "npm pack 失败（退出码 $LASTEXITCODE）" }
+          $tarball = Get-ChildItem dist -Filter '*.tgz' | Select-Object -First 1
+          if (-not $tarball) { throw 'dist/ 里没有 tarball' }
+          $hash = (Get-FileHash $tarball.FullName -Algorithm SHA256).Hash.ToLower()
+          # sha256sum 格式（哈希 + 两个空格 + 裸文件名），且钉成 LF + 无 BOM：
+          # 下载方在 GNU coreutils / macOS shasum 上都要能直接 `-c` 校验。
+          $line = "$hash  $($tarball.Name)`n"
+          [System.IO.File]::WriteAllText((Join-Path $PWD 'dist/SHA256SUMS.txt'), $line, [System.Text.UTF8Encoding]::new($false))
+          Get-Content dist/SHA256SUMS.txt
+
+      - name: 创建 GitHub Release 并附资产
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release create $tag dist/*.tgz dist/SHA256SUMS.txt --title $tag --notes "见 CHANGELOG.md 的 [$tag] 段，以及 docs/releases/evidence/$tag/ 的四件套（baseline / test-cases / test-report / manifest）。本版验收范围以 manifest.json 的 acceptanceScope 为准。"

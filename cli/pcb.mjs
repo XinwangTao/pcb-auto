@@ -7,19 +7,27 @@
  *
  * 用法：
  *   pcb list
+ *   pcb describe build
+ *   pcb doctor
  *   pcb fabcheck out/d1
  *   pcb census --settle 180
  *   pcb idea-to-design "做一个 SHT30 温湿度采集板" --dry
  *   pcb build designs/d1.json
  *   pcb verify --skipCensus
+ *   pcb --version
  *
  * 退出码语义（稳定契约，可被脚本依赖）：
  *   0  成功 / 可下单 / 判定通过
- *   1  判定结果为「否」（不可下单、流水线失败、校验失败）—— **这是结果，不是错误**
+ *   1  判定结果为「否」（不可下单、流水线失败、校验失败、有阻塞项）—— **这是结果，不是错误**
  *   2  调用错误（参数缺失、路径不存在、环境不对）
+ *
+ * exit 2 的输出是**结构化信封**（`{ok:false, error:{code,message,detail}, nextAction}`），
+ * `error.code` 是稳定枚举：BAD_ARGS / UNKNOWN_OP / MISSING_INPUT / ENV_MISSING / NOT_A_DIR
+ * （另有 TIMEOUT / ABORTED / MEASUREMENT_FAILED 三个「没能测」的细分）。
+ * 别去正则匹配中文散文 —— 散文一改，脚本就静默失效。
  */
 
-import { OPS, dispatch, ROOT } from '../core/ops.mjs'
+import { ERROR_CODES, OPS, VERSION, dispatch, hasOp, invocationError, listContracts, opContract, ROOT } from '../core/ops.mjs'
 
 const argv = process.argv.slice(2)
 
@@ -70,17 +78,46 @@ function usage() {
     'pcb-auto · 自然语言想法 → 可下单 PCB',
     '',
     '用法： pcb <操作> [参数…] [--human]',
+    '       pcb list [--json]',
+    '       pcb describe <操作> [--human]',
+    '       pcb doctor [--human]',
+    '       pcb --version',
     '',
     '操作：',
   ]
   for (const [name, op] of Object.entries(OPS)) {
+    const a = op.access
     lines.push(`  ${name.padEnd(16)} ${op.summary}`)
+    lines.push(`      ${`[${a.effect}${a.needsEda ? ' · 需要 EDA' : ''}]`.padEnd(22)} 依赖：${a.needs.join(', ')}`)
     for (const [k, v] of Object.entries(op.args)) {
       lines.push(`      --${(k + (v.required ? '*' : '')).padEnd(14)} ${v.description || v.type}`)
     }
   }
-  lines.push('', `仓库根：${ROOT}`, '(可用环境变量 PCB_AUTO_ROOT 覆盖)', '',
+  lines.push('', `仓库根：${ROOT}`, '(可用环境变量 PCB_AUTO_ROOT 覆盖)',
+    `版本：${VERSION}（唯一真源：package.json）`, '',
     '退出码：0 通过 / 1 判定为否（结果，非错误）/ 2 调用错误')
+  return lines.join('\n')
+}
+
+/** 单个操作的完整契约（给人看）。 */
+function humanDescribe(c) {
+  const lines = [
+    `${c.name} —— ${c.summary}`,
+    `  ${c.summaryEn}`,
+    '',
+    `  副作用：${c.access.effect}    需要 EDA：${c.access.needsEda ? '是' : '否'}    幂等：${c.access.idempotent ? '是' : '否'}`,
+    `  运行时依赖：${c.access.needs.join(', ') || '（无）'}`,
+    '',
+    '  参数（* = 必填）：',
+  ]
+  const args = Object.entries(c.args)
+  if (!args.length) lines.push('    （无参数）')
+  for (const [k, v] of args) {
+    lines.push(`    --${(k + (v.required ? '*' : '')).padEnd(14)} ${String(v.type).padEnd(8)} ${v.description}`)
+  }
+  lines.push('', '  退出码：')
+  for (const [code, meaning] of Object.entries(c.access.exitCodes)) lines.push(`    ${code}  ${meaning}`)
+  lines.push('', '  可直接复制的示例：', `    ${c.example}`)
   return lines.join('\n')
 }
 
@@ -91,7 +128,7 @@ function human(opName, r) {
       return r.ok
         ? `设计 ${r.complexity}：${r.components} 器件 / ${r.connections} 连接 / ${r.nets} 网络` +
           (r.path ? `\n  已写入 ${r.path}` : '\n  (dry，未写盘)') + `\n  网络 ${r.netsList}\n  ${r.parts}`
-        : `编译被拒绝：\n${r.reason}`
+        : `编译被拒绝（exit ${r.exitCode}）：\n${r.error?.message || r.reason || ''}`
     case 'build':
       return `${r.ok ? 'PASS' : 'FAIL'}  ${r.designName || '?'}  ${r.elapsedSec ?? '?'}s` +
         `\n  DRC ${r.drcPassed ? '通过' : '未通过'}（${r.drcViolations} 条）  导出 ${r.exportsOk}/${r.exportsTotal}` +
@@ -106,54 +143,115 @@ function human(opName, r) {
         (r.selfOkTrue ? `\n  自述 ok=true：${r.selfOkTrueOk}/${r.selfOkTrue}` : '') +
         (r.blockerIds ? `\n  阻断类型：${r.blockerIds}` : '')
     case 'verify':
-      return `${r.verdict}  PASS ${r.pass} / INFO ${r.info} / WARN ${r.warn} / FAIL ${r.fail} / ERROR ${r.error}` +
+      return `${r.verdict}  PASS ${r.pass} / INFO ${r.info} / WARN ${r.warn} / FAIL ${r.fail} / ERROR ${r.errorCount}` +
         (r.failures ? `\n${r.failures}` : '')
+    case 'doctor':
+      return `${r.ok ? 'DOCTOR=OK  全部就绪' : `DOCTOR=${r.exitCode === 2 ? 'UNMEASURED（没能测）' : 'BLOCKED（有阻塞项）'}`}` +
+        `\n  ${r.okCount ?? 0} 项通过 / ${r.warnCount ?? 0} 个提醒 / ${r.blockerCount ?? 0} 个阻塞项` +
+        (r.blockers ? `\n\n阻塞项：\n  ${r.blockers.split('\n').join('\n  ')}` : '') +
+        (r.warns ? `\n\n提醒：\n  ${r.warns.split('\n').join('\n  ')}` : '') +
+        (r.error ? `\n\n${r.error.message}` : '')
     default:
       return JSON.stringify(r, null, 2)
   }
 }
 
+/** 打印 exit 2 的信封：stdout 一行 JSON（给脚本），stderr 一句人话（给人）。 */
+function failWith(envelope, stderrNote) {
+  if (stderrNote) process.stderr.write(stderrNote.endsWith('\n') ? stderrNote : stderrNote + '\n')
+  process.stdout.write(JSON.stringify(envelope) + '\n')
+  process.exit(2)
+}
+
+/** 合法操作名列表（错误信息里点名用）。 */
+const legalOps = () => Object.keys(OPS).join(' / ')
+
 const opName = argv.find((a) => !a.startsWith('-'))
 
-// 「看帮助」和「调用错误」是两件事。
+// 「看帮助 / 看版本」和「调用错误」是两件事。
 // 以前 `pcb --help` 退出 2 —— 理由是「没给操作名」。但在脚本和 CI 里
 // `pcb --help || exit 1`、`pcb --help >/dev/null || fail` 都把它当成坏掉了，
 // 而它其实完全成功了。所以：要帮助 = 成功；什么都不给 = 调用错误。
 const wantsHelp = argv.includes('--help') || argv.includes('-h') || opName === 'help'
+const wantsVersion = argv.includes('--version') || argv.includes('-V') || opName === 'version'
+
+if (wantsVersion) {
+  // 版本号只有一个真源（package.json）—— 这里不写死任何数字。
+  console.log(VERSION)
+  process.exit(0)
+}
 
 if (wantsHelp || !opName) {
   console.log(usage())
   process.exit(wantsHelp ? 0 : 2)
 }
 
+// 全局开关先摘掉，再交给各分支，否则 --human 会被当成位置参数
+const GLOBAL_FLAGS = new Set(['--human', '--json'])
+
 if (opName === 'list') {
-  // `list` 不接受任何参数。以前它直接忽略，于是 `pcb list --whatever` 退出 0 ——
+  // `list` 不接受任何参数（--human / --json 是全局开关，无副作用）。
+  // 以前它直接忽略，于是 `pcb list --whatever` 退出 0 ——
   // 唯一一个「未知开关不报错」的例外。例外会让规则变成建议。
-  const extraList = argv.slice(argv.indexOf(opName) + 1).filter((a) => a !== '--human')
+  const extraList = argv.slice(argv.indexOf(opName) + 1).filter((a) => !GLOBAL_FLAGS.has(a))
   if (extraList.length) {
-    process.stderr.write(`list 不接受参数，但收到：${extraList.join(' ')}\n`)
-    process.stdout.write(JSON.stringify({ ok: false, exitCode: 2, op: 'list', unknownArgs: extraList, reason: `list 不接受参数：${extraList.join(' ')}` }) + '\n')
-    process.exit(2)
+    failWith(
+      invocationError('BAD_ARGS', `list 不接受参数：${extraList.join(' ')}`,
+        { op: 'list', unknownArgs: extraList },
+        'list 只列操作；要看单个操作的完整契约用 pcb describe <操作>'),
+      `list 不接受参数，但收到：${extraList.join(' ')}`,
+    )
   }
-  const table = Object.entries(OPS).map(([n, o]) => ({
-    name: n,
-    summary: o.summary,
-    summaryEn: o.summaryEn,
-    args: Object.fromEntries(Object.entries(o.args).map(([k, v]) => [k, {
-      type: v.type, required: Boolean(v.required), description: v.description,
-    }])),
-  }))
-  console.log(JSON.stringify({ ok: true, root: ROOT, ops: table }, null, 2))
+  // 表驱动：list 与 describe 都从 opContract 取，不存在两份定义。
+  console.log(JSON.stringify({ ok: true, root: ROOT, version: VERSION, ops: listContracts() }, null, 2))
   process.exit(0)
 }
 
-if (!OPS[opName]) {
-  process.stderr.write(`未知操作：${opName}\n\n${usage()}\n`)
-  process.exit(2)
+if (opName === 'describe') {
+  const rest = argv.slice(argv.indexOf(opName) + 1).filter((a) => !GLOBAL_FLAGS.has(a))
+  const humanMode = argv.includes('--human')
+  if (!rest.length) {
+    failWith(
+      invocationError('BAD_ARGS', 'describe 需要操作名', { op: 'describe', available: Object.keys(OPS) },
+        `用法：pcb describe <操作>，合法操作：${legalOps()}`),
+      `describe 需要操作名。合法操作：${legalOps()}`,
+    )
+  }
+  if (rest.length > 1) {
+    failWith(
+      invocationError('BAD_ARGS', `describe 只接受一个操作名：${rest.join(' ')}`,
+        { op: 'describe', received: rest },
+        '一次看一个：pcb describe <操作>'),
+      `describe 只接受一个操作名，收到：${rest.join(' ')}`,
+    )
+  }
+  // 未知操作 ⇒ exit 2 + 列出合法 op。**大小写敏感**：
+  // `describe Build` 不是 `build`，不能「顺手」匹配 —— 否则调用方的拼写错误
+  // 会被静默修好，而真正的契约（操作名是稳定枚举）就没人遵守了。
+  const contract = opContract(rest[0])
+  if (!contract) {
+    failWith(
+      invocationError('UNKNOWN_OP', `未知操作：${rest[0]}`,
+        { op: rest[0], available: Object.keys(OPS) },
+        `合法操作：${legalOps()}（操作名区分大小写，例如 build 不是 Build）`),
+      `未知操作：${rest[0]}\n合法操作：${legalOps()}`,
+    )
+  }
+  console.log(humanMode ? humanDescribe(contract) : JSON.stringify(contract, null, 2))
+  process.exit(0)
 }
 
-// 全局开关先摘掉，再解析操作参数，否则 --human 会被当成位置参数
-const GLOBAL_FLAGS = new Set(['--human'])
+if (!hasOp(opName)) {
+  // 必须用 own property 判断：`OPS['constructor']` / `OPS['toString']` 会从
+  // Object.prototype 上取到函数 —— 那些名字不是操作，不能退 0。
+  failWith(
+    invocationError('UNKNOWN_OP', `未知操作：${opName}`,
+      { op: opName, available: Object.keys(OPS) },
+      `用 pcb list 看全部操作，pcb describe <操作> 看单个契约`),
+    `未知操作：${opName}\n\n${usage()}`,
+  )
+}
+
 const rest = argv.slice(argv.indexOf(opName) + 1).filter((a) => !GLOBAL_FLAGS.has(a))
 const { out, unknown } = parseArgs(rest, OPS[opName].args)
 if (unknown.length) {
@@ -173,7 +271,13 @@ if (unknown.length) {
   }
   msg.push(`  ${opName} 支持的参数：${mine.length ? mine.map((k) => '--' + k).join(' ') : '（无，只接受位置参数）'}`)
   process.stderr.write(msg.join('\n') + '\n')
-  process.stdout.write(JSON.stringify({ ok: false, exitCode: 2, op: opName, unknownArgs: unknown, reason: `不认识的参数：${unknown.join(' ')}` }) + '\n')
+  // 旧字段 `unknownArgs` 保留：已有闸门（test/smoke.mjs）按它断言「--dry 没被吞掉」。
+  process.stdout.write(JSON.stringify({
+    ...invocationError('BAD_ARGS', `不认识的参数：${unknown.join(' ')}`,
+      { op: opName, unknownArgs: unknown, acceptedArgs: mine },
+      `去掉这些参数，或改用支持它们的操作；pcb describe ${opName} 看完整契约`),
+    unknownArgs: unknown,
+  }) + '\n')
   process.exit(2)
 }
 
@@ -186,7 +290,16 @@ try {
   const code = Number.isInteger(result.exitCode) ? result.exitCode : (result.ok === false ? 1 : 0)
   process.exit(code)
 } catch (e) {
+  // 操作自身抛错 = 「没能测」（exit 2），不是「结论为否」。
+  // 带稳定 code 的（UNKNOWN_OP 等）原样透传；其余归 MEASUREMENT_FAILED。
+  const known = e && typeof e.code === 'string' && Object.prototype.hasOwnProperty.call(ERROR_CODES, e.code)
+  const envelope = invocationError(
+    known ? e.code : 'MEASUREMENT_FAILED',
+    String(e && e.message ? e.message : e),
+    known ? { op: opName } : { op: opName, stack: String(e && e.stack ? e.stack : '').split('\n').slice(0, 5).join('\n') },
+    known ? `用 pcb describe ${opName} 核对参数` : '这是操作自身抛错，不是判据没过；带着这条消息报 issue',
+  )
   process.stderr.write(`[error] ${e && e.message ? e.message : e}\n`)
-  process.stdout.write(JSON.stringify({ ok: false, exitCode: 2, error: String(e && e.message ? e.message : e) }) + '\n')
+  process.stdout.write(JSON.stringify(envelope) + '\n')
   process.exit(2)
 }

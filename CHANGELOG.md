@@ -5,6 +5,96 @@
 > 每条都尽量给出**可复算的依据**（闸门名、提交、或仓库内的探针文档）。
 > 没有依据的结论不写进来 —— 那是口号，不是记录。
 
+## [v1.3.0] — 2026-12-05
+
+主题：**把「能跑」升级成「可交付」—— 能力状态页、数字单一权威、发布证据包、
+一键安装、Agent Skill 包，以及契约层的 typed action。**
+本版**不含**现场 EDA 构建验收（延期到 follow-up，见 `docs/releases/evidence/v1.3.0/`）。
+
+### 新增
+
+- **`doctor` 成为第 6 个 op**（`core/ops.mjs`）：此前 `scripts/preflight.mjs` 是孤儿脚本，
+  CLI / MCP / 插件三个接入层都**调不到**它 —— 换机器时最需要的那条自检，恰好是唯一
+  没接进契约的。现在它走同一张 `OPS` 表，退出码沿用 `0 就绪 / 1 有阻塞项 / 2 没能测`。
+  本机读数：`pcb doctor` 退出 `0`（7 通过 / 3 提醒）；模拟无 EDA 时退出 `1` 且恰好 1 个阻塞。
+- **typed action 的骨架**（`core/ops.mjs`）：每个 op 带 `access` 元数据 ——
+  `effect`（read/write/spawn）、`needsEda`、`needs`（运行时依赖）、`exitCodes`（三态含义）、
+  `idempotent`。`pcb list` 输出它，`pcb describe <op>` 打印单个 op 的完整契约；
+  未知 op 退出 `2` 并列出合法集合。这张表**驱动** `list` / `describe` / MCP `tools/list` 的
+  `readOnlyHint`，不是三处各写一份。
+- **结构化错误信封**：`{"ok":false,"error":{"code","message","detail"},"nextAction"}`。
+  稳定枚举 `BAD_ARGS` / `UNKNOWN_OP` / `MISSING_INPUT` / `ENV_MISSING` / `NOT_A_DIR`。
+  `ENV_MISSING` 归退出 `2`（没能测），不是 `1`（结论为否）—— 两者处置相反。
+- **`docs/STATUS.md`**：五态词表（`verified` / `limited` / `not-run` / `failed` /
+  `not-applicable`）+ 逐能力证据与边界。**`not-run` 不是通过**。
+- **`docs/MEASUREMENTS.md`**：全部实测数字的**唯一权威页**（分母 + settle 窗口 + as-of +
+  复算命令）。README / `llms.txt` / MCP `instructions` 改为引用它，不再各抄一份。
+- **`docs/README.md`**（文档导航，两张表）、**`docs/FEATURES.md`**（能力清单与「明确不做」）、
+  **`docs/concepts.md`**（概念表）、**`docs/cli/README.md`**（6 个 op 的契约参考）、
+  **`docs/AGENT-ENTRY.md`**（接入方式与自检命令）。
+- **发布证据包**：`docs/releases/evidence/v1.3.0/` 四件套（`baseline.md` / `test-cases.md` /
+  `test-report.md` / `manifest.json`），manifest 里冻结三份 md 的 SHA256。
+  `tools/release-check.mjs` 机械核对：四处版本一致、CHANGELOG 有本版段、四件套齐、
+  哈希逐字节相符、用例行 `ID | 结果 | ≥30 字符证据`、证据文件已入库。
+  **发布需 `result` 与 `independentReview` 都为 `pass`** —— 独立复核不能自签。
+- **一键安装**：`install/install.ps1` / `install/install.sh` ——
+  **先取 `SHA256SUMS.txt` 逐资产校验，通过才解包替换**；装完做版本对账（`list` 能跑、
+  版本与校验和一致才算成功）；`PCB_AUTO_PRESERVE=1` 保留本地改动。
+  `tools/pack-release.mjs` 打白名单包（确定性 ustar+gzip，零第三方依赖）。
+- **Agent Skill 包**：`.agents/skills/pcb-auto/`（入口 93 行 + 5 个 references：
+  `contracts` / `pitfalls` / `gates` / `environments` / `examples`）。
+  任何支持 Agent Skills 的客户端可直接加载，不必先读 151 行 `AGENTS.md`。
+- **`.github/workflows/release.yml`**：`push: tags: v*` 触发，先 `release-check` + `npm test`，
+  再用 `if:` 条件挡住 draft / prerelease / 含 `-` 的 tag，最后附资产（tarball + `SHA256SUMS.txt`）。
+- **`.claude-plugin/marketplace.json`**：`install/install.mjs` 一直教用户
+  `/plugin marketplace add`，但清单文件从来不存在 —— 那条路径一直是坏的。
+- **两个 issue 表单**（`gate-failure` / `capability-gap`），必填「命令 + 退出码 + 已排查」，
+  把「无法复算的报告」挡在门外。
+
+### 修复
+
+- **闸门范围与工作树的歧义**（`test/_git.mjs` + 3 道闸门）：
+  闸门默认扫「已跟踪 ∪ 未跟踪」，这在脏工作树上会红，而红的原因可能是**别人的在飞中间
+  产物**，于是出现「本地红、CI 绿」—— 人分不清是哪一种。新增
+  `PCB_AUTO_GATE_SCOPE=tracked`（只检查已跟踪 = 复现 CI 在干净 clone 上的行为）与
+  `npm run test:ci`。**关键在它打印被跳过的未跟踪文件数量**：少看了多少，输出里写着；
+  `npm test` 的默认口径没有被改松；不认识的值退 `2` 不猜。
+- **`mcp/server.mjs` 的 `serverInfo.version` 写死 `1.0.0`**，而包是 `1.2.0`。
+  现在版本从 `package.json` 读，全仓单一真源。
+- **MCP `instructions` 与 `llms.txt` 里的数字过期两版**（56 / 53，实际是 156 / 114）。
+- **`npm pack` 打的是源码快照**：`files` 含 `test/ scripts/ designs/ api/`，tarball
+  6.4 MB / 589 文件。收敛到「跑得起来所需」并加 `.npmignore`：
+  **1.9 MB / 429 文件**（打包 / 解包 5.5 MB）。
+- **版本号有四处副本**（`package.json` / `.claude-plugin/plugin.json` /
+  `plugin/package.json` / `CITATION.cff`），此前靠人工同步。现在由 `release-check` 机械对账。
+- **`video/film-v2/edit/assemble.py` 的 docstring** 里有 `\:` 无效转义，Python 3.12+ 会告警，
+  语法闸门把它判成真错 —— 改成 raw string。
+
+### 证据
+
+- `node cli/pcb.mjs census --settle 180` → `2026-12-05T06:48:14Z` / `source=live`：
+  **156 目录 → 114 可打样（73.1 %）/ 42 有阻断（26.9 %）/ 0 解析错**；其中 1 个在飞
+  （同刻磁盘 157）。危险方向分歧 **0 / 106**。
+- `node test/cli-contract.mjs` → 25 项全过（含大小写 / `__proto__` / `constructor` 三类负样本）。
+- `node test/plugin-harness.mjs` → 10 项全过；`node test/mutants.mjs` → 16/16 命中，
+  覆盖 15/72 = 20.8 %（自打印分母）。
+- `node tools/release-check.mjs` → 三份 md 的 SHA256 与 manifest 逐字节相符；
+  拿掉 `independentReview` 的 `pass` 它会红（证明这道门禁不是装饰）。
+- `pwsh -File install/install.ps1 -Check -From dist` → `check passed` / 退出 `0`；
+  篡改 `SHA256SUMS.txt` 一行后 → 退出 `1`（负样本真红）。
+- 全量 `npm test`：34 道闸门，约 6–7 分钟；`npm run test:ci` 是同一套的 CI 范围复现。
+
+### 已知限制（本版未解）
+
+- **没有任何一块板被制造过。** 所有「可打样」都是文件层面的判断。
+- `build` 仍只支持 Windows + 嘉立创 EDA Pro 4.1.111；其余 5 个 op 跨平台。
+- `fabcheck` 仍不做自己的电气 DRC（间距/短路/连通性归 EDA DRC + `scripts/verify-drc.js`，
+  两者合取才是「能下单」）。
+- 同一设计多次运行的 DRC 结论**不可完全复现**。
+- **本版无现场 EDA 构建验收**（`acceptanceScope: delivery-engineering`，
+  `deferredScope: live-eda-build`）；`docs/releases/evidence/v1.3.0/manifest.json` 里写明。
+- `install.sh` 只在 Windows 的 Git Bash 跑过，未上 macOS / Linux 真机。
+
 ## [v1.2.0] — 2026-12-03
 
 主题：**批处理不再能把自己打死 —— 并发有上限、超时杀整棵树、临时板可清理。**

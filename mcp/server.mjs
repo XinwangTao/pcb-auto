@@ -16,27 +16,24 @@
  */
 
 import { createInterface } from 'node:readline'
-import { OPS, dispatch, ROOT } from '../core/ops.mjs'
+import { OPS, VERSION, dispatch, hasOp, toJsonSchema, ROOT } from '../core/ops.mjs'
 
 const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
 const LATEST = SUPPORTED_VERSIONS[0]
-const SERVER_INFO = { name: 'pcb-auto', title: 'PCB Auto', version: '1.0.0' }
+// 版本号**只有一个真源**：仓库根 package.json（core 导出的 VERSION 就是它）。
+// 这里写死过一个 `'1.0.0'`，而 package.json 是 `1.2.0` —— 客户端看到的是一个
+// 不存在的版本，且没有任何闸门会红。
+const SERVER_INFO = { name: 'pcb-auto', title: 'PCB Auto', version: VERSION }
 
 /** @param {string} s */
 const log = (s) => process.stderr.write(`[pcb-auto] ${s}\n`)
 
-/** 把 core 的参数声明翻译成 JSON Schema（MCP 要的是 JSON Schema，不是自定义 DSL）。 */
-function inputSchema(op) {
-  const properties = {}
-  const required = []
-  for (const [k, v] of Object.entries(op.args)) {
-    properties[k] = { type: v.type === 'integer' ? 'integer' : v.type, description: v.description || '' }
-    if (v.required) required.push(k)
-  }
-  const s = { type: 'object', properties, additionalProperties: false }
-  if (required.length) s.required = required
-  return s
-}
+/**
+ * 把 core 的参数声明翻译成 JSON Schema。
+ * 实现只有一份（`core/ops.mjs` 的 `toJsonSchema`）—— MCP 和 DSH 插件都转发它。
+ * @param {any} op
+ */
+const inputSchema = (op) => toJsonSchema(op.args)
 
 /** @param {string} name @param {any} op */
 function toolDef(name, op) {
@@ -45,7 +42,13 @@ function toolDef(name, op) {
     title: op.summary,
     description: `${op.summary}\n\n${op.summaryEn}`,
     inputSchema: inputSchema(op),
-    annotations: { readOnlyHint: name === 'fabcheck' || name === 'census' || name === 'verify', openWorldHint: false },
+    // annotations 由 access 元数据驱动（不再手写一份开关）：
+    //   read = 只读；write / spawn = 有副作用。idempotentHint 同理。
+    annotations: {
+      readOnlyHint: op.access.effect === 'read',
+      idempotentHint: op.access.idempotent,
+      openWorldHint: false,
+    },
   }
 }
 
@@ -69,7 +72,7 @@ const fail = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, me
 
 const INSTRUCTIONS = `pcb-auto 把「一句中文想法」变成「一块能下单的 PCB」。
 
-五个工具的正确用法，以及三个**必须**知道的约束：
+六个工具的正确用法，以及三个**必须**知道的约束：
 
 1. 顺序是 idea → build → fabcheck。不要跳过 fabcheck。
 2. **判断能不能下单只能用 pcb_fabcheck 的退出码，不能用 build 返回的 ok。**
@@ -78,15 +81,28 @@ const INSTRUCTIONS = `pcb-auto 把「一句中文想法」变成「一块能下�
 3. 一块板最多试 4 次，每次换更大的板框。实测更大的板框**经常更差**，
    所以第 3、4 次失败后应当停止并如实报告，不要无限重试。
 
+没有 EDA 的机器上 \`pcb_build\` 不可用（工具描述里 needsEda 就是它）；
+\`pcb_doctor\` 是只读自检，能一条命令说清这台机器缺什么（退出码 0 就绪 / 1 有阻塞项 / 2 没能测）。
+
+失败时看 structuredContent.error.code（稳定枚举）而不是散文：
+BAD_ARGS / UNKNOWN_OP / MISSING_INPUT / ENV_MISSING / NOT_A_DIR，
+另有 TIMEOUT / ABORTED / MEASUREMENT_FAILED 三个「没能测」的细分。
+**exit 2 = 没能测（去修环境或参数），exit 1 = 有结论且结论为否（去修板子/设计）——
+两者处置相反，别混。**
+
 数据口径：所有涉及数量的回答都必须带上它是**哪一次、哪个时刻**的数字。
-同一个语料用不同 settle 窗口会得到 56 / 55 / 54 三个都成立的目录数，
+同一个语料用不同 settle 窗口会得到三个**都成立**的目录数，
 所以引用时必须说明分母和时刻，否则这个数字没有意义。
 
-已知事实（截至 2026-11-26，可自行用 pcb_census 复核）：
-- 56 个已沉淀产物目录：53 可打样，3 有阻断。
+已知事实（截至 2026-12-05T06:48:14Z，\`settle=180\`，\`source=live\`，可自行用 pcb_census 复核）：
+- 156 个产物目录（其中 1 个在飞；同一时刻磁盘上是 157 个）：114 可打样（73.1 %），42 有阻断（26.9 %），0 解析错。
+- 自评 ok=true 的 106 个里，**危险方向分歧 0 个 / 106**（自评通过但其实不可下单）。
 - **没有任何一块板被真正制造过。** 全部结论都是「文件层面可打样」。
 - 从零画板（pcb_build）只有 Windows + 嘉立创 EDA 一条技术路线；pcb_idea_to_design /
-  pcb_fabcheck / pcb_census 不依赖 Windows（Node ≥ 18.17；census 另需 Python 3）。`
+  pcb_fabcheck / pcb_census 不依赖 Windows（Node ≥ 18.17；census 另需 Python 3）。
+
+数字的唯一权威页是仓库的 docs/MEASUREMENTS.md —— 这里只给一组带时刻的读数，
+不要把它当成常数：重跑 pcb_census 会得到新的一组。`
 
 /** @param {any} msg */
 async function handle(msg) {
@@ -125,7 +141,13 @@ async function handle(msg) {
     case 'tools/call': {
       const name = params && params.name
       const opName = NAME_TO_OP.get(name)
-      if (!opName) { fail(id, -32602, `未知工具：${name}`); return }
+      if (!opName || !hasOp(opName)) {
+        // 未知工具是**协议层**错误（JSON-RPC -32602），不是 exit 2 的业务结果：
+        // 业务结果（0/1/2）只能出现在 result 里，否则客户端会把「工具名拼错」
+        // 读成「板子有问题」。
+        fail(id, -32602, `未知工具：${name}（可用：${TOOLS.map((t) => t.name).join(', ')}）`)
+        return
+      }
 
       const ctrl = new AbortController()
       if (id !== undefined) inflight.set(id, ctrl)

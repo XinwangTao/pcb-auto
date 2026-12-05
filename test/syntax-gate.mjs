@@ -54,7 +54,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { gitLines } from './_git.mjs'
+import { gitLines, untrackedFileLines } from './_git.mjs'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
@@ -91,7 +91,7 @@ function trackedFiles() {
   // 从没被解析过 —— 其中 4 个就是闸门自己。
   // `doc-refs.mjs` 早就因为同样的理由把未跟踪文件算进来了。
   const tracked = gitLines(['ls-files', '-z'], { root: ROOT, nul: true })
-  const untracked = gitLines(['ls-files', '-o', '--exclude-standard', '-z'], { root: ROOT, nul: true })
+  const untracked = untrackedFileLines(['ls-files', '-o', '--exclude-standard', '-z'], { root: ROOT, nul: true })
   return [...new Set([...tracked, ...untracked])]
 }
 

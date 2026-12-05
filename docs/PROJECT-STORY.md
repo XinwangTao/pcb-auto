@@ -41,7 +41,7 @@ JS API 与 CLI 完成，并与流水线**自己的 DRC、独立 DRC 复核、独
 ## AI 是怎么"操作软件"的
 
 ```
-core/ops.mjs        ← 唯一实现：5 个操作
+core/ops.mjs        ← 唯一实现：6 个操作（含只读自检 doctor）
   ├── cli/pcb.mjs       CLI 薄壳（零依赖）
   ├── mcp/server.mjs    MCP stdio 薄壳
   └── plugin/index.js   DSH Cordis bundle 薄壳

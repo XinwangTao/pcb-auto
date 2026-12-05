@@ -1,7 +1,7 @@
 /**
  * pcb-auto · 唯一的一层实现
  *
- * 五个操作，纯 async 函数，不依赖任何框架、协议或 SDK。
+ * 六个操作（含只读自检 `doctor`），纯 async 函数，不依赖任何框架、协议或 SDK。
  * CLI / MCP / DSH 插件都是这一层的薄壳 —— 一层实现，三种外壳。
  *
  * 为什么用 `.mjs`：仓库根的 package.json 没有 `"type": "module"`（因为 `scripts/*.js` 全是
@@ -17,14 +17,37 @@ import { killTree, spawnTree } from './proc-utils.mjs'
 import { buildLimiter, censusLimiter, limiterStats } from './build-semaphore.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-/** 仓库根：core/ 的上一级。`PCB_AUTO_ROOT` 可以覆盖。 */
-export const ROOT = resolve(process.env.PCB_AUTO_ROOT || join(HERE, '..'))
+/** 仓库自身的位置：`core/` 的上一级。版本号只从这里读，不受 `PCB_AUTO_ROOT` 影响。 */
+const REPO = resolve(join(HERE, '..'))
+/** 操作根：默认就是 REPO。`PCB_AUTO_ROOT` 可以覆盖（测试 / 换机部署）。 */
+export const ROOT = resolve(process.env.PCB_AUTO_ROOT || REPO)
 
 const CAP = 48 * 1024
 const DEFAULT_TIMEOUT = 45 * 60 * 1000
 
 /** 当前时间戳，ISO 8601 本地时区。所有输出都带它 —— 一个没有时刻的数字不是记录。 */
 const now = () => new Date().toISOString()
+
+/**
+ * 仓库版本号：**唯一真源是根 `package.json`**。
+ *
+ * 不许在任何地方再写一份。两份版本号一定会漂，而漂开的时候没有任何闸门会红 ——
+ * 真实缺陷（2026-12-05 实测）：`mcp/server.mjs` 的 `serverInfo.version` 写死 `1.0.0`，
+ * 而 `package.json` 是 `1.2.0`。MCP 客户端看到的是一个不存在的版本，且没人会发现。
+ *
+ * 读不到时**不猜**：`'0.0.0-unknown'` 一眼就能看出「这份检出坏了」，
+ * 而 `'0.0.0'` 会被当成一个真版本号发布出去。
+ */
+export const VERSION = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'))
+    if (pkg && typeof pkg.version === 'string' && /^\d+\.\d+\.\d+/.test(pkg.version)) return pkg.version
+  } catch {
+    // 落到下面的 unknown：读不到 package.json 是「这份检出不完整」，
+    // 不是「版本是 0」—— 两者不能共用一个值。
+  }
+  return '0.0.0-unknown'
+})()
 
 /**
  * 跑一个子进程，捕获有界输出。
@@ -395,7 +418,11 @@ function countRunDirs(root) {
 export async function ideaToDesign(args, opt = {}) {
   const root = opt.root || ROOT
   if (!args || typeof args.idea !== 'string' || !args.idea.trim()) {
-    return { ok: false, exitCode: 2, at: now(), reason: '必须给一个非空的 idea（中文想法）' }
+    // 调用错误（exit 2）走结构化信封：`code` 是稳定枚举，调用方按它分支。
+    // 注意这里是 2 不是 1 —— 「参数没给」不是「想法被拒绝」，两者处置相反。
+    return invocationError('BAD_ARGS', '必须给一个非空的 idea（中文想法）',
+      { arg: 'idea', received: args && typeof args.idea === 'string' ? args.idea : typeof args?.idea },
+      '把一个中文想法作为第一个位置参数传进来，例如：pcb idea-to-design "做一个 SHT30 温湿度采集板" --dry')
   }
   const argv = [join(root, 'scripts', 'idea2design.js'), args.idea]
   if (args.out) argv.push('-o', resolve(root, args.out))
@@ -437,11 +464,22 @@ export async function ideaToDesign(args, opt = {}) {
 export async function build(args, opt = {}) {
   const root = opt.root || ROOT
   if (!args || typeof args.design !== 'string' || !args.design.trim()) {
-    return { ok: false, exitCode: 2, at: now(), runDir: '', detail: '必须给 design（设计 JSON 路径）' }
+    return {
+      ...invocationError('BAD_ARGS', '必须给 design（设计 JSON 路径）', { arg: 'design' },
+        '传一个设计 JSON 的路径，例如：pcb build designs/gen-sht30.json'),
+      // 旧字段保留：`runDir` 缺席本身就是一条断言（smoke 用它证明「没开工」）。
+      runDir: '',
+      detail: '必须给 design（设计 JSON 路径）',
+    }
   }
   const design = resolve(root, args.design)
   if (!existsSync(design)) {
-    return { ok: false, exitCode: 2, at: now(), runDir: '', detail: `设计文件不存在：${design}` }
+    return {
+      ...invocationError('MISSING_INPUT', `设计文件不存在：${design}`, { design, root },
+        '先跑 pcb idea-to-design "<中文想法>" 生成设计 JSON，或检查路径拼写'),
+      runDir: '',
+      detail: `设计文件不存在：${design}`,
+    }
   }
 
   const lock = readLock(root)
@@ -498,6 +536,14 @@ export async function build(args, opt = {}) {
     // 而真相是「这一轮没能测完」。按契约归到 2（没能运行/没能测）。
     exitCode: (r.timedOut || r.aborted) ? 2 : (typeof r.code === 'number' ? r.code : 2),
     at: now(),
+    // 连 pwsh 都没起来 = ENV_MISSING。**必须是 2**（没能测），不是 1（结论为否）——
+    // 这两者处置相反：一个去装依赖，一个去修板子。
+    ...(notStarted
+      ? {
+        error: { code: 'ENV_MISSING', message: notStarted, detail: { bin: pwshBin() } },
+        nextAction: '装 PowerShell 7（winget install Microsoft.PowerShell），或用 PCB_AUTO_PWSH 指向 pwsh.exe',
+      }
+      : {}),
     runDir: runDir || '',
     designName: (j && j.designName) || '',
     strategy: (all.match(/策略[=:]\s*(\S+)/) || [])[1] || '',
@@ -529,12 +575,36 @@ export async function build(args, opt = {}) {
  */
 export async function fabcheck(args, opt = {}) {
   const root = opt.root || ROOT
+  // exit 2 的所有分支都带稳定 `error.code`，同时保留旧字段（`orderable` / `raw` / `blockers`）：
+  // 已有闸门和文档按旧形状读，语义没变 —— 变的只是「失败为什么失败」现在能机器判。
+  const legacy = { orderable: false, dir: '', blockerCount: 0, warningCount: 0, blockers: '' }
   if (!args || typeof args.dir !== 'string' || !args.dir.trim()) {
-    return { orderable: false, exitCode: 2, at: now(), dir: '', blockerCount: 0, warningCount: 0, blockers: '', raw: '必须给 dir（产物目录）' }
+    return {
+      ...invocationError('BAD_ARGS', '必须给 dir（产物目录）', { arg: 'dir' },
+        '传一个产物目录，例如：pcb fabcheck examples/d1'),
+      ...legacy,
+      raw: '必须给 dir（产物目录）',
+    }
   }
   const dir = resolve(root, args.dir)
   if (!existsSync(dir)) {
-    return { orderable: false, exitCode: 2, at: now(), dir, blockerCount: 0, warningCount: 0, blockers: '', raw: `目录不存在：${dir}` }
+    return {
+      ...invocationError('MISSING_INPUT', `目录不存在：${dir}`, { dir, root },
+        '先跑 pcb build <设计.json> 产出目录，或检查路径拼写（相对路径按仓库根解析）'),
+      ...legacy,
+      dir,
+      raw: `目录不存在：${dir}`,
+    }
+  }
+  if (!statSync(dir).isDirectory()) {
+    // 传了一个文件：这不是「不可下单」，是「调用错了」。两者处置相反，所以是 2。
+    return {
+      ...invocationError('NOT_A_DIR', `不是一个目录：${dir}`, { path: dir },
+        'fabcheck 要的是产物目录（含 _run.json 的那一层），不是单个文件'),
+      ...legacy,
+      dir,
+      raw: `不是一个目录：${dir}`,
+    }
   }
   const r = await run(nodeBin(), [join(root, 'scripts', 'fabcheck.js'), dir],
     { cwd: root, signal: opt.signal, timeoutMs: 2 * 60 * 1000 })
@@ -572,14 +642,18 @@ export async function census(args = {}, opt = {}) {
   // 失败也用同一个形状返回：`source: 'none'`。
   // 不这么做的后果是调用方得先判断「这个对象里到底有没有 source 字段」才能分支，
   // 而漏判就会把 undefined 当成一个正常取值（这个坑在 CI 上真踩到过）。
-  const fail = (reason, raw) => ({
-    ok: false, exitCode: 2, at: now(), source: 'none', reason,
+  //
+  // 另外补 `error.code`：所有 exit 2 的分支都要能机器判「是哪一类没能测」，
+  // 而不是让调用方去正则匹配中文散文（散文一改，调用方就静默失效）。
+  const fail = (code, reason, raw) => ({
+    ...invocationError(code, reason, { script, python: pythonBin() }),
+    source: 'none', reason,
     dirs: 0, fabOk: 0, blocked: 0, parseErrors: 0, inFlight: 0,
     raw: raw ?? '', reportPath: '',
   })
 
   if (!existsSync(script)) {
-    return fail('找不到量具', `找不到量具：${script}\n（out/_probe/ 是随仓库发布的，若缺失说明克隆不完整）`)
+    return fail('MISSING_INPUT', '找不到量具', `找不到量具：${script}\n（out/_probe/ 是随仓库发布的，若缺失说明克隆不完整）`)
   }
 
   // 记下跑之前的 mtime。跑完如果它没变，说明脚本**没有写出新结果**，
@@ -598,7 +672,7 @@ export async function census(args = {}, opt = {}) {
   try {
     release = await censusLimiter.acquire({ signal: opt.signal })
   } catch {
-    return fail('调用在等待普查并发名额时被取消 —— 没有拉起任何子进程（这是期望行为，不是失败）', '')
+    return fail('ABORTED', '调用在等待普查并发名额时被取消 —— 没有拉起任何子进程（这是期望行为，不是失败）', '')
   }
   const queueMs = Date.now() - queueT0
 
@@ -618,11 +692,23 @@ export async function census(args = {}, opt = {}) {
   const failed = {
     ok: false,
     // 超时/取消 = 「没能测」，不是「测出来是否」。退出码 1 会被读成后者。
-    exitCode: (r.timedOut || r.aborted)
-      ? 2
-      : (typeof r.code === 'number' && r.code !== 0 ? r.code : 2),
+    // 量具自己退出非 0 也不是「结论为否」—— 它连结论都没给出来，所以同样是 2。
+    exitCode: 2,
     at: now(),
     source: 'none',
+    // 四类「没能测」各自的 code：超时 / 取消 / 缺依赖 / 量具自己崩了。
+    // 处置不同（等一等 / 重来 / 装 python / 修量具），所以必须能机器区分。
+    error: {
+      code: r.timedOut ? 'TIMEOUT' : (r.aborted ? 'ABORTED' : (r.code === null ? 'ENV_MISSING' : 'MEASUREMENT_FAILED')),
+      message: r.timedOut
+        ? '量具超时（超过时限），已杀整棵进程树'
+        : (r.aborted ? '调用被取消，已杀整棵进程树'
+          : (r.code === null ? `量具没能启动（${py}）` : `量具退出码 ${r.code}`)),
+      detail: { python: py, exitCode: r.code, timedOut: Boolean(r.timedOut), aborted: Boolean(r.aborted) },
+    },
+    ...(r.code === null
+      ? { nextAction: '装 Python 3，或用 PCB_AUTO_PYTHON 指向 python 可执行文件；census 需要它' }
+      : {}),
     reason: r.timedOut
       ? '量具超时（超过时限），已杀整棵进程树'
       : (r.aborted ? '调用被取消，已杀整棵进程树'
@@ -751,6 +837,7 @@ export async function verify(args = {}, opt = {}) {
   const r = await run(pwshBin(), argv, { cwd: root, signal: opt.signal, timeoutMs: 20 * 60 * 1000 })
   const all = r.out + '\n' + r.err
   const line = /PASS\s+(\d+)\s+INFO\s+(\d+)\s+WARN\s+(\d+)\s+FAIL\s+(\d+)\s+ERROR\s+(\d+)/.exec(all)
+  const notStarted = explainNotStarted(r, PWSH_WHAT)
   return {
     ok: r.code === 0,
     exitCode: typeof r.code === 'number' ? r.code : 2,
@@ -760,14 +847,237 @@ export async function verify(args = {}, opt = {}) {
     info: line ? Number(line[2]) : 0,
     warn: line ? Number(line[3]) : 0,
     fail: line ? Number(line[4]) : 0,
-    error: line ? Number(line[5]) : 0,
+    // 【字段改名，2026-12-05】原来叫 `error`（判据自己崩了的条数），
+    // 现在 `error` 这个键被 exit 2 的结构化信封占用了 —— 同一个键不能既是数字又是对象。
+    // 语义没变：ERROR 行 = 判据执行时自己抛错。
+    errorCount: line ? Number(line[5]) : 0,
     // 「没能测量」单独一个数。少了它，`fail: 0` 会被读成「全都过了」——
     // 而在一个还没有产物的克隆里，真相是「一条判据都没跑成」。
     nosample: (all.match(/NOSAMPLE\s+(\d+)/) || [])[1] ? Number((all.match(/NOSAMPLE\s+(\d+)/) || [])[1]) : 0,
     failures: (all.match(/\[(?:FAIL|ERROR)\][^\n]*/g) || []).slice(0, 12).join('\n'),
+    // 连 pwsh 都没起来 = ENV_MISSING，退出码 2（没能测）。**不是** 1（判据没过）。
+    ...(notStarted
+      ? {
+        error: { code: 'ENV_MISSING', message: notStarted, detail: { bin: pwshBin() } },
+        nextAction: '装 PowerShell 7（winget install Microsoft.PowerShell），或用 PCB_AUTO_PWSH 指向 pwsh.exe',
+      }
+      : {}),
     // 同 build：`spawn pwsh ENOENT` 是事实，不是说明书。
-    raw: line ? '' : (explainNotStarted(r, PWSH_WHAT) || tail(all.trim(), 1500)),
+    raw: line ? '' : (notStarted || tail(all.trim(), 1500)),
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 操作 6：环境自检（只读）
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * 只读自检：这台机器现在能不能跑 pcb-auto。
+ *
+ * 复用 `scripts/preflight.mjs`（10 项检查的**唯一实现**）。不要在这里再写一份检查清单 ——
+ * 两份清单一定会漂，而漂开的表现是「doctor 说没装、但流水线跑得好好的」（最坏的假警）。
+ *
+ * 退出码沿用 preflight 的三态：
+ *   0 = 全部就绪 / 1 = 有阻塞项（结论为否）/ 2 = 自检器自己没能运行。
+ * 注意 `2` 与 `1` 的处置**相反**：1 是「这台机器有结论（不能跑）」，
+ * 2 是「没能测」—— 不能把两者混成一类。
+ *
+ * @param {{}} [args] 目前没有参数（保留位置，方便以后加 `--json` 之外的开关）
+ * @param {{signal?: AbortSignal, root?: string, timeoutMs?: number}} [opt]
+ */
+export async function doctor(args = {}, opt = {}) {
+  const root = opt.root || ROOT
+  const script = join(root, 'scripts', 'preflight.mjs')
+  const runHint = `node ${script}`
+  if (!existsSync(script)) {
+    return {
+      ...invocationError('MISSING_INPUT', `找不到自检脚本：${script}`, { path: script, root },
+        '确认仓库完整（scripts/preflight.mjs 随仓库发布）；换机部署时别只拷 core/'),
+      checks: [], blockerCount: 0, warnCount: 0, okCount: 0, blockers: '', warns: '',
+      raw: `找不到自检脚本：${script}`,
+    }
+  }
+
+  const r = await run(nodeBin(), [script, '--json'],
+    { cwd: root, signal: opt.signal, timeoutMs: opt.timeoutMs || 5 * 60 * 1000 })
+
+  // 1) 根本没起来（PCB_AUTO_NODE 指错了 / Node 被换掉）⇒ ENV_MISSING，exit 2。
+  if (r.code === null) {
+    const msg = explainNotStarted(r, NODE_WHAT) || `自检脚本没能启动（${nodeBin()}）`
+    return {
+      ...invocationError('ENV_MISSING', msg, { bin: nodeBin() },
+        '装 Node.js >= 18.17，或用 PCB_AUTO_NODE 指向 node 可执行文件'),
+      checks: [], blockerCount: 0, warnCount: 0, okCount: 0, blockers: '', warns: '',
+      raw: tail((r.out + r.err).trim(), 1200),
+    }
+  }
+
+  // 2) 退出了但输出不是 JSON ⇒ 自检器坏了。归 2（没能测），**绝不**猜结论。
+  let j = null
+  try { j = JSON.parse(String(r.out).trim().split(/\r?\n/).pop() || '') } catch { /* 落到下面 */ }
+  if (!j || !Array.isArray(j.checks)) {
+    return {
+      ...invocationError('MEASUREMENT_FAILED', '自检脚本没有输出合法 JSON —— 无法判定这台机器是否就绪',
+        { exitCode: r.code, stdout: String(r.out).slice(0, 300) },
+        `直接跑一次看原始输出：${runHint}`),
+      checks: [], blockerCount: 0, warnCount: 0, okCount: 0, blockers: '', warns: '',
+      raw: tail((r.out + r.err).trim(), 1500),
+    }
+  }
+
+  const blockers = j.checks.filter((c) => c && c.status === 'blocker').map((c) => c.message)
+  const warns = j.checks.filter((c) => c && c.status === 'warn').map((c) => c.message)
+  const oks = j.checks.filter((c) => c && c.status === 'ok').map((c) => c.message)
+  const exitCode = typeof r.code === 'number' ? r.code : 2
+  return {
+    ok: exitCode === 0,
+    exitCode,
+    at: now(),
+    checks: j.checks,
+    blockerCount: blockers.length,
+    warnCount: warns.length,
+    okCount: oks.length,
+    blockers: blockers.join('\n'),
+    warns: warns.join('\n'),
+    // 「有阻塞项」是有结论的「否」（1），不是调用错误（2）。这两者处置相反。
+    ...(exitCode === 1
+      ? {
+        reason: `有 ${blockers.length} 个阻塞项：${blockers.map((b) => b.split('\n')[0]).join('；')}`,
+        nextAction: '按上面每个阻塞项给出的那条命令修；修完重跑 pcb doctor',
+      }
+      : {}),
+    raw: exitCode === 2 ? tail((r.out + r.err).trim(), 1500) : '',
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 调用错误（exit 2）的结构化信封
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Node 解释器缺失时的说明（doctor / 任何用 nodeBin() 拉子进程的操作共用）。 */
+const NODE_WHAT = {
+  bin: 'node',
+  needs: '需要 Node.js >= 18.17（package.json 的 engines 就是这么写的）',
+  envVar: 'PCB_AUTO_NODE',
+}
+
+/**
+ * exit 2 的稳定错误码。**只增不改**：调用方按 `code` 分支，
+ * 改一个值、或把 `ENV_MISSING` 并进 `BAD_ARGS`，就是破坏契约。
+ *
+ * 为什么必须能机器判：exit 1 与 exit 2 的处置**相反** ——
+ *   1 = 有结论且结论是「否」（板子/设计有问题）→ 去修板子；
+ *   2 = 没能测（缺依赖 / 参数错 / 路径不对）→ 去修环境或调用。
+ * 把 2 记成 1 会让读者得出正好相反的结论，所以这两个状态不能靠散文区分。
+ */
+export const ERROR_CODES = Object.freeze({
+  BAD_ARGS: '参数缺失或不合法',
+  UNKNOWN_OP: '没有这个操作',
+  MISSING_INPUT: '必需的输入文件不存在',
+  ENV_MISSING: '本机缺少运行时依赖（Node / pwsh / Python / EDA）',
+  NOT_A_DIR: '给的不是一个目录',
+  // 下面三个是「exit 2 但原因不是参数」的细分：超时 / 取消 / 量具自己崩了。
+  // 处置各不相同（等一等 / 重来 / 修量具），所以不能合并成一个。
+  TIMEOUT: '操作超时，已杀整棵进程树',
+  ABORTED: '调用被取消，已杀整棵进程树',
+  MEASUREMENT_FAILED: '量具自己退出了非 0 或输出不可解析',
+})
+
+/**
+ * 构造 exit 2 的结构化信封。
+ *
+ * 形状固定为 `{ ok:false, exitCode:2, at, error:{code,message,detail}, nextAction? }`。
+ * `nextAction` 是一句**能照做**的话（装什么、改哪个参数），不是「请重试」。
+ *
+ * @param {keyof typeof ERROR_CODES} code 稳定枚举，调用方按它分支
+ * @param {string} message 一句话事实
+ * @param {Record<string, unknown>} [detail] 机器可判的细节（路径 / 参数名 / 退出码）
+ * @param {string} [nextAction] 一句话可执行的下一步
+ * @returns {{ok: false, exitCode: 2, at: string, error: {code: string, message: string, detail: Record<string, unknown>}, nextAction?: string}}
+ */
+export function invocationError(code, message, detail = {}, nextAction = '') {
+  if (!Object.prototype.hasOwnProperty.call(ERROR_CODES, code)) {
+    throw new Error(`未登记的 error code：${code}（可用：${Object.keys(ERROR_CODES).join(', ')}）`)
+  }
+  const env = {
+    ok: false,
+    exitCode: 2,
+    at: now(),
+    error: { code, message, detail },
+  }
+  // 空字符串不写：`nextAction: ''` 会被读成「有建议但内容是空」，和「没有」不是一回事。
+  if (nextAction) env.nextAction = nextAction
+  return env
+}
+
+/**
+ * 把 core 的参数声明翻译成**标准 JSON Schema**。
+ *
+ * MCP 的 `tools/list` 与 DSH 插件的 `ctx.tools.register` 都要这个形状，
+ * 所以只写一份 —— 两份一定会漂，漂开的表现是「文档说 A、接口做 B」。
+ *
+ * @param {Record<string, {type: string, required?: boolean, description?: string}>} spec
+ */
+export function toJsonSchema(spec) {
+  const properties = {}
+  const required = []
+  for (const [k, v] of Object.entries(spec || {})) {
+    properties[k] = {
+      type: v.type === 'integer' ? 'integer' : v.type,
+      description: v.description || '',
+    }
+    if (v.required) required.push(k)
+  }
+  const s = { type: 'object', properties, additionalProperties: false }
+  if (required.length) s.required = required
+  return s
+}
+
+/**
+ * 操作名 → 是否存在。**必须用 own property**：
+ * `OPS['constructor']` / `OPS['toString']` 会从 Object.prototype 上取到函数，
+ * 于是 `pcb describe constructor` 会打印一个「操作」并退出 0 —— 调用错误被当成成功。
+ *
+ * @param {string} opName
+ * @returns {boolean}
+ */
+export function hasOp(opName) {
+  return typeof opName === 'string' && Object.prototype.hasOwnProperty.call(OPS, opName)
+}
+
+/**
+ * 单个操作的完整契约（`pcb describe <op>` 用它，MCP 的 `tools/list` 也从同一张表取）。
+ * 未知操作返回 `null` —— 调用方负责把它变成 exit 2 的 `UNKNOWN_OP`。
+ *
+ * @param {string} opName
+ */
+export function opContract(opName) {
+  if (!hasOp(opName)) return null
+  const op = OPS[opName]
+  return {
+    name: opName,
+    summary: op.summary,
+    summaryEn: op.summaryEn,
+    // access 是「typed action」的骨架：调它之前就能知道它会写盘吗、要不要 EDA、退出码怎么读。
+    access: {
+      effect: op.access.effect,
+      needsEda: op.access.needsEda,
+      needs: [...op.access.needs],
+      idempotent: op.access.idempotent,
+      exitCodes: { ...op.access.exitCodes },
+    },
+    args: Object.fromEntries(Object.entries(op.args).map(([k, v]) => [k, {
+      type: v.type, required: Boolean(v.required), description: v.description,
+    }])),
+    // 同一份声明再给一个标准 JSON Schema 形状：MCP / DSH 直接能喂。
+    inputSchema: toJsonSchema(op.args),
+    example: op.example,
+  }
+}
+
+/** 全部操作的契约（`pcb list` 用它）。顺序与 OPS 的声明顺序一致。 */
+export function listContracts() {
+  return Object.keys(OPS).map((name) => opContract(name))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -775,63 +1085,158 @@ export async function verify(args = {}, opt = {}) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * 每个操作的自描述。CLI 用它生成 `--help`，MCP 用它生成 `tools/list`，
- * 所以**不存在**「文档说有、接口里没有」这种漂移。
+ * 每个操作的自描述。CLI 用它生成 `--help` / `list` / `describe`，
+ * MCP 用它生成 `tools/list`，所以**不存在**「文档说有、接口里没有」这种漂移。
+ *
+ * `access` 是这张表的第二半：
+ *   · `effect`     —— 会不会写盘 / 会不会拉 EDA（read | write | spawn）
+ *   · `needsEda`   —— 只有 build 为 true；其余操作在没有 EDA 的机器上也能跑
+ *   · `needs`      —— 运行时依赖（缺了就是 exit 2 的 ENV_MISSING，不是 exit 1）
+ *   · `exitCodes`  —— 三态各自的含义（0 / 1 / 2；1 是结果，2 是没能测）
+ *   · `idempotent` —— 同样参数重跑一次，副作用是否可叠加
  */
 export const OPS = {
   'idea-to-design': {
     fn: ideaToDesign,
     summary: '把一句中文想法编译成设计 JSON（确定性：同一句想法 → 字节相同）',
     summaryEn: 'Compile a Chinese board idea into a design JSON (deterministic).',
+    example: 'node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板，I2C 经排针引出" --dry',
     args: {
       idea: { type: 'string', required: true, description: '中文想法，例如「做一个 SHT30 温湿度采集板，I2C 经排针引出」' },
       out: { type: 'string', description: '输出路径，默认 designs/gen-<slug>.json' },
       dry: { type: 'boolean', description: '只打印，不写盘' },
       allowPartial: { type: 'boolean', description: '接受「想法点名了但配方装不上」的器件（默认拒绝，因为静默丢器件会做出一块少料的板却照样报通过）' },
     },
+    access: {
+      effect: 'write',
+      needsEda: false,
+      needs: ['node'],
+      idempotent: true,
+      exitCodes: {
+        0: '设计 JSON 已生成（--dry 时只打印，不写盘）',
+        1: '想法被拒绝：点名了但配方装不上的器件（未加 --allow-partial）',
+        2: '调用错误：缺 idea 参数 / 脚本没能运行（缺 Node）',
+      },
+    },
   },
   build: {
     fn: build,
     summary: '跑完整条流水线：设计 JSON → 布局 → 布线 → DRC → Gerber/BOM/PnP（2–20 分钟）',
     summaryEn: 'Run the full pipeline: design JSON → layout → routing → DRC → Gerber/BOM/PnP (2–20 min).',
+    example: 'node cli/pcb.mjs build designs/gen-sht30.json',
     args: {
       design: { type: 'string', required: true, description: '设计 JSON 路径（相对仓库根或绝对路径）' },
+    },
+    access: {
+      effect: 'spawn',
+      needsEda: true,
+      needs: ['node', 'pwsh', 'eda'],
+      idempotent: false,
+      exitCodes: {
+        0: '流水线跑完且产物齐（_run.json.ok=true）—— 这仍**不是**可下单',
+        1: '流水线跑完但有闸门没过（DRC / 导出）—— 这是结果，不是错误',
+        2: '没能运行：缺 pwsh / 设计文件不存在 / 超时或取消',
+      },
     },
   },
   fabcheck: {
     fn: fabcheck,
     summary: '离线 DFM 闸门：这个目录能不能直接下单（退出码 0 可 / 1 阻断 / 2 调用错误）',
     summaryEn: 'Offline DFM gate: can this directory be ordered as-is (exit 0 / 1 / 2).',
+    example: 'node cli/pcb.mjs fabcheck examples/d1',
     args: {
       dir: { type: 'string', required: true, description: '产物目录（相对仓库根或绝对路径）' },
+    },
+    access: {
+      effect: 'read',
+      needsEda: false,
+      needs: ['node'],
+      idempotent: true,
+      exitCodes: {
+        0: '可下单（0 条阻断）',
+        1: '不可下单（≥1 条阻断）—— 这是结论，不是错误',
+        2: '调用错误：缺 dir / 目录不存在 / 给的不是目录',
+      },
     },
   },
   census: {
     fn: census,
     summary: '对全部已沉淀产物目录跑 DFM 闸门，给出可打样率',
     summaryEn: 'Run the DFM gate over every settled product directory and report the pass rate.',
+    example: 'node cli/pcb.mjs census --settle 180',
     args: {
       settle: { type: 'integer', description: '目录要静默多少秒才算沉淀（默认 180）' },
+    },
+    access: {
+      // 语料只读；它会把新报告写回 out/_probe/fab-census.json（量具的产物，不是语料）。
+      effect: 'read',
+      needsEda: false,
+      needs: ['node', 'python'],
+      idempotent: true,
+      exitCodes: {
+        0: '普查跑完（dirs:0 是「没有样本」，不是「全部通过」）',
+        1: '保留不用：census 不产生「结论为否」—— 红/绿在 fabOk / blocked 的计数里',
+        2: '没能测：缺 Python / 量具超时、取消或退出非 0',
+      },
     },
   },
   verify: {
     fn: verify,
     summary: '重跑全部交付一致性判据（跨文件对账、闸门覆盖、产物格式、孤儿目录）',
     summaryEn: 'Re-run every delivery consistency assertion.',
+    example: 'node cli/pcb.mjs verify --skipCensus',
     args: {
       skipCensus: { type: 'boolean', description: '跳过 DFM 普查（约 17 s → 6 s）' },
+    },
+    access: {
+      effect: 'read',
+      needsEda: false,
+      needs: ['node', 'pwsh'],
+      idempotent: true,
+      exitCodes: {
+        0: '全部判据通过',
+        1: '有判据没过 —— 这是结果，不是错误',
+        2: '没能测：缺 pwsh / 语料为空（NOSAMPLE）',
+      },
+    },
+  },
+  doctor: {
+    fn: doctor,
+    summary: '只读自检：这台机器现在能不能跑 pcb-auto（10 项前置检查）',
+    summaryEn: 'Read-only self-check: can this machine run pcb-auto right now (10 preflight checks).',
+    example: 'node cli/pcb.mjs doctor',
+    args: {},
+    access: {
+      effect: 'read',
+      needsEda: false,
+      needs: ['node'],
+      idempotent: true,
+      exitCodes: {
+        0: '全部就绪（没有阻塞项）',
+        1: '有阻塞项（结论为否）—— 例如没有 EDA，则 build 不可用',
+        2: '没能测：自检器自己没能运行（缺 Node / 脚本缺失 / 输出不是 JSON）',
+      },
     },
   },
 }
 
 /**
  * 按操作名分发，并把参数规范化。
+ *
+ * 未知操作抛出的 Error 带 `code = 'UNKNOWN_OP'` 与 `available` 列表：
+ * 调用方（CLI / MCP）把它翻成 exit 2 的结构化信封，而不是「一个普通的异常」——
+ * 后者会被读成「服务器崩了」。
+ *
  * @param {string} opName
  * @param {Record<string, unknown>} rawArgs
  * @param {{signal?: AbortSignal, root?: string, timeoutMs?: number}} [opt]
  */
 export async function dispatch(opName, rawArgs, opt = {}) {
-  const op = OPS[opName]
-  if (!op) throw new Error(`未知操作：${opName}（可用：${Object.keys(OPS).join(', ')}）`)
-  return op.fn(rawArgs || {}, opt)
+  if (!hasOp(opName)) {
+    const err = new Error(`未知操作：${opName}（可用：${Object.keys(OPS).join(', ')}）`)
+    err.code = 'UNKNOWN_OP'
+    err.available = Object.keys(OPS)
+    throw err
+  }
+  return OPS[opName].fn(rawArgs || {}, opt)
 }

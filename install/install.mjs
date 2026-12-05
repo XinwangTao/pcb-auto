@@ -2,7 +2,7 @@
 /**
  * pcb-auto · 通用安装器
  *
- * 目标：不假设用户用哪个 Agent。同一套 5 个操作，装进任何能连 MCP 或能执行 shell 的客户端。
+ * 目标：不假设用户用哪个 Agent。同一套 6 个操作（含只读自检 doctor），装进任何能连 MCP 或能执行 shell 的客户端。
  *
  * 三种接入方式，按「越通用越优先」排列：
  *   1. MCP（一次实现，覆盖所有 MCP 客户端）      ← 首选
@@ -50,7 +50,7 @@ const CLIENTS = {
       '1) 把 plugin/cordis.patch.yml 里的 root 改成 ' + ROOT,
       '2) 用 plugin_manager  install_bundle  target=' + join(ROOT, 'plugin'),
       '   （或在 Web GUI：插件 → 添加插件 → 选 plugin/ 目录）',
-      '3) 重载后应看到 5 个工具：pcb_idea_to_design / pcb_build / pcb_fabcheck / pcb_census / pcb_verify',
+      '3) 重载后应看到 6 个工具：pcb_idea_to_design / pcb_build / pcb_fabcheck / pcb_census / pcb_verify / pcb_doctor',
       '',
       '本仓库的 DSH 插件是**薄壳**，运行时从 core/ops.mjs 加载实现 —— 所以仓库更新后插件自动跟着更新。',
     ].join('\n'),

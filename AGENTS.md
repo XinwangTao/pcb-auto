@@ -14,7 +14,9 @@
 2. **不许把「能不能下单」判成 `_run.json.ok`。**
    唯一的权威是 `fabcheck` 的退出码（0 可下单 / 1 阻断 / 2 调用错误）。
    `_run.json.ok` 回答的是「流水线自己跑完了没有」，这是另一个问题。
-   实测 56 个目录里两者在危险方向分歧 0 次、悲观方向分歧 5 次 —— 但那是一次测量，不是保证。
+   实测（2026-12-05T06:48:14Z / `census --settle 180` / 分母 156）危险方向分歧 0 / 106、
+   悲观方向分歧 8 / 50 —— 但那是一次测量，不是保证。**现值一律去 `docs/MEASUREMENTS.md` 看，
+   别抄这一行的数字。**
 
 3. **不许写没有分母的数字。**
    任何一个百分比、任何一个「通过率」，必须同时给出：
@@ -56,15 +58,15 @@ TEMP（shell）  F:\cache\temp          ← 两个不一样，别混
 ## 目录职责
 
 ```
-core/ops.mjs        ★ 唯一实现。5 个操作都在这。改行为只改这里
+core/ops.mjs        ★ 唯一实现。6 个操作都在这（含只读自检 doctor）。改行为只改这里
 cli/pcb.mjs         薄壳：通用 CLI（零依赖）
 mcp/server.mjs      薄壳：MCP stdio 服务器（零依赖）
 plugin/             薄壳：DSH Cordis bundle（运行时 import core）
 install/install.mjs 通用安装器：19 个客户端配置，默认只打印不写盘
 scripts/            流水线本体（CommonJS；条数会变，别记数）
 designs/            设计 JSON（条数会变，别记数）
-out/                产物目录（56 个带 _run.json）+ out/_probe/ 量具
-docs/               SUPPORT.md（平台矩阵）、WHY.md（对比）
+out/                产物目录（条数会变；当前值看 docs/MEASUREMENTS.md）+ out/_probe/ 量具
+docs/               导航见 docs/README.md；平台矩阵 SUPPORT.md、对比 WHY.md、数字 MEASUREMENTS.md
 llms.txt            机器可读入口
 ```
 

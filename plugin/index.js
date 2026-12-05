@@ -1,5 +1,5 @@
 /**
- * DeepSeek Harness 插件：把 pcb-auto 的 5 个操作暴露成 Cordis 工具。
+ * DeepSeek Harness 插件：把 pcb-auto 的 6 个操作暴露成 Cordis 工具。
  *
  * 架构：本文件是**薄壳**。真正的实现在 `${root}/core/ops.mjs`，同一份代码同时驱动
  *   - DSH 插件（本文件）
@@ -10,13 +10,26 @@
  * 为什么运行时动态 import 而不是打包进来：这样插件永远跑在仓库**当前**的代码上。
  * 如果把它打进来，用户升级了仓库但插件用的还是旧副本 —— 那就出现了「文档说 A、插件做 B」。
  *
+ * ⚠️ 为什么**不 import 任何 `@deepseek-ai/*` 包**（2026-12-01 修，别改回去）
+ * -------------------------------------------------------------------------
+ * 本文件以前写 `import { defineTool } from '@deepseek-ai/dsh-tools'` 和
+ * `import z from '@deepseek-ai/schemastery'`。`test/plugin-harness.mjs` 用加载器钩子
+ * （`test/dsh-stubs/`）把这两个包换成本地桩，所以**测试一直是绿的**。
+ * 但在真实 DSH 里以 `link:` 方式安装时，Node 从**插件的真实路径**解析裸模块名，
+ * 那两个包只存在于 dsh 安装内部 ⇒ apply 阶段直接抛
+ *   `ERR_MODULE_NOT_FOUND: Cannot find package '@deepseek-ai/dsh-tools'`
+ * ⇒ **5 个工具一个都没挂上，而插件页仍显示「已启用」**（实测：`fiberPhase: null`
+ * + `install_bundle` 的 warnings 里点名这条）。这是「测试用桩掩盖了真实部署缺陷」的典型。
+ *
+ * 现在照本仓库里两个**正在工作**的插件（`model-workflow`、`agent-team`）的形状写：
+ * `ctx.tools.register({ name, description, parameters, output, execute })` 纯对象，
+ * parameters 用标准 JSON Schema。零 `@deepseek-ai/*` 依赖 ⇒ 装到哪种宿主里都能自己跑起来。
+ *
  * @module @pcb-auto/dsh-plugin
  */
 
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import z from '@deepseek-ai/schemastery'
 import { locateRoot } from './locate-root.mjs'
 
 export const name = 'pcb-auto'
@@ -24,45 +37,37 @@ export const name = 'pcb-auto'
 /** 只需要工具注册表这一个服务。 */
 export const inject = ['tools']
 
-export const Config = z.object({
-  /**
-   * pcb-auto 仓库的绝对路径。**通常不用填** —— 默认自动探测（见 locate-root.mjs）。
-   */
-  root: z.string(),
-  /** 单次 build 的硬上限。 */
-  timeoutMs: z.number(),
-})
+/**
+ * ⚠️ 为什么**不 export Config**（2026-12-01 修，别改回去）
+ * --------------------------------------------------------
+ * 原写法是 `export const Config = z.object({ root, timeoutMs })`，`z` 来自
+ * `@deepseek-ai/schemastery`。两条独立的问题：
+ *   1. 那个包在 `link:` 安装下解析不到（见文件头）→ import 阶段就 ERR_MODULE_NOT_FOUND；
+ *   2. 就算换成一个**纯 JSON Schema 对象**也不行 —— 实测 `install_bundle` 报
+ *      `TypeError: Cannot read properties of undefined (reading 'validate')`：
+ *      DSH 会拿 Config 当 schemastery schema 调 `.validate()`，普通对象没有这个方法。
+ * 所以这里**不导出 Config**，与同仓里正在工作的 `model-workflow` / `agent-team` 一致。
+ * 代价：设置页里不再有这两个字段的图形化输入。而它们本来就都是「通常不用填」的可选项
+ * （root 靠自动探测，timeoutMs 有默认值），需要时用环境变量 `PCB_AUTO_ROOT` 覆盖即可。
+ */
 
 const DEFAULT_TIMEOUT = 45 * 60 * 1000
-
-/**
- * 把 core 的参数声明翻译成 DSH 的参数 DSL。两边字段一致，只是形状不同。
- * @param {Record<string, {type: string, required?: boolean, description?: string}>} spec
- */
-function toParams(spec) {
-  const out = {}
-  for (const [k, v] of Object.entries(spec)) {
-    out[k] = { type: v.type === 'integer' ? 'number' : v.type, description: v.description || '' }
-    if (v.required) out[k].required = true
-  }
-  return out
-}
 
 /** 每个操作怎么渲染给模型看。渲染是**展示**，不是判定 —— 判定看 exitCode。 */
 const RENDER = {
   'idea-to-design': (_a, v) => [{
     type: 'text',
     text: v.ok
-      ? `设计 ${v.complexity}：${v.components} 器件 / ${v.connections} 连接 / ${v.nets} 网络` +
-        (v.path ? `\n  → ${v.path}` : '\n  (dry，未写盘)') + `\n  网络：${v.netsList}\n  ${v.parts}`
-      : `编译被拒绝（exit ${v.exitCode}）：\n${v.reason}`,
+      ? `设计 ${v.complexity}：${v.components} 器件 / ${v.connections} 连接 / ${v.nets} 网络`
+        + (v.path ? `\n  → ${v.path}` : '\n  (dry，未写盘)') + `\n  网络：${v.netsList}\n  ${v.parts}`
+      : `编译被拒绝（exit ${v.exitCode}）：\n${v.error?.message || v.reason || ''}`,
   }],
   build: (_a, v) => [{
     type: 'text',
     text: `${v.ok ? 'PASS' : 'FAIL'}  ${v.designName || '?'}  ${v.elapsedSec ?? '?'}s  策略=${v.strategy || '?'}\n`
       + `  DRC ${v.drcPassed ? '通过' : '未通过'}（${v.drcViolations} 条）  导出 ${v.exportsOk}/${v.exportsTotal}\n`
       + `  → ${v.runDir || '(未找到产物目录)'}`
-      + (v.ok ? '' : `\n\n${String(v.detail || '').slice(-900)}`)
+      + (v.ok ? '' : `\n\n${String(v.error?.message || v.detail || '').slice(-900)}`)
       + '\n\n注意：这里的 ok 是**流水线自述**，不是可下单。要判断能不能下单请调 pcb_fabcheck。',
   }],
   fabcheck: (_a, v) => [{
@@ -82,8 +87,17 @@ const RENDER = {
   }],
   verify: (_a, v) => [{
     type: 'text',
-    text: `${v.verdict}  PASS ${v.pass} / INFO ${v.info} / WARN ${v.warn} / FAIL ${v.fail} / ERROR ${v.error}`
+    text: `${v.verdict}  PASS ${v.pass} / INFO ${v.info} / WARN ${v.warn} / FAIL ${v.fail} / ERROR ${v.errorCount}`
       + (v.failures ? `\n${v.failures}` : ''),
+  }],
+  doctor: (_a, v) => [{
+    type: 'text',
+    text: (v.ok ? 'DOCTOR=OK  全部就绪' : `DOCTOR=${v.exitCode === 2 ? 'UNMEASURED（没能测）' : 'BLOCKED（有阻塞项）'}`)
+      + `\n  ${v.okCount ?? 0} 项通过 / ${v.warnCount ?? 0} 个提醒 / ${v.blockerCount ?? 0} 个阻塞项`
+      + (v.blockers ? `\n\n阻塞项：\n  ${v.blockers.split('\n').join('\n  ')}` : '')
+      + (v.warns ? `\n\n提醒：\n  ${v.warns.split('\n').join('\n  ')}` : '')
+      + (v.error ? `\n\n${v.error.message}` : '')
+      + '\n\n退出码：0 就绪 / 1 有阻塞项（结论为否）/ 2 没能测（自检器自己没跑起来）。',
   }],
 }
 
@@ -91,44 +105,46 @@ const RENDER = {
  * @param {import('@deepseek-ai/cordis').Context} ctx
  * @param {any} config
  */
-export async function apply(ctx, config) {
+export async function apply(ctx, config = {}) {
   const { root, how } = locateRoot(config)
   const corePath = join(root, 'core', 'ops.mjs')
 
   // 动态 import：插件跟着仓库代码走，不是一个会过期的副本。
   const core = await import(pathToFileURL(corePath).href)
-  const { OPS, dispatch } = core
+  const { OPS, VERSION, dispatch, toJsonSchema } = core
 
   if (process.env.PCB_AUTO_VERBOSE) {
-    process.stderr.write(`[pcb-auto] 仓库根 = ${root}（来源：${how}）\n`)
+    process.stderr.write(`[pcb-auto] 仓库根 = ${root}（来源：${how}）版本 = ${VERSION}\n`)
   }
 
   for (const [opName, op] of Object.entries(OPS)) {
     const toolName = `pcb_${opName.replace(/-/g, '_')}`
-    ctx.tools.register(defineTool({
+    ctx.tools.register({
       name: toolName,
       description: `${op.summary}\n\n${op.summaryEn}\n\n`
-        + '判定规则：exitCode 0 = 通过，1 = 结论为「否」（这是**结果**不是错误），2 = 调用参数有问题。',
-      parameters: toParams(op.args),
+        + '判定规则：exitCode 0 = 通过，1 = 结论为「否」（这是**结果**不是错误），2 = 调用参数有问题。'
+        + `\n副作用：${op.access.effect}；需要 EDA：${op.access.needsEda ? '是' : '否'}；幂等：${op.access.idempotent ? '是' : '否'}。`,
+      // 参数 schema 只写一份：core 的 toJsonSchema（MCP 服务器也转发它）。
+      parameters: toJsonSchema(op.args),
       output: {
         schema: {
           type: 'object',
           additionalProperties: true,
           properties: {
             ok: { type: 'boolean' },
-            exitCode: { type: 'integer', required: true },
+            exitCode: { type: 'integer' },
             at: { type: 'string', description: '本次测量的时刻（ISO 8601）' },
           },
         },
         render: RENDER[opName] || ((_a, v) => [{ type: 'text', text: JSON.stringify(v, null, 2) }]),
       },
       async execute(args, exec) {
-        return dispatch(opName, args, {
+        return dispatch(opName, args || {}, {
           root,
-          signal: exec.signal,
+          signal: exec && exec.signal,
           timeoutMs: config.timeoutMs || DEFAULT_TIMEOUT,
         })
       },
-    }))
+    })
   }
 }

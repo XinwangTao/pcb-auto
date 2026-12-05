@@ -45,7 +45,7 @@
  * @module pcb-auto/test/doc-refs
  */
 
-import { gitLines } from './_git.mjs'
+import { gitLines, untrackedFileLines } from './_git.mjs'
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -80,6 +80,10 @@ function mdFiles() {
   // 走 _git.mjs：git 不存在时退 2，而不是崩成 1（=「发现文档引用坏了」）。
   const git = (args) =>
     gitLines(['-c', 'core.quotepath=false', ...args], { root: ROOT, maxBuffer: 32 << 20 })
+  // 未跟踪的也走同一个开关：`PCB_AUTO_GATE_SCOPE=tracked` 时收窄到已跟踪，
+  // 并把跳过的数量打印出来（见 test/_git.mjs 的 untrackedFileLines）。
+  const untracked = (args) =>
+    untrackedFileLines(['-c', 'core.quotepath=false', ...args], { root: ROOT, maxBuffer: 32 << 20 })
   // 未跟踪的也要算：`docs/FAILURES.md` 进仓库时就是未跟踪状态，
   // 只用 ls-files 会把它整个漏掉，而它恰好是最需要核的那份。
   // 【llms.txt 也要扫】isPublished() 已经把 llms.txt 当成发布文档，
@@ -90,9 +94,9 @@ function mdFiles() {
   // 写进 docs/ → exit 1。一个闸门对它自己声明要核的文件是瞎的。
   const all = [
     ...git(['ls-files', '*.md']),
-    ...git(['ls-files', '-o', '--exclude-standard', '*.md']),
+    ...untracked(['ls-files', '-o', '--exclude-standard', '*.md']),
     ...git(['ls-files', 'llms.txt']),
-    ...git(['ls-files', '-o', '--exclude-standard', 'llms.txt']),
+    ...untracked(['ls-files', '-o', '--exclude-standard', 'llms.txt']),
   ].filter(Boolean)
   // 不扫 out/ 和 video/（产物与渲染工程），但**不排除 examples/**
   return [...new Set(all)].filter(

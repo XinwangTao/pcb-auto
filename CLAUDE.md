@@ -16,9 +16,10 @@ pcb_build            design JSON → manufacturing files (2–20 min)
 pcb_fabcheck         the authority on "can this be ordered as-is"
 pcb_census           pass rate over the whole corpus
 pcb_verify           delivery consistency assertions
+pcb_doctor           read-only self-check: can this machine run pcb-auto right now
 ```
 
-If the MCP server is not connected, the same five operations are available as a zero-dependency CLI:
+If the MCP server is not connected, the same six operations are available as a zero-dependency CLI:
 
 ```bash
 node cli/pcb.mjs list

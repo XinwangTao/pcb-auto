@@ -1,0 +1,66 @@
+name: 能力缺失（Capability gap）
+description: 你想做的某件事现有操作做不到 —— 请先证明它确实没有，再说清最接近的替代
+title: "[capability] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先读 [CONTRIBUTING.md](../CONTRIBUTING.md)。安全问题走 [Security Advisory](../security/advisories/new)，不要开公开 issue。
+
+        这个仓库的改动优先级是：**先证明缺什么，再讨论补什么**。
+        「我没找到」不等于「没有」—— 请把查过的位置写出来，并贴可复算的输出。
+
+  - type: textarea
+    id: want
+    attributes:
+      label: 你想要的能力 / 场景
+      description: 一句话需求 + 谁会用、多久用一次 + 现在的做法（人工步骤或临时脚本）
+      placeholder: |
+        需求：把一块板的 Gerber 与另一份 BOM 做交叉核对
+        场景：出货前复核，每周约 3 块板
+        现状：手工在 Excel 里对，一次约 20 分钟
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternative
+    attributes:
+      label: 现有最接近的替代
+      description: 至少写一个现有命令或操作，并说明它能覆盖到什么程度、差在哪
+      render: text
+      placeholder: |
+        node cli/pcb.mjs fabcheck <dir> —— 只回答「能不能下单」，不核对物料一致性
+        node cli/pcb.mjs verify         —— 核对交付一致性，但不能拿外部 BOM 做对照
+    validations:
+      required: true
+
+  - type: textarea
+    id: checked
+    attributes:
+      label: "--- 已查过 ---"
+      description: 勾选前请真的做过。每项都要贴一条能复算的输出，或说明为什么这一项不适用。
+      value: |
+        - [ ] README.md 的「操作 / 已知限制」段里没有它
+        - [ ] docs/FEATURES.md 里没有把它列为已实现
+        - [ ] docs/STATUS.md 的能力 / 限制页里没有它
+        - [ ] `node cli/pcb.mjs list` 的 op 自描述里没有它（输出贴在下面）
+        - [ ] 已有 GitHub issues / PR 里没人提过同一个需求（贴搜索关键词或结果）
+
+        注意：**不要把「某个平台没适配」误当成「仓库没这个能力」** —— MCP / CLI 是协议，通常零改动可接入。
+
+        已查过的输出：
+    validations:
+      required: true
+
+  - type: textarea
+    id: verify
+    attributes:
+      label: 如果补上，怎么证明它成了
+      description: 一条能在本仓库直接跑的验收命令 + 期望退出码 / 读数（不要写「应该可以」）
+      render: shell
+      placeholder: |
+        node cli/pcb.mjs <期望的新 op> examples/d1
+        echo $LASTEXITCODE   # 期望 0 / 1 / 2 里的哪一个，为什么
+    validations:
+      required: false

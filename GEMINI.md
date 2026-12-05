@@ -2,8 +2,9 @@
 
 Operating contract: [AGENTS.md](AGENTS.md). Read it first.
 
-Gemini CLI additions: the same five operations are exposed over MCP (`mcp/server.mjs`) and over a
-zero-dependency CLI (`cli/pcb.mjs`). To register the MCP server:
+Gemini CLI additions: the same six operations — including `pcb_doctor`, the read-only self-check —
+are exposed over MCP (`mcp/server.mjs`) and over a zero-dependency CLI (`cli/pcb.mjs`). To register
+the MCP server:
 
 ```bash
 node install/install.mjs --print gemini-cli

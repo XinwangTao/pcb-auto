@@ -39,7 +39,7 @@ body:
     attributes:
       label: 影响层
       options:
-        - core/ops.mjs（5 个操作的行为）
+        - core/ops.mjs（6 个操作的行为）
         - scripts/ 流水线
         - CLI / MCP / DSH 插件 / Claude Code 插件
         - 文档 / 演示

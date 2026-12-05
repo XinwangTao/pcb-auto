@@ -35,7 +35,7 @@
  * @module pcb-auto/test/dev-path-scan
  */
 
-import { gitLines } from './_git.mjs'
+import { gitLines, untrackedFileLines } from './_git.mjs'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -161,7 +161,7 @@ const SELF_REFERENTIAL = new Set([
  */
 export function trackedFiles(root = ROOT) {
   const tracked = gitLines(['ls-files', '-z'], { root, nul: true })
-  const untracked = gitLines(['ls-files', '-o', '--exclude-standard', '-z'], { root, nul: true })
+  const untracked = untrackedFileLines(['ls-files', '-o', '--exclude-standard', '-z'], { root, nul: true })
   return [...new Set([...tracked, ...untracked])].filter((f) => TEXT_EXT.test(f))
 }
 

@@ -1,0 +1,60 @@
+# 能力状态
+
+更新于 **2026-12-05** · 版本 **v1.3.0** · 基线提交 `541f3b4`
+
+**此次测量的环境**：Windows 11 专业工作站版（NT 10.0.26200.0）· Node v24.19.0 · pwsh 7.7.0 ·
+Python 3.11.7 · git 2.55.0 · 嘉立创 EDA **在**（[doctor](cli/README.md) 能解析到安装位置；唯一受支持版本是
+Pro 4.1.111，本次读数未核验安装版本）·
+无 WMIC · 控制台编码 gb2312（`run-all.ps1` 自行切 UTF-8）。
+
+本页只维护**能力状态**；数字在 [MEASUREMENTS](MEASUREMENTS.md)，参数与退出码在 [CLI 参考](cli/README.md)。
+
+## 五态词表
+
+| 状态 | 含义 |
+|---|---|
+| `verified` | 现场真跑过，有回读证据，表里给出可复跑的复跑命令 |
+| `limited` | 能用，但边界明确；边界写在「边界」列 |
+| `not-run` | 没测过。**不是**通过 |
+| `failed` | 测过且没过。保留失败，不许改写成通过 |
+| `not-applicable` | 前提不成立；写明为什么（本页目前没有此状态的行） |
+
+## 能力表
+
+| 能力 | 状态 | 证据（命令 + 读数 + 时刻） | 边界 |
+|---|---|---|---|
+| `idea-to-design` | verified | `node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板，I2C 经排针引出" --dry` → 退出 0，5 器件 / 15 连接 / 4 网络，2026-12-05T06:54:18.556Z | 基于已实测配方的模式匹配；点名的器件装不上时退 1，不瞎编 |
+| `build` | limited | 现场构建证据在 `out/` 产物与 [历史构建记录](ARCHITECTURE.md) 的 §13.7 表（as-of 2026-11-27T10:52+08:00）（如 ESP32-S3 那次：`_run.json.ok=true`、PCB DRC 叶子 0、`fabcheck` 退出 0） | 仅 Windows + EDA Pro 4.1.111；2–20 分钟；**v1.3.0 把现场 EDA 构建列为 deferred**（见[发布基准](releases/evidence/v1.3.0/baseline.md)），本版未重跑 |
+| `fabcheck` | verified | `node cli/pcb.mjs fabcheck examples/d1` → 退出 1，1 条阻断 `gerber.copper.thin`（27 < 40 图元），2026-12-05T06:54:18.808Z | 只判**产物可制造性**；不查电气间距 / 短路 / 连通性 |
+| `census` | verified | `node cli/pcb.mjs census --settle 180` → 156 / 114 可下单 / 42 阻断 / 0 解析失败，`source=live`，2026-12-05T06:48:14.728Z | 分母随 settle 与在飞目录变（见 [MEASUREMENTS](MEASUREMENTS.md)）；会重写 `out/_probe/fab-census.json` |
+| `verify` | verified | `pwsh -NoProfile -File verify-delivery.ps1` → 退出 0，`VERDICT=PASS`，PASS 21 / INFO 20 / WARN 3 / FAIL 0 / ERROR 0，耗时 2 分 29 秒（起 2026-12-05T15:01:01+08:00，止 15:03:29 +08:00；由 Lead 在整合阶段实跑，见 [发布证据](releases/evidence/v1.3.0/test-report.md) T6） | 需 pwsh 7 + 语料；**会重写 `out/_probe/` 下的已发布证据**；退出码 2 = 没能测量，不是「不通过」；WARN 3 条是「同名键不同义」，不是证据矛盾 |
+| `doctor` | verified | `node cli/pcb.mjs doctor` → 退出 0，7 通过 / 3 提醒 / 0 阻塞，2026-12-05T06:51:25.939Z；模拟无 EDA 时退 1 且恰好 1 个阻塞项 | 只读；WMIC / 编码 / 锁 三项是提醒，不阻断 |
+| 平台支持（接入协议） | limited | `node install/install.mjs --list` 列出 19 个客户端；MCP 握手 + CLI 契约由 `node test/cli-contract.mjs` 的 25 项覆盖（2026-12-05T06:56:10.788Z，退出 0） | 接入不挑系统 ≠ 运行不挑：`build` 仅 Windows，`census` 需 Python，`verify` 需 pwsh；矩阵见 [SUPPORT](SUPPORT.md) |
+| 无人值守（overnight） | limited | `logs/overnight-summary.json` 83 条记录 / 4 轮 / ok 70、not ok 13（2026-11-26T01:56:18+08:00 – 09:22:02+08:00）；`test/capability-gate.mjs` 把守「未验证能力不得进入无人值守依赖链」 | 本版未跑 overnight；连续 3 轮全盘失败会停 |
+| 并发保护 | limited | 机制在 `core/build-semaphore.mjs`（build 默认 ≤3 / census ≤1）、`.pipeline.lock`、`core/proc-utils.mjs`（杀整棵进程树）；doctor 时刻锁被持有（`pid=21656`，`design` 指向闭环步进板），说明互斥正在生效 | 没有专门测「并发不污染」的闸门；2026-12-03 提交内存打满说明进程上限仍要人工盯 |
+| 独立产物校验 | verified | `scripts/verify-artifacts.js` 只读导出文件重判；`logs/overnight-summary.json` 的 83 条记录里 `checkPass` 18 或 19、`checkFail` 0 | 判据数随设计与版本变（语料读数 18–19），别当常量；电气三项只覆盖网表自洽 |
+| `compact-fit`（布局前缩板框） | limited | `run-all.ps1` 的 compact-fit 分支；[README](../README.md) 的板框面积优化一节记录 d6 实测 7,545,600 → 3,439,260 mil²（省 54 %） | 只在首轮通过且填充率 < 0.5 时触发；紧凑版须再通过校验才替换正式产物 |
+| Skill 包 / llms.txt 入口 | verified | [Agent 入口](AGENT-ENTRY.md) 的 B 检查（`SKILL.md` 有 name + description）与 C 检查（`llms.txt` 含 Operations 段）均退出 0，2026-12-05 | 只证明入口存在，不证明内容正确 |
+
+## 已知限制（不是 issue 列表）
+
+本仓库对外 issue 区当前 **0 个 open issue**（2026-12-05 记录），所以这一节不列 issue 链接，
+改列「限制 → 证据路径 → 为什么还没修」。被公开的错误**不隐藏**，见 [NOTICE](../NOTICE.md)。
+
+| 限制 | 证据路径 | 为什么还没修 |
+|---|---|---|
+| 没有任何一块板被真正制造过 | [NOTICE](../NOTICE.md) §一 | 需要真实打样 + 焊接 + 上电测量；离线仓库做不到 |
+| `build` 仅 Windows，仅 EDA Pro 4.1.111 | [SUPPORT](SUPPORT.md) §五 | 驱动 `lceda-pro.exe --owner` 的 headless session；没有跨平台替代依赖 |
+| 只支持嘉立创 EDA 一家 | [WHY](WHY.md)「我明确不如别人的地方」 | 换 EDA = 重做整条 API 逆向与调用序列 |
+| 自动布线不够可靠，重试阶梯常让结果更差 | [FAILURES](FAILURES.md) 第 16 / 17 / 22 / 26 条 | 变体阶梯按作业自报 state 判去留；改按真实新增走线判定会烧满预算（第 17 条） |
+| 同一设计多次运行结果不完全一致 | [NOTICE](../NOTICE.md) §三 | 工程 UUID 与布线引擎的非确定性；报一次结果必须同时报这件事 |
+| `fabcheck` 不查电气间距 / 短路 / 连通性 | [README](../README.md) 已知限制第 7 条、[NOTICE](../NOTICE.md) §三 | 分工：电气归 EDA DRC 与 `scripts/verify-drc.js`，产物可制造性归 `fabcheck` |
+| 布局器 `SIZES` 是碰撞盒而不是焊盘跨距 | [README](../README.md) 已知限制第 8 条 | 由闸门钉住不变量；改成跨距表要实测全部封装 |
+| 文档里有 13 个已确认错误，公开未修 | [交付-README](../交付-README.md) 的已知限制 | 修生成器要重跑整套产物并重新验证；写清楚哪里不可靠比悄悄改一半安全 |
+
+## 本页不证明什么
+
+- **不是健康检查，也不是实时状态。** `verified` 只对表里写明的时刻与环境成立；换机器、换 EDA 版本要重测。
+- **不是「能下单」的结论。** 能不能下单只认 `fabcheck` 退出码；且它只判产物可制造性。
+- **不证明任何板被制造过或焊出来能用**，也不证明电气正确性。
+- 本页的数字全部引用 [MEASUREMENTS](MEASUREMENTS.md)；不要在这里另存一份数值。

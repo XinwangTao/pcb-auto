@@ -1,178 +1,148 @@
-# pcb-auto
+# pcb-auto · idea → PCB, fully automated pipeline
+
+> **One Chinese sentence → an orderable PCB** (Gerber / BOM / PnP / DRC), with zero human intervention.
+>
+> ```powershell
+> pwsh -NoProfile -File .\run-all.ps1 -Idea "做一个 SHT30 温湿度传感器，带 LED 指示和排针引出"
+> ```
+>
+> The only authority on orderability is `fabcheck`'s exit code: `0` orderable / `1` blocked / `2` could not run.
+>
+> The pipeline above needs Windows + 嘉立创 EDA Pro 4.1.111; if you only want to know "can this machine use it at all", start with the verdict below and `doctor`.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![MCP](https://img.shields.io/badge/MCP-stdio%20server-blueviolet.svg)](mcp/server.mjs)
+[![Platform](https://img.shields.io/badge/platform-any%20OS%20%7C%20build%3A%20Windows-lightgrey.svg)](docs/SUPPORT.md)
+[![smoke](https://github.com/XinwangTao/pcb-auto/actions/workflows/smoke.yml/badge.svg)](https://github.com/XinwangTao/pcb-auto/actions/workflows/smoke.yml)
+[![gates](https://github.com/XinwangTao/pcb-auto/actions/workflows/gates.yml/badge.svg)](https://github.com/XinwangTao/pcb-auto/actions/workflows/gates.yml)
+[![release](https://img.shields.io/github/v/release/XinwangTao/pcb-auto?label=release)](https://github.com/XinwangTao/pcb-auto/releases/latest)
 
 [中文](README.md) | **English** | [Demo video (16.8s)](docs/media/reel-9x16.mp4)
+
+## Thirty-second verdict
+
+- ✅ **You can use it to**: compile one Chinese sentence into a design JSON (deterministic: same sentence → identical bytes); check offline whether a product directory can be ordered; recompute the orderable rate over the whole corpus. The first two need only Node ≥ 18.17 and run on macOS / Linux / CI; `census` additionally needs Python 3.
+- ⚠️ **It cannot, today**: draw a new board without Windows + 嘉立创 EDA Pro 4.1.111; support any EDA other than LCEDA; prove electrical correctness itself (that belongs to EDA DRC plus independent review).
+- 🚫 **It explicitly does not claim**: no board here has ever been manufactured or electrically validated; no star counts, download counts or user testimonials. Per-capability status: [docs/STATUS.md](docs/STATUS.md); boundaries: [docs/FEATURES.md](docs/FEATURES.md).
 
 ## ▶ Demo: ESP32-S3 wireless microphone board
 
 <a href="docs/media/reel-9x16.mp4"><img src="docs/media/poster-9x16.png" width="360" alt="ESP32-S3 wireless microphone board · 16.8 s reel"></a>
 
-**16.8 s / 1080×1920 / 504 frames / 3.8 MB** — [`docs/media/reel-9x16.mp4`](docs/media/reel-9x16.mp4)
-Only this cut ships in the repo; the other aspect ratios and the 78.4 s showcase can be
-regenerated with the same commands and are not committed (see [video/reel/README.md](video/reel/README.md)).
+**16.8 s / 1080×1920 / 504 frames / 3.8 MB** — [`docs/media/reel-9x16.mp4`](docs/media/reel-9x16.mp4). Only this cut ships in the repo; the other aspect ratios and the 78.4 s showcase can be regenerated with the same command and are not committed (see [video/reel/README.md](video/reel/README.md)).
 
-Geometry is reconstructed from the **Gerber**, then lit up layer by layer: outline → copper →
-routing net by net → board flip → pour → silkscreen → assembly → power → real 3D turntable.
-No mock-up frames; the source run is `out/ESP32S3_Wireless_Mic_V6a_V4-20261129-173039/` and one
-command reproduces the film ([video recipe](video/reel/README.md)).
+> **No frame is an animation mock-up**: every frame shows real geometry on a real LCEDA Pro canvas — the pipeline calls EDA's own `getCurrentRenderedAreaImage()` at 9 milestones (schematic wiring → PCB import → auto-layout → copper pour → auto-routing → final), and all 11 segments live in [`video/public/v7/real/`](video/public/v7/real/) where `manifest.json` traces each one back to an exact run.
+> **It is not a screen recording either**: these are canvas frames rendered by EDA itself; the 6 genuine gdigrab desktop recordings are elsewhere in [`video/public/real/`](video/public/real/). I conflated the two once — see [video/README.md](video/README.md) for the itemised comparison.
 
-
-> Compile a single Chinese natural-language board idea into fabrication-ready PCB artifacts —
-> Gerber, Excellon drill, BOM, pick-and-place — with **zero human intervention**.
->
-> ```powershell
-> pwsh -NoProfile -File .\run-all.ps1 -Idea "做一个 SHT30 温湿度传感器，带 LED 指示和排针引出"
-> ```
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![MCP](https://img.shields.io/badge/MCP-stdio%20server-blueviolet.svg)](mcp/server.mjs)
-[![Platform](https://img.shields.io/badge/platform-any%20OS%20%7C%20build%3A%20Windows-lightgrey.svg)](#what-each-operation-needs)
-
-> **Nothing in the demo is an animation mock-up** — every frame shows real geometry on a
-> real LCEDA Pro canvas: the pipeline calls EDA's own `getCurrentRenderedAreaImage()` at
-> 9 milestones — schematic wiring → PCB import → auto-layout → copper pour → auto-routing → final.
->
-> And to be precise about what it is **not**: this is **not a screen recording**. It is 11
-> canvas frames rendered by EDA itself, tracked in
-> [`video/public/v7/real/`](video/public/v7/real/), where `manifest.json` records the
-> batch/attempt/frame each segment came from — so every frame traces back to an exact run.
-> The repo also carries 6 genuine gdigrab desktop recordings in
-> [`video/public/real/`](video/public/real/) (used by the older V6 cut; the word
-> "recording" only applies to those). I conflated the two once —
-> [`video/README.md`](video/README.md) has the itemised comparison.
-
----
-
-## One command, any agent
-
-Five operations live in exactly one file ([`core/ops.mjs`](core/ops.mjs)). Everything else is a thin
-adapter.
-
-| Access path | File | Works with |
-|---|---|---|
-| **CLI** (zero dependencies) | [`cli/pcb.mjs`](cli/pcb.mjs) | **any** agent that can run a shell command |
-| **MCP server** (zero dependencies) | [`mcp/server.mjs`](mcp/server.mjs) | **any** MCP client |
-| DSH plugin (Cordis bundle) | [`plugin/`](plugin/) | DeepSeek Harness |
-| Claude Code plugin | [`.claude-plugin/`](.claude-plugin/) + [`.mcp.json`](.mcp.json) | Claude Code |
+## Try it: six commands, `doctor` first
 
 ```bash
-node cli/pcb.mjs list                    # self-describing list of the 5 operations
-node cli/pcb.mjs fabcheck examples/d1         # the exit code is the answer
-node install/install.mjs --list          # 19 client configurations
+node cli/pcb.mjs doctor                   # read-only self-check: 0 ready / 1 blocked / 2 could not test (run this first on a new machine)
+node cli/pcb.mjs list                     # self-describing table of the 6 operations (args / exit codes / access metadata)
+node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板，I2C 经排针引出" --dry
+node cli/pcb.mjs fabcheck examples/d1     # the exit code is the answer (sample board exits 1 on purpose: gerber.copper.thin 27 < 40 primitives)
+node cli/pcb.mjs census --settle 180      # orderable rate over the whole corpus, ~20 s
+node cli/pcb.mjs build designs/d1-sht30.json   # Windows + EDA Pro 4.1.111 only, 2–20 min
 ```
 
-### What each operation needs
+`doctor` is read-only and answers "can this machine run pcb-auto right now"; `build` exits **2** (could not run) on a machine without EDA, never `1` (ran, verdict negative). Per-operation runtime requirements: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §8; install steps and the four pitfalls you only discover after installing: §13.11 there.
 
-| Operation | Node floor | Also needs | Runs on |
-|---|---|---|---|
-| `idea-to-design` | ≥ 18.17 | nothing (Node built-ins only) | any OS (CI runs it on `ubuntu-latest`) |
-| `fabcheck` | ≥ 18.17 | nothing (Node built-ins only) | any OS (same) |
-| `census` | ≥ 18.17 | Python 3 (`python` on PATH, or point `PCB_AUTO_PYTHON` at it) | any OS |
-| `verify` | ≥ 18.17 | PowerShell 7 (`pwsh`) + Python 3 (for the full criteria, which include census) | any OS with `pwsh` |
-| `build` | ≥ 18.17 | PowerShell 7 + LCEDA Pro **4.1.111** | **Windows only** — it drives `lceda-pro.exe` for layout and routing |
+## Plug into any agent (no per-platform adapters)
 
-`package.json` declares **no `"os"` field**. The old `"os": ["win32"]` was an over-broad claim: it
-turned `build`'s dependency into a whole-package dependency, so Linux/macOS users could not even
-install the package to run `fabcheck`. What remains is the real constraint,
-`"engines": { "node": ">=18.17" }` — `run()` in `core/ops.mjs` uses `AbortSignal.any` (available since
-Node 18.17 / 20.3), so Node 18.0–18.16 throws a `TypeError` on the first child process.
-
-**Full platform matrix with verification levels: [docs/SUPPORT.md](docs/SUPPORT.md)** — covers Claude
-Code, Cursor, Windsurf, VS Code Copilot, Zed, Cline, Roo Code, Continue, Codex CLI, Gemini CLI,
-OpenHands, Goose, Amazon Q, DSH, and Chinese platforms including Tongyi Lingma, CodeBuddy, Trae,
-MarsCode, Zhipu, Kimi and iFlyCode — plus every MCP or shell client.
-
-No per-platform work is needed because **MCP and CLI are protocols, not platforms**. Any client
-that implements MCP 2025-06-18 works today, without a new release.
-
-## Measured, with denominators and timestamps
-
-Measured **2026-11-26 10:08 +08:00**, settle window 180 s. Recompute it yourself:
-
-```bash
-node cli/pcb.mjs census --settle 180
-```
-
-| Metric | Value | Denominator |
+| Access path | Entry | One copy-pasteable check |
 |---|---|---|
-| Settled product directories | 56 | dirs with a `_run.json`, 0 in flight |
-| Orderable (`fabcheck` exit 0) | **53** | / 56 = 94.6 % |
-| Blocked | **3** | / 56 = 5.4 % |
-| Board names orderable at least once | **42** | / 44 = 95.5 % |
-| Board names never orderable | **2** | / 44 |
-| Self-report `ok=true` but actually blocked (dangerous) | **0** | / 56 |
-| Self-report `ok=false` but actually orderable (pessimistic) | **5** | / 56 |
+| **CLI** (zero deps) | [`cli/pcb.mjs`](cli/pcb.mjs) | `node cli/pcb.mjs list` → **0** |
+| **MCP server** (stdio JSON-RPC, zero deps) | [`mcp/server.mjs`](mcp/server.mjs), [`.mcp.json`](.mcp.json) | `node test/cli-contract.mjs` → **0** |
+| **DSH plugin** (Cordis bundle) | [`plugin/`](plugin/) | `node test/plugin-harness.mjs` → **0** |
+| **Claude Code plugin + Skill pack** | [`.claude-plugin/`](.claude-plugin/), [`.agents/skills/pcb-auto/SKILL.md`](.agents/skills/pcb-auto/SKILL.md) | `claude plugin validate .claude-plugin/marketplace.json` → **0** |
 
-> **The denominator moves.** With settle 0 / 180 / live scan, the same `out\` directory yields three
-> different, all-legitimate counts. A number without its timestamp and window is not a record.
+All 6 operations live in exactly one file ([core/ops.mjs](core/ops.mjs), the `OPS` table); `list` / `describe` / MCP `tools/list` are generated from it, so there is no "docs say A, plugin does B". Print the 19 client configurations with `node install/install.mjs --list` (prints only, writes nothing by default); full matrix and verification levels: [docs/AGENT-ENTRY.md](docs/AGENT-ENTRY.md) and [docs/SUPPORT.md](docs/SUPPORT.md).
 
-**Why `_run.json.ok` is not the verdict**: it answers "did the pipeline finish without error".
-`fabcheck` answers "can these files go to a fab". Across these 56 directories the two disagreed in
-the dangerous direction **0 times** and the pessimistic direction **5 times**. That is a
-measurement, not a guarantee — orderability is always `fabcheck`'s exit code.
-
-## Honest limitations
-
-1. **No board produced here has ever been manufactured or electrically validated.** Every
-   "orderable" claim is about files, not about a working circuit.
-2. **`build` is Windows only.** It requires PowerShell plus a Windows-only EDA server process
-   (`lceda-pro.exe --owner`). The other four operations are OS-agnostic — but they only cover
-   design / check / census, not drawing a new board.
-3. **One EDA vendor only** — 嘉立创 EDA (LCEDA).
-4. **The autorouter is not good enough to trust blind**: 2 of 44 board names never produced an
-   orderable directory. The retry ladder (larger board frame each time) often makes DRC **worse** —
-   one design went from 1 DRC group to 2 with SMD-pad violations rising from 1 to 46.
-5. **Thirteen confirmed documentation errors are disclosed, not silently fixed** — 6 in the HTML
-   dossier, 7 wrong + 7 stale in the delivery README. They are listed verbatim in
-   [`交付-README.md`](交付-README.md) under 已知限制, with the reasoning.
-6. This repository asserts **no** star counts, download counts, or user testimonials.
-
-**Why it claims to be better, and where it is worse: [docs/WHY.md](docs/WHY.md).**
-
----
+**"Works with any platform" describes the access protocol, not runtime dependencies.** MCP and CLI are protocols, not platforms — any MCP 2025-06-18 client works today; drawing a board still needs Windows + EDA.
 
 ## Independent verification: never trust the pipeline's self-report
 
-**`DRC passed` ≠ the board is correct.** [`scripts/verify-artifacts.js`](scripts/verify-artifacts.js)
-reads only the artifacts under `out/<run>/` and cross-checks them against the design intent.
+**`DRC passed` ≠ the board is correct.** [`scripts/verify-artifacts.js`](scripts/verify-artifacts.js) reads only the artifacts under `out/<run>/`, cross-checks them against the design intent, and participates in the self-healing loop:
 
 | Check | Criterion |
 |---|---|
 | Component completeness | every `(des, lcsc)` present in `Netlist.json`, same part; no extras |
 | Net connectivity | every design `(des, pin, net)` matches `pinInfoMap[*].net` |
-| BOM | merged **by material**; `Quantity` sum equals component count; designator sets match |
+| BOM | merged **by material**: `Quantity` sum equals component count; designator sets match |
 | PnP | row count equals component count; coordinate span inside the outline; no coincident parts |
 | **Gerber copper** | parses `D01/D03` primitives in GTL/GBL — **fewer than 20 primitives is judged zero copper** |
 | Gerber layers | 8 required layers plus at least 2 drill files |
 | Outline | the GKO file contains draw commands (closed contour) |
 
-This check caught a defect the pipeline could not see: at a 200×200 outline the pipeline reported
-`ok=True / DRC=0`, but at 2194×1675 the bottom-layer copper contained **only 9 primitives** —
-essentially no copper. Trusting the self-report would have shipped an empty board.
-
-```powershell
-node scripts\verify-artifacts.js --latest designs\d6-rp2040-minimal.json
-node scripts\verify-artifacts.js out\<run-dir> designs\<design>.json
-```
-
-Exit code 0 means pass. Falsifiability check: corrupt any net name in the design and the verifier
-immediately reports `X.n expected A, got B` and exits 1.
+This check caught a defect the pipeline could not see: at a 200×200 outline the pipeline reported `ok=True / DRC=0`, but at 2194×1675 the bottom-layer copper contained **only 9 primitives** — essentially no copper. Trusting the self-report would have shipped an empty board. It now triggers a self-healing retry and passes at 3291×2512.
 
 ## Electrical sanity checks (items 15–17 of the 17)
 
-**Complete artifacts plus zero DRC violations still can be a scrap board.** This layer caught three
-real design defects:
+**Complete artifacts plus zero DRC violations still can be a scrap board.** The criteria read only `Netlist.json` (**not** the design file, **not** the pipeline's self-report): a ground net with ≥2 connection points, every power net ≥2, every signal net ≥2 (1 = dangling half-net), and any multi-pin IC that has power but no ground → suspected footprint mapping error.
 
-| Design | Defect | Did DRC report it? |
+| Design | Real defect found | Did DRC report it? |
 |---|---|---|
 | d2 / d3 | SHT30 **SDA/SCL not connected at all**; pull-ups tied to dangling net names | No |
 | d6 | RP2040 **all six QSPI lines floating** (cannot boot without Flash); RUN has no pull-up | No |
 
----
+The point: the first 14 items cross-check "design intent vs artifacts", and agreement passes — but **the design itself may be wrong**, so a design-agnostic consistency layer is required.
 
-See [AGENTS.md](AGENTS.md) for the machine-facing operating contract,
-[llms.txt](llms.txt) for the LLM entry point, and [docs/WHY.md](docs/WHY.md) for the comparison.
+## Numbers: maintained only in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)
 
-License: [MIT](LICENSE). Scope and the "no board has been manufactured" disclaimer are in
-[NOTICE.md](NOTICE.md) — kept out of `LICENSE` on purpose, because appending prose there
-makes GitHub report the license as `NOASSERTION`. **No warranty. Do not order a board
-without independent review.**
+Headline (as-of **2026-12-05T06:48:14Z**, `census --settle 180`, `source=live`): **156 settled product directories → 114 orderable (73.1 %)**, 0 parse errors. Recompute: `node cli/pcb.mjs census --settle 180`.
+
+For a number to mean anything it needs three things together: **denominator, settle window, as-of** — the same `out/` yields three different, all-legitimate directory counts under settle 0 / 180 / live scan. **Orderability is only ever `fabcheck`'s exit code, never `_run.json.ok`**: the latter answers "did the pipeline finish", which is a different question.
+
+## Honest limitations
+
+1. **No board produced here has ever been manufactured.** Every "orderable" claim is a statement about files, not about a working circuit.
+2. **`build` is Windows only** and requires 嘉立创 EDA Pro **4.1.111**. The other 5 operations are cross-platform, but they only cover design / check / statistics — they cannot draw a new board.
+3. **One EDA vendor only** — LCEDA (嘉立创 EDA), not KiCad / Altium / Eagle.
+4. **The autorouter is not reliable enough to trust blind**: the retry ladder (larger board frame each time) **often makes DRC worse** — one design went from 1 DRC group to 2 with SMD-pad violations rising from 1 to 46. Per-board readings and denominators: [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
+5. **Thirteen confirmed documentation errors are disclosed, not silently fixed** — listed verbatim in `交付-README.md` under 已知限制, with the reasoning.
+6. This repository asserts **no** star counts, download counts, or user testimonials.
+7. **Electrical criteria are not inside `fabcheck`.** This is a **scope statement, not a regret**: electrical clearance / shorts / netlist connectivity belong to EDA's own DRC and the independent recheck in [`scripts/verify-drc.js`](scripts/verify-drc.js) (which rebuilds copper pours in a fresh headless session); artifact manufacturability (layers / holes / rails / scale / outline / coordinate legality) belongs to `fabcheck`; **orderability = the conjunction of the two**. `fabcheck` output always carries a `scope.electrical` field stating it does not check those three things — **so its `PASS` must not be read as "no shorts"**. Conversely, if the pipeline's self-reported DRC still has leaves, `fabcheck` now blocks it (`drc.leaves.open`; one-way: only "present" vetoes, never "absent" endorses).
+8. **The placer's size table is a collision box, not a pad span**: `SIZES` in [`scripts/relayout.mjs`](scripts/relayout.mjs) must be ≥ the measured copper extent (and cover the body too); the invariant is pinned by a gate.
+
+## Concurrency protection: in-process semaphore + global lock + whole process tree
+
+Every `run-all.ps1` shares one EDA headless session, so **concurrent runs contaminate each other** (measured: parallel d2/d6 reported "failure", serial runs passed). Three layers, all required:
+
+1. **In-process semaphore** ([`core/build-semaphore.mjs`](core/build-semaphore.mjs)): `build` queues **before spawn**, at most 3 live build children by default (`PCB_AUTO_MAX_BUILDS`), `census` at most 1 (`PCB_AUTO_MAX_CENSUS`); `queueMs` in the result says how long it waited.
+2. **Global lock**: `.pipeline.lock` is an atomic create (`FileMode::CreateNew`), retried every 10 s, cleaned up after 90 minutes or when the holder has exited, always released in `finally`.
+3. **Kill the whole process tree on timeout** ([`core/proc-utils.mjs`](core/proc-utils.mjs)): `taskkill /T /F` on Windows, `kill(-pgid)` on POSIX. Killing only direct children leaves `lceda-pro` / python / node grandchildren alive, still holding the EDA session and memory.
+
+> Don't assume "there is a lock, so parallel is fine": the lock only makes **already-launched** processes queue, and dozens of waiting pwsh processes eat memory first. What must be bounded is how many have been launched — that is what the semaphore does. Timeout / cancel exits **2 (could not finish measuring)**, not 1 (verdict negative).
+
+## Where the docs go
+
+- Start with the two tables in [docs/README.md](docs/README.md): read by task, and where each piece of information has its single home.
+- **Numbers →** [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) (single authority, with denominator / settle / as-of); **status →** [docs/STATUS.md](docs/STATUS.md) (five-state vocabulary; `not-run` is not a pass); **contracts →** [docs/cli/README.md](docs/cli/README.md) (arguments / exit codes / examples).
+- Architecture and runtime details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); why it claims to be better and where it is worse: [docs/WHY.md](docs/WHY.md); how the LCEDA CLI was reverse-engineered into something programmable: [docs/REVERSE-NOTES.md](docs/REVERSE-NOTES.md); offline API dump: [api/](api/) (584 types / 108 callable classes / 793 methods).
+
+## What's in v1.3.0
+
+- **`describe`**: `node cli/pcb.mjs describe <op>` prints one operation's full contract (`--human` adds copyable examples).
+- **Access metadata**: each op carries `effect` / `needsEda` / `needs` / `exitCodes` / `idempotent`, driving `list` / `describe` and MCP `readOnlyHint`.
+- **Structured error envelope**: `{"ok":false,"error":{code,message,detail},"nextAction"}`, stable enum `BAD_ARGS` / `UNKNOWN_OP` / `MISSING_INPUT` / `ENV_MISSING` / `NOT_A_DIR`.
+- **Release evidence pack**: `docs/releases/evidence/v1.3.0/` (four files); `tools/release-check.mjs` verifies hashes and independent review mechanically.
+- **One-click install**: `install/install.ps1` / `install/install.sh` — verify `SHA256SUMS.txt` first, only then unpack and replace.
+- **Skill pack**: `.agents/skills/pcb-auto/` (entry point + 5 references) for any client that supports Agent Skills.
+
+Details in [CHANGELOG.md](CHANGELOG.md) and [docs/releases/README.md](docs/releases/README.md). This release **does not** include live EDA build acceptance (deferred).
+
+## Next steps
+
+1. More design types (buttons, regulators, more I2C parts); headers / connectors are mostly community-uploaded parts and need manual review before ordering.
+2. **Have a board actually manufactured and electrically validated** — the only way to overturn "no board has been manufactured"; until then every "orderable" claim is file-level.
+3. Complete the live-build acceptance deferred in this release (see [docs/releases/evidence/v1.3.0/baseline.md](docs/releases/evidence/v1.3.0/baseline.md)).
+
+## Repo size (read this if the clone looks big)
+
+`docs/media/` keeps one film plus one poster (film 3.79 MB + poster 0.26 MB, ~4.1 MB total, largest file 3.98 MB); the other aspect ratios and the 78.4 s showcase can be regenerated with one command and are not committed. The largest file in HEAD is 3.98 MB, far below GitHub's 100 MB hard limit — **no Git LFS needed**.
+
+The `.git` directory is large because history still contains the removed 37.8 MB distribution copies. Shrinking it requires rewriting history and force-pushing (destructive, not done by default); `git gc --prune=now` only repacks the object database and changes no history.
+
+## License and disclaimer
+
+MIT, see [LICENSE](LICENSE). Scope and the "no board has been manufactured" disclaimer are in [NOTICE.md](NOTICE.md) — deliberately kept out of `LICENSE`, because appending prose there makes GitHub report the license as `NOASSERTION`. **No warranty; do not order a board without independent review.**

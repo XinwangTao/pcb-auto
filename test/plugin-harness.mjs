@@ -3,7 +3,7 @@
  * pcb-auto · DSH 插件契约测试
  *
  * 测什么：`plugin/index.js` 被 `apply()` 之后，是否真的往工具注册表里放下了
- * 5 个工具，名字/参数/行为是否和 `core/ops.mjs` 的 OPS 表一致。
+ * 6 个工具，名字/参数/行为是否和 `core/ops.mjs` 的 OPS 表一致。
  *
  * 为什么需要单独一套：`test/smoke.mjs` 只做静态检查（文件在、能语法通过、
  * 动态 import 的是 core）。但「注册了哪些工具」是运行期事实，静态查不出来。
@@ -79,19 +79,24 @@ check('插件导出 name / inject / Config / apply', () => {
   assert(typeof plugin.name === 'string' && plugin.name, '缺 name')
   assert(Array.isArray(plugin.inject), 'inject 必须是数组')
   assert(plugin.inject.includes('tools'), `inject 不含 'tools'：${JSON.stringify(plugin.inject)}`)
-  assert(plugin.Config && plugin.Config.__shape, 'Config 不是 z.object')
+  // 【2026-12-01 改】**不再 export Config**。原来那个 `z.object` 来自
+  // `@deepseek-ai/schemastery`，在 link 安装下解析不到（ERR_MODULE_NOT_FOUND），
+  // 换成纯 JSON Schema 又会被 DSH 当 schemastery 调 `.validate()` 而 TypeError。
+  // 现在与同仓正在工作的 model-workflow / agent-team 一致：不导出 Config。
+  assert(plugin.Config === undefined, 'Config 会让 link 安装失败（见 plugin/index.js 顶部），不该导出')
   assert(typeof plugin.apply === 'function', '缺 apply')
   return `name=${plugin.name} inject=[${plugin.inject.join(',')}]`
 })
 
-check('Config 的两个字段都是「可选」（写死必填会让安装直接失败）', () => {
-  const shape = plugin.Config.__shape
-  const keys = Object.keys(shape)
-  assert(keys.length === 2, `期望 2 个字段，实际 ${keys.length}：${keys.join(',')}`)
-  for (const k of keys) {
-    assert(shape[k] && shape[k].__required === false, `${k} 不是可选的 —— 用户不填就会安装失败`)
-  }
-  return keys.join(', ')
+check('零 `@deepseek-ai/*` 运行时依赖（link 安装下解析不到，是静默降级的根因）', () => {
+  const src = readFileSync(join(ROOT, 'plugin', 'index.js'), 'utf8')
+  // 只看真正的 import/export ... from 语句；注释里提到包名不算。
+  const offenders = src
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^(import|export)\b.*from\s+['"]@deepseek-ai\//.test(line))
+  assert(offenders.length === 0, `发现对 dsh 内部包的运行时依赖：\n  ${offenders.join('\n  ')}`)
+  return '零（用 ctx.tools.register 的纯对象写法）'
 })
 
 const ctx = makeCtx()
@@ -111,7 +116,18 @@ check('apply() 能跑完（不需要任何配置）', () => {
 // 原来写的是 `Object.keys(core.OPS)`，而工具也是由同一张 OPS 生成的 ⇒ 两边同步变，
 // 断言恒真。实测 2026-11-27（对抗性审查）：`delete OPS.verify` 整个删掉 verify 操作，
 // 仍然 PLUGIN=PASS 11 项全过。现在改 OPS 必须同时改这里 —— 这才是契约。
-const CONTRACT_TOOLS = ['pcb_build', 'pcb_census', 'pcb_fabcheck', 'pcb_idea_to_design', 'pcb_verify']
+//
+// v1.3.0 加 `pcb_doctor`：doctor 进了 OPS 表（第 6 个 op），所以这条**必须**跟着改。
+// 这条改动的方向是「承诺变多」，不是「断言变松」：少一个工具、或工具改名，
+// 这里仍然会红。
+const CONTRACT_TOOLS = [
+  'pcb_build',
+  'pcb_census',
+  'pcb_doctor',
+  'pcb_fabcheck',
+  'pcb_idea_to_design',
+  'pcb_verify',
+]
 
 check('注册的工具集合与对外承诺一致（期望值不从 core.OPS 推导）', () => {
   const got = ctx._tools.map((t) => t.name).sort()
@@ -128,19 +144,23 @@ check('每个工具的参数声明与 core 的 args 一致', () => {
     const tool = ctx._tools.find((t) => t.name === `pcb_${opName.replace(/-/g, '_')}`)
     if (!tool) { problems.push(`${opName}: 没有对应工具`); continue }
     const wantKeys = Object.keys(op.args || {}).sort()
-    const gotKeys = Object.keys(tool.parameters || {}).sort()
+    // parameters 现在是标准 JSON Schema：声明在 .properties 里，必填在 .required 数组里。
+    // 旧断言读的是 defineTool 的扁平表，形状一变它就该红 —— 现在按新形状读。
+    const props = (tool.parameters && tool.parameters.properties) || {}
+    const requiredKeys = (tool.parameters && tool.parameters.required) || []
+    const gotKeys = Object.keys(props).sort()
     if (JSON.stringify(wantKeys) !== JSON.stringify(gotKeys)) {
       problems.push(`${opName}: 参数 ${JSON.stringify(gotKeys)} ≠ ${JSON.stringify(wantKeys)}`)
       continue
     }
     for (const k of wantKeys) {
       const want = op.args[k]
-      const got = tool.parameters[k]
-      const wantType = want.type === 'integer' ? 'number' : want.type
+      const got = props[k]
+      const wantType = want.type === 'integer' ? 'integer' : want.type
       if (got.type !== wantType) problems.push(`${opName}.${k}: type ${got.type} ≠ ${wantType}`)
       const wantReq = Boolean(want.required)
-      if (Boolean(got.required) !== wantReq) {
-        problems.push(`${opName}.${k}: required ${Boolean(got.required)} ≠ ${wantReq}`)
+      if (requiredKeys.includes(k) !== wantReq) {
+        problems.push(`${opName}.${k}: required ${requiredKeys.includes(k)} ≠ ${wantReq}`)
       }
     }
   }

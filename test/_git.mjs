@@ -103,3 +103,79 @@ export function gitLines(args, opts = {}) {
   }
   return out.split(nul ? '\0' : '\n').filter(Boolean)
 }
+
+/* ───────────────────── 检查范围：工作树 vs 推送后的仓库 ───────────────────── */
+
+/**
+ * 闸门要检查「哪些文件属于这个仓库」时，有两个**都成立**但不同的集合：
+ *
+ *   full    已跟踪 ∪ 未跟踪（`-o --exclude-standard`，仍尊重 .gitignore）
+ *   tracked 只已跟踪 —— 也就是别人 clone 之后真正拿到的那批
+ *
+ * 默认必须是 `full`。理由写在 `dev-path-scan` / `syntax-gate` 各自的注释里，
+ * 一句话：**新写的文件恰恰是最可能出问题的一批**，只看已跟踪等于对新文件瞎掉。
+ *
+ * 但 `full` 在一个**脏工作树**上会红，而那个红不构成对仓库的主张：里面混着
+ * 别人的在飞中间产物（视频渲染帧、一次性探针），它们本来就不会被推送。
+ * 结果是「本地红、CI 绿」，人分不清是「我改坏了」还是「工作树里有别人的 WIP」。
+ *
+ * 所以留一个**显式、带读数**的开关：`PCB_AUTO_GATE_SCOPE=tracked`。
+ * 它做两件事，缺一不可：
+ *
+ *   1. 只检查已跟踪文件（= 复现 CI 在干净 clone 上的行为）；
+ *   2. **打印被跳过的未跟踪文件数量**。
+ *
+ * 第 2 条是这条开关不算作弊的全部理由：范围收窄这件事必须**出现在输出里**，
+ * 而不是把未跟踪文件静默地当成通过。一个不说明自己少看了多少东西的检查，
+ * 和一个说谎的检查没有区别。
+ *
+ * 不认识的值一律退 2（环境问题），**不要**静默退回 `full` 或 `tracked`：
+ * 打错一个字的开关，比没有开关更危险。
+ */
+const SCOPE_ENV = 'PCB_AUTO_GATE_SCOPE'
+
+let _scopeChecked = null
+
+/**
+ * @returns {'full'|'tracked'}
+ */
+export function gateScope() {
+  if (_scopeChecked) return _scopeChecked
+  const raw = process.env[SCOPE_ENV]
+  if (raw === undefined || raw === '') {
+    _scopeChecked = 'full'
+    return _scopeChecked
+  }
+  const v = String(raw).trim().toLowerCase()
+  if (v !== 'full' && v !== 'tracked') {
+    process.stderr.write(
+      `\n[env] ${SCOPE_ENV}=${JSON.stringify(raw)} 不认识；只接受 full | tracked。\n` +
+        `[env] 不会猜你的意思 —— 猜错的检查范围比没有检查范围更难发现。\n\n`,
+    )
+    process.exit(ENV_EXIT)
+  }
+  _scopeChecked = v
+  return v
+}
+
+/**
+ * 取未跟踪文件清单；在 `tracked` 范围下返回空数组，但**先把数量喊出来**。
+ *
+ * @param {string[]} args `git ls-files -o --exclude-standard ...`
+ * @param {object}   [opts] 透传 `gitLines`
+ * @returns {string[]}
+ */
+export function untrackedFileLines(args, opts = {}) {
+  const all = gitLines(args, opts)
+  if (gateScope() === 'full') return all
+  if (all.length) {
+    const list = all.filter(Boolean)
+    process.stderr.write(
+      `\n[scope] ${SCOPE_ENV}=tracked —— 本闸门本次只检查已跟踪文件。\n` +
+        `[scope] 另有 ${list.length} 个未跟踪文件**未参与检查**（它们是否存在取决于工作树，` +
+        `推送后不构成对仓库的主张）。\n` +
+        `[scope] 想完整检查（含未跟踪）：不设 ${SCOPE_ENV} 再跑一次。\n\n`,
+    )
+  }
+  return []
+}

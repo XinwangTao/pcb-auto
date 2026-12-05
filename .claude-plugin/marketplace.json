@@ -1,0 +1,15 @@
+{
+  "name": "pcb-auto",
+  "description": "One plugin: a Chinese natural-language board idea becomes an orderable PCB (schematic → layout → routing → DRC → Gerber/BOM/PnP), plus the independent DFM gate that answers \"can this product directory be sent to a fab as-is\".",
+  "owner": {
+    "name": "陶鑫旺",
+    "url": "https://github.com/XinwangTao"
+  },
+  "plugins": [
+    {
+      "name": "pcb-auto",
+      "source": "./",
+      "description": "Natural-language (Chinese) idea → orderable PCB, unattended: idea-to-design / build / fabcheck / census / verify. Orderability is fabcheck's exit code (0 orderable / 1 blocked / 2 bad call), never _run.json.ok. Only build needs Windows + LCEDA; the other operations run wherever Node ≥ 18.17 runs."
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+# `.npmignore` 只决定**被 `files` 白名单收进来之后**还要剔掉什么。
+#
+# 为什么两份都要有：`files` 是白名单（决定「哪些目录进包」），`.npmignore` 是
+# 白名单内的黑名单（决定「进了目录之后哪些文件还是不该进」）。只用 `files`，
+# 那么 `scripts/` 里那些不属于源码的文件会跟着进去；只用 `.npmignore`，
+# 那么 `out/`（721 MB 产物）与 `video/`（6.1 GB 素材）会被 npm 的默认规则带进来。
+#
+# 判据只有一条：**买包的人拿到它，是不是就能跑这 6 个操作。**
+# 跑 `build` 需要 `run-all.ps1` + `scripts/`；跑 `fabcheck`/`verify` 需要
+# `scripts/fabcheck.js` 与 `verify-delivery.ps1`。其余一律不进。
+
+# ── 源码副本与临时补丁（`.gitignore` 里也已经点名过这一批）──────────────
+*.lastgood
+*.prev.js
+*.prev.ps1
+*.bak
+*.bak-shot
+.check-*.js
+.*.patched.js
+*.patched.js
+
+# ── Python 字节码 ─────────────────────────────────────────────────────
+*.pyc
+__pycache__/
+
+# ── 一次性探针与临时导出（下划线前缀在本仓库一贯表示「不是交付物」）────
+scripts/_probe-*.js
+scripts/_export-*.js
+scripts/_args_*.json
+scripts/*.empty.json
+
+# ── 测试与语料：发布包不是源码快照 ───────────────────────────────────
+test/
+out/
+video/
+node_modules/
+dist/
+
+# ── 编辑器与本机垃圾 ─────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
