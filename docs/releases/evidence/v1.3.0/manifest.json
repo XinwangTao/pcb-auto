@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "version": "v1.3.0",
   "result": "pass",
-  "independentReview": "pending",
+  "independentReview": "pass",
   "acceptanceScope": "delivery-engineering",
   "deferredScope": "live-eda-build",
   "deferredUntil": "follow-up",
