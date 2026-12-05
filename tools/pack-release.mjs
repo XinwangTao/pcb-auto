@@ -82,6 +82,9 @@ const RELEASE_ROOT_FILES = [
   'package.json', 'capabilities.json', 'llms.txt',
   'README.md', 'README.en.md', 'LICENSE', 'NOTICE.md',
   'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'CHANGELOG.md',
+  // 发布包**故意不含 test/**（只装运行时）。这条区别必须写在包里，
+  // 否则解包的人会拿 npm test 去跑，看到 MODULE_NOT_FOUND 以为装坏了。
+  'INSTALL-NOTE.md',
 ]
 // 整目录收录（只排除状态副本/缓存，见 EXCLUDE）
 const RELEASE_DIRS = [

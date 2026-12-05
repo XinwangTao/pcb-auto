@@ -76,6 +76,18 @@ node cli/pcb.mjs build designs/d1-sht30.json   # 仅 Windows + EDA Pro 4.1.111�
 
 实测这条校验抓到一个**流水线自己看不见的严重缺陷**：板框 200×200 时流水线报 `ok=True / DRC=0`，放大到 2194×1675 后**底层铜只有 9 个图元（近乎零铜）** —— 若只信自述，这个空板会被当成功交付。现在它会触发自愈重试，放大到 3291×2512 后通过。
 
+> **想自己跑校验/闸门，请用 `git clone`，不要用 Release 的 `.tgz`。**
+> 发布包走白名单（`tools/pack-release.mjs`），**故意不含 `test/`** —— 它只装「跑得起来所需」的
+> 运行时文件。所以 `.tgz` 里 `npm test`（38 道闸门）、`npm run release-check`、
+> `npm run mutants` 等 11 个脚本都会 `MODULE_NOT_FOUND`，**这不是装坏了**。
+> 打包件适合「只想调 CLI / MCP / 插件」的场景；要复算、要验闸门、要看证据一致性，
+> 都得从仓库克隆：
+>
+> ```bash
+> git clone https://github.com/XinwangTao/pcb-auto.git && cd pcb-auto
+> npm install && npm test        # 38 道闸门
+> ```
+
 ## 电气合理性检查（17 项校验的第 15–17 项）
 
 **产物齐全 + DRC 全 0，仍然可能是块废板。** 判据只读 `Netlist.json`（**既不看设计文件也不看流水线自述**）：必须有地网络且连接点 ≥2、电源网络连接点 ≥2、每个信号网络连接点 ≥2（1 个 = 半截网络）、多脚 IC 接了电源却完全没有地 → 疑似封装映射错误。
