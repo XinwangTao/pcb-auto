@@ -28,7 +28,7 @@
 ```bash
 # 先在干净 clone / worktree 里（这才代表本版提交）
 git worktree add --detach /tmp/pcb-clean <commit>
-cd /tmp/pcb-clean && npm test          # T1–T5 全在这一套里（37 道闸门，含 cli-contract 与 numbers-consistency 及其对抗套件）
+cd /tmp/pcb-clean && npm test          # T1–T5 全在这一套里（38 道闸门，含 cli-contract、numbers-consistency 及其对抗套件、tz-consistency）
 node test/cli-contract.mjs             # T3 单跑（它已在 npm test 里，单跑便于看细节）
 node tools/release-check.mjs --compute # 三份 md 的 sha256
 node tools/release-check.mjs           # E1 门禁本身
