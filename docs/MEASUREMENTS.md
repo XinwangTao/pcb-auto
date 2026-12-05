@@ -20,7 +20,7 @@
 | 阻断实例分类 | `drc.leaves.open` 45 · `gerber.coord.outside` 28 · `file.missing` 12 · `pnp.outside` 6 · `drill.outside` 4 · `gerber.copper.thin` 2 · `antenna.keepout.copper` 2 · `netlist.parse` 2 | 实例数（一个目录可有多条） | 180 s | 2026-12-05T16:25:19+08:00 | 同一次 census 输出的 `blockerMap` |
 | `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-05T06:54:18.808Z | `node cli/pcb.mjs fabcheck examples/d1` |
 | `doctor` | 退出 0 · 7 通过 / 3 提醒 / 0 阻塞 | 10 项前置检查 | 不设窗口 | 2026-12-05T06:51:25.939Z | `node cli/pcb.mjs doctor` |
-| `npm test` 串起来的闸门数 | 35 | `package.json` 的 `scripts.test` 按 `&&` 分段 | 不设窗口 | 2026-12-05T06:57:55.795Z | `node -e "console.log(require('./package.json').scripts.test.split('&&').length)"` |
+| `npm test` 串起来的闸门数 | 36 | `package.json` 的 `scripts.test` 按 `&&` 分段 | 不设窗口 | 2026-12-05T06:57:55.795Z | `node -e "console.log(require('./package.json').scripts.test.split('&&').length)"` |
 | CLI 契约测试 | 25 项全过 | 25 个 `check()` | 不设窗口 | 2026-12-05T06:56:10.788Z | `node test/cli-contract.mjs` |
 | 插件装载测试 | 10 项全过 | 10 项 | 不设窗口 | 2026-12-05T14:30:03+08:00 | `node test/plugin-harness.mjs` |
 | `fabcheck` 判据突变测试 | 16 / 16 命中 · 覆盖 15 / 72 = 20.8 % | 16 个突变 / 72 个注册判据 | 不设窗口 | 2026-12-05T06:55:08.807Z | `node test/mutants.mjs` |
@@ -68,10 +68,14 @@
 
 ## 已过期、不要再引用
 
-| 数字 | 出现在 | 当时的 as-of | 现状 |
+v1.3.0 起，这些页面**已经改成引用本页**，不再各存一份数值。它们历史上写过的旧数字记在这里，
+只为让「为什么以前会不一致」可查 —— **不要拿它们当现值**：
+
+| 曾经出现在 | 当时写的数字 | 当时的 as-of | 现状 |
 |---|---|---|---|
-| 56 目录 / 53 可下单 | [llms.txt](../llms.txt) 的 Published measurements | 2026-11-26T10:08+08:00（v1.2.0 前的快照） | **已过期**，以本页为准 |
-| 80 目录 / 54 可下单 | [根 README](../README.md) 的「实测数字」一节 | 2026-11-26T10:08+08:00（正文）/ 2026-11-27T10:03:46Z（表下注） | **已过期**，以本页为准 |
+| [llms.txt](../llms.txt) 的 Published measurements | 56 目录 / 53 可下单 | 2026-11-26T10:08+08:00（v1.2.0 前的快照） | v1.3.0 已改为引用本页 |
+| [根 README](../README.md) 的「实测数字」一节 | 80 目录 / 54 可下单 | 2026-11-26T10:08+08:00（正文）/ 2026-11-27T10:03:46Z（表下注） | v1.3.0 已改为引用本页 |
+| [STATUS](STATUS.md) / [llms.txt](../llms.txt) / `mcp/server.mjs` 的 instructions | 156 目录 / 114（73.1 %）/ 42 | 2026-12-05T06:48:14.728Z | v1.3.0 已改为引用本页 |
 
 不改写旧页面里的历史结论 —— 它们是当时的测量；本页只声明：**引用请用本页的读数与 as-of。**
 
