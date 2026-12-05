@@ -11,16 +11,16 @@
 
 | 指标 | 值 | 分母 | settle 窗口 | as-of (ISO 8601) | 复算命令 |
 |---|---|---|---|---|---|
-| 产物目录 `dirs` / `localDirs` / `inFlight` | 158 / 158 / 0 | `out/` 下带 `_run.json` 的目录 | 180 s | 2026-12-05T08:13:01.951Z | `node cli/pcb.mjs census --settle 180` |
-| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | 114 / 44 / 0 | 158 | 180 s | 同上 | 同上 |
-| 可下单率 / 有阻断占比 | 72.2 % / 27.8 % | 114 ÷ 158、44 ÷ 158 | 180 s | 同上 | 同上（两个计数相除） |
-| 自评 `ok=true` / 其中真可下单 | 106 / 106 | 158 | 180 s | 同上 | 同上（输出字段 `selfOkTrue` / `selfOkTrueOk`） |
+| 产物目录 `dirs`（= 本次快照的 `all.n`） | 159 | `out/` 下带 `_run.json` 的目录 | 180 s | 2026-12-05T16:25:19+08:00 | `node cli/pcb.mjs census --settle 180` |
+| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | 114 / 45 / 0 | 159 | 180 s | 同上 | 同上 |
+| 可下单率 / 有阻断占比 | 71.7 % / 28.3 % | 114 ÷ 159、45 ÷ 159 | 180 s | 同上 | 同上（两个计数相除） |
+| 自评 `ok=true` / 其中真可下单 | 106 / 106 | 159 | 180 s | 同上 | 同上（输出字段 `selfOkTrue` / `selfOkTrueOk`） |
 | 危险方向分歧（自评 ok 但不可下单） | 0 | 106 | 180 s | 同上 | 同上（106 − 106） |
-| 悲观方向分歧（自评失败但可下单） | 8 | 52 | 180 s | 同上 | 读 `out/_probe/fab-census.json` 的 `self_ok_false`（158 − 106 = 52 个自评失败，其中 8 个其实可下单） |
-| 阻断实例分类 | `drc.leaves.open` 44 · `gerber.coord.outside` 23 · `file.missing` 12 · `pnp.outside` 5 · `drill.outside` 3 · `gerber.copper.thin` 2 · `antenna.keepout.copper` 2 · `netlist.parse` 2 | 实例数（一个目录可有多条） | 180 s | 2026-12-05T08:13:01.951Z | census 输出的 `blockerMap` |
+| 悲观方向分歧（自评失败但可下单） | 8 | 53 | 180 s | 同上 | 同一次 census 输出：`selfOkFalse = dirs − selfOkTrue`（159 − 106 = 53），其中 8 个其实可下单 |
+| 阻断实例分类 | `drc.leaves.open` 45 · `gerber.coord.outside` 28 · `file.missing` 12 · `pnp.outside` 6 · `drill.outside` 4 · `gerber.copper.thin` 2 · `antenna.keepout.copper` 2 · `netlist.parse` 2 | 实例数（一个目录可有多条） | 180 s | 2026-12-05T16:25:19+08:00 | 同一次 census 输出的 `blockerMap` |
 | `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-05T06:54:18.808Z | `node cli/pcb.mjs fabcheck examples/d1` |
 | `doctor` | 退出 0 · 7 通过 / 3 提醒 / 0 阻塞 | 10 项前置检查 | 不设窗口 | 2026-12-05T06:51:25.939Z | `node cli/pcb.mjs doctor` |
-| `npm test` 串起来的闸门数 | 34 | `package.json` 的 `scripts.test` 按 `&&` 分段 | 不设窗口 | 2026-12-05T06:57:55.795Z | `node -e "console.log(require('./package.json').scripts.test.split('&&').length)"` |
+| `npm test` 串起来的闸门数 | 35 | `package.json` 的 `scripts.test` 按 `&&` 分段 | 不设窗口 | 2026-12-05T06:57:55.795Z | `node -e "console.log(require('./package.json').scripts.test.split('&&').length)"` |
 | CLI 契约测试 | 25 项全过 | 25 个 `check()` | 不设窗口 | 2026-12-05T06:56:10.788Z | `node test/cli-contract.mjs` |
 | 插件装载测试 | 10 项全过 | 10 项 | 不设窗口 | 2026-12-05T14:30:03+08:00 | `node test/plugin-harness.mjs` |
 | `fabcheck` 判据突变测试 | 16 / 16 命中 · 覆盖 15 / 72 = 20.8 % | 16 个突变 / 72 个注册判据 | 不设窗口 | 2026-12-05T06:55:08.807Z | `node test/mutants.mjs` |
@@ -39,13 +39,15 @@
 
 | 口径 | 目录数 | 可下单 | 扫描时刻（as-of） | 依据 |
 |---|---|---|---|---|
-| settle 180 s（**本页权威读数**，跑的是本版提交里的 `fabcheck.js` sha12 `30CBAC29A8FC`） | **158** | **114** | 2026-12-05T08:13:01.951Z | 0 个在飞；0 解析错 |
-| settle 180 s（更早一次，工作树里的 `fabcheck` 多了一版「修复指引」输出，sha12 `FA5D001397BD`） | 156 | 114 | 2026-12-05T06:48:14.728Z | 当时 1 个在飞（`AI_闭环步进驱动板_51p9fc0-20261205-143132`，age 129.4 s < 180 s） |
-| settle 0 / 实时扫描 | 157 | — | 2026-12-05T06:53:12.169Z | 同那个在飞目录已落盘（mtime 14:48:22 +08:00） |
+| settle 180 s（**本页权威读数**，跑的是本版提交里的 `fabcheck.js` sha12 `30CBAC29A8FC`） | **159** | **114** | 2026-12-05T16:25:19+08:00 | 快照文件 `out/_probe/fab-census.json` 已随本版入库；0 解析错 |
+| settle 180 s（同日更早，同一份 `fabcheck`） | 158 | 114 | 2026-12-05T08:13:01.951Z | 又沉淀了 1 个目录 |
+| settle 180 s（同日更早，工作树里的 `fabcheck` 多一版「修复指引」输出，sha12 `FA5D001397BD`） | 156 | 114 | 2026-12-05T06:48:14.728Z | 当时 1 个在飞（`AI_闭环步进驱动板_51p9fc0-20261205-143132`，age 129.4 s < 180 s） |
 
-**读法**：`fabOk` 从 156 那次到 158 那次**一直是 114** —— 新增的两个目录都是不可下单的
-（`drc.leaves.open` 由 42 涨到 44），所以「可下单数」稳而「占比」从 73.1 % 降到 72.2 %。
+**读法**：三次读数里 `fabOk` **一直是 114** —— 从 156 涨到 159 的那 3 个目录全都不可下单
+（`drc.leaves.open` 由 42 涨到 45）。所以「可下单数」很稳，而「占比」由 73.1 % 降到 71.7 %。
 **占比会动，绝对数更稳**；引用时两者都要带 as-of。
+这也说明另一件事：**`out/_probe/fab-census.json` 会被 `census` 与 `verify-delivery.ps1` 重写**，
+所以任何「复算：读快照」的说法都必须同时说「哪一版快照」。本页只锚在**随本版入库的那一版**上。
 
 两者 `fabcheck` 的差异是**纯输出**的（只给 `blockers[]` 附加一个 `fix` 文案字段），
 `git diff` 里唯一的逻辑行是 `blockers: blockers.map((b) => (FIX[b.id] ? { ...b, fix: … } : b))`，

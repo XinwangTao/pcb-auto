@@ -17,8 +17,8 @@
 | T3 | pass | **干净树** `node test/cli-contract.mjs` → `CONTRACT=PASS 25 项全过（0 跳过）`，退出 0，2026-12-05T16:09:38+08:00。**兑现了一次真实修复**：第一版断言「无 EDA 时恰好 1 个阻塞项」，在干净树里红了 —— 没有 `npm install` 的 clone 缺 acorn/eslint-scope，doctor 正确地多报一条阻塞项，于是 `blockerCount=2`。断言改成「退出 1、EDA 在阻塞项里、每个阻塞项都给出做法」，并在主工作树注入回归（把 EDA 的 blocker 降级成 warn）证明它**仍然会红**：`CONTRACT=FAIL 23 过 / 2 失败`，还原后 byte 级一致（sha256_12 `7DED5C692119` 前后相同）→ 复跑 PASS | 25 个 `check()`；负样本三类（大小写 / `__proto__`·`constructor`·`toString` / 注入回归）都在 |
 | T4 | pass | **干净树** `node test/plugin-harness.mjs` → `PLUGIN=PASS 10 项全过`（55 s 量级） | 用加载器钩子替换 DSH 专有 import；被测 `plugin/index.js` 未被测试改写 |
 | T5 | pass | **干净树** `node test/mutants.mjs` → `MUTANTS=PASS 16/16 命中 · 覆盖判据 15 / 共 72（20.8%）· 未命中 0`，`fabcheck sha256_12=30CBAC29A8FC`，2026-12-05T08:06:45Z | 20.8 % 的分母是 fabcheck 的 72 个注册判据；覆盖只统计真的在突变输出里出现的 id |
-| T6 | pass | **主工作树**（要 `out/` 语料）`pwsh -NoProfile -File verify-delivery.ps1` → 退出 0，`VERDICT=PASS`，**PASS 21 / INFO 20 / WARN 3 / FAIL 0 / ERROR 0**，耗时 2 分 29 秒（起 2026-12-05T15:01:01+08:00，止 15:03:29）。WARN 3 条是「同名键不同义」（`_accept` 顶层 vs `_gates.gates` 的 `drcIndependent`），不是证据矛盾 | 退出码 2 = 没能测量，不是「不通过」。**会重写 `out/_probe/` 下的已发布证据**，所以只能在主工作树跑 |
-| T7 | pass | **干净树 + 真实语料**（把主工作树的 `out/` 以 junction 挂进干净树，使 `fabcheck` 用**本版提交里的**版本）：`node cli/pcb.mjs census --settle 180` → `2026-12-05T08:13:01.951Z` / `source=live` / `refreshed=true`，**158 目录 → 114 可打样（72.2 %）/ 44 有阻断（27.8 %）/ 0 解析错 / 0 在飞**，`fabcheck sha256_12=30CBAC29A8FC`，退出 0，耗时 41.7 s | 分母随 settle 与语料增长变。同日更早一次（156 / 114 / 42，用工作树里带 `fix` 输出的 fabcheck `FA5D001397BD`）可下单数同为 114 —— 两版 fabcheck 的差异是**纯输出**的，`git diff` 里唯一逻辑行是给 `blockers[]` 附 `fix`，不碰 verdict/计数/退出码 |
+| T6 | pass | **干净 worktree + 真实语料**，脚本用的是**本版提交里的** `verify-delivery.ps1`（sha12 `0FB4D195F6EF`，全文无 `brief`）：`out/` 与 `video/out` 以 junction 挂进干净树后跑 `pwsh -NoProfile -File verify-delivery.ps1` → 退出 0，`VERDICT=PASS`，**PASS 19 / INFO 12 / WARN 3 / FAIL 0 / ERROR 0**，耗时 45 秒（2026-12-05T16:26:04+08:00）。WARN 3 条是「同名键不同义」 | **必须两类语料**：`out/` + `video/out`（后者 gitignore，裸 clone 没有）。实测裸 clone 上同一命令给 `[NOSAMPLE] 成片文件：克隆里没有 video\out` → `VERDICT=NOSAMPLE` + **退出 2**。按本仓库三态契约那是「没法判定」，**不是通过也不是失败**；本行之所以能记 `pass`，是因为语料已挂齐 |
+| T7 | pass | **干净树 + 真实语料**（把主工作树的 `out/` 以 junction 挂进干净树，使 `fabcheck` 用**本版提交里的**版本）：`node cli/pcb.mjs census --settle 180` 写入快照 `out/_probe/fab-census.json`，该快照**已随本版入库**：`2026-12-05T16:25:19+08:00` / `source=live`，**159 目录 → 114 可打样（71.7 %）/ 45 有阻断（28.3 %）/ 0 解析错**，`fabcheck sha256_12=30CBAC29A8FC` | 分母随 settle 与语料增长变（同日三次：156 → 158 → 159，`fabOk` 恒为 114）。**快照会被 `census` 与 `verify-delivery.ps1` 重写**，所以「复算：读快照」只对**随本版入库的那一版**成立；`docs/MEASUREMENTS.md` 已按入库快照对齐 |
 | E1 | pass | 真实仓库负样本：给 `baseline.md` 追加 1 个空格字节 → `node tools/release-check.mjs` 退出 1 且 `FAIL [SHA256] baseline.md: 磁盘=4bb38195…，manifest=4da34340…`；还原后 `--compute` 重新打印 `4da34340…`。`--root` 夹具：result=pass / independentReview=pending → 退出 1，**唯一**不符是 `[VERDICT] manifest.independentReview`；改成 pass → `RELEASE-CHECK=PASS`，退出 0 | 夹具是本机临时目录合成的（含合成 CHANGELOG），只验判定逻辑；真实仓库的字节级负样本另有记录 |
 | N1 | pass | `node cli/pcb.mjs nosuchop` → 退出 2 + `code=UNKNOWN_OP` 并列出 6 个合法 op；`node cli/pcb.mjs fabcheck`（无参数）→ `{"ok":false,"exitCode":2,"error":{"code":"BAD_ARGS",…}}`，退出 2；`describe Build`（大小写不同）→ 退出 2；`describe __proto__` → 退出 2 | 退出码 2 = 调用错误；不许退 0 或 1 |
 | D1 | not-run | deferred：现场 EDA 构建（`node cli/pcb.mjs build designs/d1.json`，需 `lceda-pro` 与 2–20 分钟）不在本版范围，`deferredUntil: follow-up` | 本版不主张任何板可以被构建或制造 |
@@ -28,14 +28,16 @@
 ```bash
 # 先在干净 clone / worktree 里（这才代表本版提交）
 git worktree add --detach /tmp/pcb-clean <commit>
-cd /tmp/pcb-clean && npm test          # T1–T5 全在这一套里
-node test/cli-contract.mjs             # T3 单跑
+cd /tmp/pcb-clean && npm test          # T1–T5 全在这一套里（35 道闸门，含 cli-contract）
+node test/cli-contract.mjs             # T3 单跑（它已在 npm test 里，单跑便于看细节）
 node tools/release-check.mjs --compute # 三份 md 的 sha256
 node tools/release-check.mjs           # E1 门禁本身
 
-# 以下需要 out/ 语料，在主工作树跑
-pwsh -NoProfile -File verify-delivery.ps1   # T6
-node cli/pcb.mjs census --settle 180        # T7
+# 以下需要语料；干净 clone 里没有，必须把真实 out/ 与 video/out 挂进来（junction / bind mount）
+#   - out/       产物目录（159 个带 _run.json；见 docs/MEASUREMENTS.md 的 as-of）
+#   - video/out  成片（.gitignore 的渲染中间物）；缺它 verify-delivery 会给 NOSAMPLE + 退出 2
+pwsh -NoProfile -File verify-delivery.ps1   # T6（期望 VERDICT=PASS / FAIL 0）
+node cli/pcb.mjs census --settle 180        # T7（快照里 fabcheck_sha256_12 应 = 30CBAC29A8FC）
 ```
 
 ## 实测读数
