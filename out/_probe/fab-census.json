@@ -1,6 +1,6 @@
 {
   "generated_for": "pcb-auto 交付物可打样性普查",
-  "measured_at": "2026-12-05T16:25:19+08:00",
+  "measured_at": "2026-12-05T17:04:17+08:00",
   "corpus_scope": "作者机器上 out\\ 下带 _run.json 的产物目录。这些数字**不是这份代码的属性**，而是一次测量。",
   "not_a_property_of_code": "全新克隆里 out\\ 是空的，跑同一条命令会得到 0 个目录 —— 那是正确答案，不是失败。要复现这些数字，得先跑出产物。",
   "reproduce": "node cli/pcb.mjs census --settle 180",
@@ -26,9 +26,9 @@
   "by_batch": {
     "(无)": {
       "all": {
-        "n": 7,
+        "n": 6,
         "fab_ok": 5,
-        "fab_blocked": 2,
+        "fab_blocked": 1,
         "fab_error": 0
       },
       "self_ok_true": {
@@ -124,9 +124,9 @@
     },
     "20261205": {
       "all": {
-        "n": 3,
+        "n": 4,
         "fab_ok": 1,
-        "fab_blocked": 2,
+        "fab_blocked": 3,
         "fab_error": 0
       },
       "self_ok_true": {
@@ -141,17 +141,23 @@
   "timeout_s": 120.0,
   "dirs_timed_out": 0,
   "errors": [],
-  "in_flight": [],
+  "in_flight": [
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261205-164642",
+      "age_s": 129.3,
+      "why": "settle"
+    }
+  ],
   "blocked_but_self_ok": [],
   "blocker_ids": {
     "drc.leaves.open": 45,
-    "gerber.coord.outside": 28,
-    "file.missing": 12,
-    "pnp.outside": 6,
-    "drill.outside": 4,
+    "gerber.coord.outside": 33,
+    "pnp.outside": 7,
+    "file.missing": 6,
+    "drill.outside": 5,
     "gerber.copper.thin": 2,
     "antenna.keepout.copper": 2,
-    "netlist.parse": 2
+    "netlist.parse": 1
   },
   "rows": [
     {
@@ -162,11 +168,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 4,
-      "elapsed_s": 0.107,
+      "elapsed_s": 0.098,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T19:01:02",
-      "age_s": 509057.1
+      "age_s": 511394.7
     },
     {
       "dir": "AI_OLED_底板_5p5g6m-20261126-071309",
@@ -213,11 +219,11 @@
       ],
       "n_blockers": 9,
       "n_warnings": 4,
-      "elapsed_s": 0.082,
+      "elapsed_s": 0.116,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:40:08",
-      "age_s": 809111.6
+      "age_s": 811449.2
     },
     {
       "dir": "AI_OLED_底板_5p5g6m-20261126-092206",
@@ -264,11 +270,11 @@
       ],
       "n_blockers": 9,
       "n_warnings": 4,
-      "elapsed_s": 0.083,
+      "elapsed_s": 0.096,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T12:12:07",
-      "age_s": 792792.6
+      "age_s": 795130.2
     },
     {
       "dir": "AI_RP2040_系统-20261125-033939",
@@ -278,11 +284,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 5,
-      "elapsed_s": 0.1,
+      "elapsed_s": 0.089,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T06:52:56",
-      "age_s": 811943.2
+      "age_s": 814280.8
     },
     {
       "dir": "AI_RP2040_系统_13pefer-20261126-070027",
@@ -292,11 +298,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.096,
+      "elapsed_s": 0.097,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:06:41",
-      "age_s": 811118.5
+      "age_s": 813456.1
     },
     {
       "dir": "AI_RP2040_系统_15pqy38-20261126-045127",
@@ -306,11 +312,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.094,
+      "elapsed_s": 0.13,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:01:47",
-      "age_s": 811412.7
+      "age_s": 813750.2
     },
     {
       "dir": "AI_RP2040_系统_15pqy38-20261126-045629",
@@ -320,11 +326,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.088,
+      "elapsed_s": 0.108,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:01:50",
-      "age_s": 811409.3
+      "age_s": 813746.9
     },
     {
       "dir": "AI_RP2040_系统_15pqy38-20261126-075235",
@@ -334,11 +340,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.101,
+      "elapsed_s": 0.103,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:58:43",
-      "age_s": 807996.8
+      "age_s": 810334.4
     },
     {
       "dir": "AI_RP2040_系统_15pqy38-20261126-082505",
@@ -348,11 +354,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.092,
+      "elapsed_s": 0.096,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:28:49",
-      "age_s": 806190.4
+      "age_s": 808528.0
     },
     {
       "dir": "AI_RP2040_系统_15pqy38-20261126-082852",
@@ -362,11 +368,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.125,
+      "elapsed_s": 0.118,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:32:25",
-      "age_s": 805974.0
+      "age_s": 808311.6
     },
     {
       "dir": "AI_传感器___LDO_10pus72-20261126-080459",
@@ -376,11 +382,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.116,
+      "elapsed_s": 0.103,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:07:17",
-      "age_s": 807482.4
+      "age_s": 809820.0
     },
     {
       "dir": "AI_传感器___LDO_11p4flb-20261126-083741",
@@ -390,11 +396,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.104,
+      "elapsed_s": 0.099,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:40:15",
-      "age_s": 805504.5
+      "age_s": 807842.1
     },
     {
       "dir": "AI_传感器___LDO_16p2sh2-20261126-084018",
@@ -404,11 +410,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.118,
+      "elapsed_s": 0.095,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:43:03",
-      "age_s": 805335.9
+      "age_s": 807673.5
     },
     {
       "dir": "AI_传感器___LDO_9pq32s-20261126-025214",
@@ -418,11 +424,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.103,
+      "elapsed_s": 0.089,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:00:35",
-      "age_s": 811484.8
+      "age_s": 813822.4
     },
     {
       "dir": "AI_传感器___充电___显示_16pck03-20261125-112943",
@@ -432,11 +438,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 6,
-      "elapsed_s": 0.099,
+      "elapsed_s": 0.123,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T06:53:01",
-      "age_s": 811938.7
+      "age_s": 814276.3
     },
     {
       "dir": "AI_传感器___充电___显示_18p4sgg-20261126-083239",
@@ -446,11 +452,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.095,
+      "elapsed_s": 0.099,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:37:38",
-      "age_s": 805661.8
+      "age_s": 807999.4
     },
     {
       "dir": "AI_传感器___充电___显示_19pia69-20261126-025434",
@@ -460,11 +466,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.097,
+      "elapsed_s": 0.1,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:00:35",
-      "age_s": 811483.9
+      "age_s": 813821.5
     },
     {
       "dir": "AI_传感器___充电___显示_19ptbuz-20261126-055041",
@@ -479,11 +485,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 3,
-      "elapsed_s": 0.116,
+      "elapsed_s": 0.095,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:02:06",
-      "age_s": 811393.2
+      "age_s": 813730.8
     },
     {
       "dir": "AI_传感器___充电___显示_20pvd4t-20261126-080720",
@@ -493,11 +499,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.087,
+      "elapsed_s": 0.121,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:16:43",
-      "age_s": 806916.2
+      "age_s": 809253.8
     },
     {
       "dir": "AI_传感器___充电___显示_20pvd4t-20261129-174947",
@@ -507,11 +513,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.098,
+      "elapsed_s": 0.1,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T19:01:38",
-      "age_s": 509021.7
+      "age_s": 511359.3
     },
     {
       "dir": "AI_传感器___充电___显示_20pvd4t-20261129-180739",
@@ -521,11 +527,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.119,
+      "elapsed_s": 0.103,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T18:29:28",
-      "age_s": 510951.5
+      "age_s": 513289.1
     },
     {
       "dir": "AI_传感器___充电___显示_20pvd4t-20261129-182932",
@@ -535,11 +541,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.083,
+      "elapsed_s": 0.089,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T18:40:26",
-      "age_s": 510293.3
+      "age_s": 512630.9
     },
     {
       "dir": "AI_传感器___充电___显示_20pvd4t-20261129-190124",
@@ -554,11 +560,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 3,
-      "elapsed_s": 0.114,
+      "elapsed_s": 0.115,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T19:15:01",
-      "age_s": 508218.3
+      "age_s": 510555.9
     },
     {
       "dir": "AI_传感器___充电___显示_20pvd4t-20261129-191601",
@@ -573,11 +579,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 3,
-      "elapsed_s": 0.103,
+      "elapsed_s": 0.087,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T19:47:03",
-      "age_s": 506296.5
+      "age_s": 508634.1
     },
     {
       "dir": "AI_传感器___充电___显示_20pvd4t-20261129-194705",
@@ -592,11 +598,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 3,
-      "elapsed_s": 0.1,
+      "elapsed_s": 0.089,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T19:58:59",
-      "age_s": 505580.5
+      "age_s": 507918.1
     },
     {
       "dir": "AI_传感器___充电___显示_20pvd4t-20261129-210324",
@@ -610,7 +616,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T21:36:46",
-      "age_s": 499713.6
+      "age_s": 502051.2
     },
     {
       "dir": "AI_传感器___充电___显示_20pvd4t-20261129-213650",
@@ -620,11 +626,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 3,
-      "elapsed_s": 0.091,
+      "elapsed_s": 0.09,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T21:58:04",
-      "age_s": 498435.2
+      "age_s": 500772.8
     },
     {
       "dir": "AI_传感器模块-20261125-040723",
@@ -634,11 +640,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 6,
-      "elapsed_s": 0.158,
+      "elapsed_s": 0.084,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T06:52:57",
-      "age_s": 811941.9
+      "age_s": 814279.5
     },
     {
       "dir": "AI_传感器模块_6peia7-20261126-074817",
@@ -648,11 +654,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.132,
+      "elapsed_s": 0.108,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:52:29",
-      "age_s": 808370.1
+      "age_s": 810707.7
     },
     {
       "dir": "AI_传感器模块_6psjho-20261125-111305",
@@ -662,11 +668,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 5,
-      "elapsed_s": 0.087,
+      "elapsed_s": 0.112,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T06:53:00",
-      "age_s": 811939.8
+      "age_s": 814277.4
     },
     {
       "dir": "AI_传感器模块_7pfcbz-20261126-044333",
@@ -676,11 +682,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.093,
+      "elapsed_s": 0.115,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:01:41",
-      "age_s": 811418.4
+      "age_s": 813756.0
     },
     {
       "dir": "AI_传感器模块_7pfcbz-20261126-075846",
@@ -690,11 +696,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.091,
+      "elapsed_s": 0.128,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:02:39",
-      "age_s": 807760.7
+      "age_s": 810098.3
     },
     {
       "dir": "AI_传感器模块_7pfcbz-20261126-081646",
@@ -704,11 +710,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.09,
+      "elapsed_s": 0.117,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:21:08",
-      "age_s": 806651.7
+      "age_s": 808989.3
     },
     {
       "dir": "AI_电机驱动板_10pj4ml-20261205-120253",
@@ -718,11 +724,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.12,
+      "elapsed_s": 0.122,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-05T12:10:19",
-      "age_s": 15300.6
+      "age_s": 17638.1
     },
     {
       "dir": "AI_稳压板_6pe2os-20261126-074403",
@@ -732,11 +738,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.105,
+      "elapsed_s": 0.095,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:48:14",
-      "age_s": 808625.7
+      "age_s": 810963.3
     },
     {
       "dir": "AI_稳压板_7pf5gw-20261126-070858",
@@ -746,11 +752,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.087,
+      "elapsed_s": 0.092,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:13:06",
-      "age_s": 810733.2
+      "age_s": 813070.8
     },
     {
       "dir": "AI_纯分立-20261125-041749",
@@ -760,11 +766,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 5,
-      "elapsed_s": 0.09,
+      "elapsed_s": 0.086,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T06:52:58",
-      "age_s": 811940.8
+      "age_s": 814278.4
     },
     {
       "dir": "AI_纯分立_17py4dl-20261126-064538",
@@ -795,11 +801,11 @@
       ],
       "n_blockers": 5,
       "n_warnings": 4,
-      "elapsed_s": 0.089,
+      "elapsed_s": 0.094,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:02:31",
-      "age_s": 811368.4
+      "age_s": 813706.0
     },
     {
       "dir": "AI_纯分立_19pl4cd-20261126-041030",
@@ -809,11 +815,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.172,
+      "elapsed_s": 0.105,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:01:13",
-      "age_s": 811446.0
+      "age_s": 813783.6
     },
     {
       "dir": "AI_纯分立_20p4chz-20261126-041636",
@@ -823,11 +829,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.116,
+      "elapsed_s": 0.135,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:01:24",
-      "age_s": 811435.6
+      "age_s": 813773.2
     },
     {
       "dir": "AI_纯分立_3pnlif-20261126-064200",
@@ -837,11 +843,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.087,
+      "elapsed_s": 0.205,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:02:23",
-      "age_s": 811376.5
+      "age_s": 813714.1
     },
     {
       "dir": "AI_纯分立_4pm9kw-20261126-074011",
@@ -851,11 +857,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.113,
+      "elapsed_s": 0.085,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:44:00",
-      "age_s": 808879.3
+      "age_s": 811216.9
     },
     {
       "dir": "AI_纯分立_6p7j98-20261126-044729",
@@ -865,11 +871,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.093,
+      "elapsed_s": 0.08,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:01:44",
-      "age_s": 811415.7
+      "age_s": 813753.3
     },
     {
       "dir": "AI_纯分立_6p7j98-20261126-082111",
@@ -879,11 +885,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.095,
+      "elapsed_s": 0.079,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:25:02",
-      "age_s": 806417.1
+      "age_s": 808754.7
     },
     {
       "dir": "AI_纯分立_9p271i-20261126-070644",
@@ -893,11 +899,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.097,
+      "elapsed_s": 0.081,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:08:55",
-      "age_s": 810984.2
+      "age_s": 813321.8
     },
     {
       "dir": "AI_锂电池充电板_10prplo-20261126-065757",
@@ -907,11 +913,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.106,
+      "elapsed_s": 0.08,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:00:24",
-      "age_s": 811495.5
+      "age_s": 813833.1
     },
     {
       "dir": "AI_锂电池充电板_7pbt8q-20261125-123130",
@@ -921,11 +927,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 6,
-      "elapsed_s": 0.131,
+      "elapsed_s": 0.091,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T06:53:02",
-      "age_s": 811937.5
+      "age_s": 814275.1
     },
     {
       "dir": "AI_锂电池充电板_7pepkp-20261126-024947",
@@ -935,11 +941,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.122,
+      "elapsed_s": 0.081,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:00:34",
-      "age_s": 811485.7
+      "age_s": 813823.3
     },
     {
       "dir": "AI_锂电池充电板_8pynvf-20261126-080242",
@@ -949,11 +955,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.113,
+      "elapsed_s": 0.089,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:04:56",
-      "age_s": 807623.3
+      "age_s": 809960.9
     },
     {
       "dir": "AI_闭环步进驱动板_50pafnc-20261205-160458",
@@ -996,11 +1002,11 @@
       ],
       "n_blockers": 8,
       "n_warnings": 4,
-      "elapsed_s": 0.104,
+      "elapsed_s": 0.115,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-05T16:19:51",
-      "age_s": 328.1
+      "age_s": 2665.7
     },
     {
       "dir": "AI_闭环步进驱动板_51p9fc0-20261205-143132",
@@ -1015,11 +1021,58 @@
       ],
       "n_blockers": 1,
       "n_warnings": 3,
-      "elapsed_s": 0.118,
+      "elapsed_s": 0.1,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-05T15:12:13",
-      "age_s": 4385.9
+      "age_s": 6723.5
+    },
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261205-162709",
+      "batch": "20261205",
+      "self_ok": false,
+      "fab_exit": 1,
+      "blockers": [
+        {
+          "id": "drc.leaves.open",
+          "msg": "流水线自述的 DRC 还有 188 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "msg": "GTL 有 172 个图元落在板框外（板子做不出来/会被裁掉）"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "msg": "GBL 有 35 个图元落在板框外（板子做不出来/会被裁掉）"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "msg": "GTS 有 166 个图元落在板框外（板子做不出来/会被裁掉）"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "msg": "GBS 有 35 个图元落在板框外（板子做不出来/会被裁掉）"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "msg": "GTP 有 3895 个图元落在板框外（板子做不出来/会被裁掉）"
+        },
+        {
+          "id": "drill.outside",
+          "msg": "35 个孔落在板框外（槽按两个端点判）"
+        },
+        {
+          "id": "pnp.outside",
+          "msg": "42 个器件中心在板框外（贴不上/板子装不下）"
+        }
+      ],
+      "n_blockers": 8,
+      "n_warnings": 4,
+      "elapsed_s": 0.235,
+      "timed_out": false,
+      "error_reason": null,
+      "newest_mtime": "2026-12-05T16:40:24",
+      "age_s": 1433.4
     },
     {
       "dir": "Crystal_RTC_Clock-20261126-051342",
@@ -1034,11 +1087,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 3,
-      "elapsed_s": 0.114,
+      "elapsed_s": 0.189,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:01:59",
-      "age_s": 811399.9
+      "age_s": 813737.5
     },
     {
       "dir": "Crystal_RTC_Clock-20261126-085027",
@@ -1053,11 +1106,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 2,
-      "elapsed_s": 0.106,
+      "elapsed_s": 0.12,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T09:09:09",
-      "age_s": 803770.8
+      "age_s": 806108.4
     },
     {
       "dir": "ESP32C3_Minimal-20261126-050915",
@@ -1067,11 +1120,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.11,
+      "elapsed_s": 0.12,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:01:56",
-      "age_s": 811403.2
+      "age_s": 813740.8
     },
     {
       "dir": "ESP32C3_Minimal-20261126-084735",
@@ -1081,11 +1134,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.106,
+      "elapsed_s": 0.095,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:50:24",
-      "age_s": 804895.3
+      "age_s": 807232.9
     },
     {
       "dir": "ESP32S3_Wireless_Mic-20261126-134738",
@@ -1095,11 +1148,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 5,
-      "elapsed_s": 0.099,
+      "elapsed_s": 0.137,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T14:08:15",
-      "age_s": 785824.1
+      "age_s": 788161.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic-20261126-140310",
@@ -1114,11 +1167,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 3,
-      "elapsed_s": 0.095,
+      "elapsed_s": 0.103,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T14:25:55",
-      "age_s": 784764.6
+      "age_s": 787102.2
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V2-20261126-152721",
@@ -1161,11 +1214,11 @@
       ],
       "n_blockers": 8,
       "n_warnings": 5,
-      "elapsed_s": 0.088,
+      "elapsed_s": 0.161,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T15:36:25",
-      "age_s": 780534.8
+      "age_s": 782872.4
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V2-20261126-154422",
@@ -1208,11 +1261,11 @@
       ],
       "n_blockers": 8,
       "n_warnings": 0,
-      "elapsed_s": 0.07,
+      "elapsed_s": 0.093,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T16:15:49",
-      "age_s": 778170.0
+      "age_s": 780507.5
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V3-20261126-162010",
@@ -1243,11 +1296,11 @@
       ],
       "n_blockers": 5,
       "n_warnings": 4,
-      "elapsed_s": 0.123,
+      "elapsed_s": 0.111,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T16:30:08",
-      "age_s": 777311.0
+      "age_s": 779648.6
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V3-20261126-163653",
@@ -1262,11 +1315,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.118,
+      "elapsed_s": 0.136,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T17:09:44",
-      "age_s": 774935.8
+      "age_s": 777273.4
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V3-20261126-171654",
@@ -1281,11 +1334,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 3,
-      "elapsed_s": 0.099,
+      "elapsed_s": 0.127,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T17:44:11",
-      "age_s": 772868.5
+      "age_s": 775206.1
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V3-20261126-175901",
@@ -1300,11 +1353,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.121,
+      "elapsed_s": 0.14,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T18:43:17",
-      "age_s": 769322.6
+      "age_s": 771660.2
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V4-20261126-185013",
@@ -1319,11 +1372,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.136,
+      "elapsed_s": 0.133,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T19:21:35",
-      "age_s": 767023.9
+      "age_s": 769361.5
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V4-20261126-192608",
@@ -1338,11 +1391,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.14,
+      "elapsed_s": 0.137,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T19:33:58",
-      "age_s": 766281.6
+      "age_s": 768619.2
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261126-193938",
@@ -1357,11 +1410,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.138,
+      "elapsed_s": 0.117,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T19:49:21",
-      "age_s": 765358.2
+      "age_s": 767695.8
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261126-195631",
@@ -1376,11 +1429,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.12,
+      "elapsed_s": 0.132,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T20:05:51",
-      "age_s": 764368.8
+      "age_s": 766706.4
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261126-201359",
@@ -1395,11 +1448,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.151,
+      "elapsed_s": 0.11,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T20:21:44",
-      "age_s": 763415.6
+      "age_s": 765753.2
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261126-203952",
@@ -1414,11 +1467,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.153,
+      "elapsed_s": 0.276,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T20:50:22",
-      "age_s": 761697.7
+      "age_s": 764035.3
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261126-210140",
@@ -1433,11 +1486,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.149,
+      "elapsed_s": 0.207,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T21:09:27",
-      "age_s": 760552.6
+      "age_s": 762890.2
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261126-211421",
@@ -1452,11 +1505,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.165,
+      "elapsed_s": 0.111,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T21:27:49",
-      "age_s": 759450.2
+      "age_s": 761787.8
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261126-214236",
@@ -1471,11 +1524,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.203,
+      "elapsed_s": 0.104,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T21:51:30",
-      "age_s": 758028.9
+      "age_s": 760366.5
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261126-222113",
@@ -1485,11 +1538,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.212,
+      "elapsed_s": 0.138,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T22:30:48",
-      "age_s": 755671.7
+      "age_s": 758009.3
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261126-230443",
@@ -1499,11 +1552,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.162,
+      "elapsed_s": 0.113,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T23:17:50",
-      "age_s": 752849.4
+      "age_s": 755187.0
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261126-231945",
@@ -1513,11 +1566,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.16,
+      "elapsed_s": 0.104,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T23:31:00",
-      "age_s": 752059.2
+      "age_s": 754396.8
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261127-005256",
@@ -1527,11 +1580,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.197,
+      "elapsed_s": 0.102,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-27T01:05:56",
-      "age_s": 746362.9
+      "age_s": 748700.5
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261127-115941",
@@ -1546,11 +1599,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.223,
+      "elapsed_s": 0.106,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-27T12:12:44",
-      "age_s": 706354.9
+      "age_s": 708692.5
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261129-160703",
@@ -1565,11 +1618,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.156,
+      "elapsed_s": 0.107,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T16:18:44",
-      "age_s": 518795.5
+      "age_s": 521133.1
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261129-161853",
@@ -1584,11 +1637,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.161,
+      "elapsed_s": 0.114,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T16:30:30",
-      "age_s": 518089.0
+      "age_s": 520426.6
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261129-164637",
@@ -1598,11 +1651,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.155,
+      "elapsed_s": 0.11,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T16:57:54",
-      "age_s": 516445.5
+      "age_s": 518783.1
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261129-230016",
@@ -1617,11 +1670,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.134,
+      "elapsed_s": 0.101,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T23:38:30",
-      "age_s": 492409.3
+      "age_s": 494746.9
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261129-234122",
@@ -1631,11 +1684,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.178,
+      "elapsed_s": 0.115,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T23:59:11",
-      "age_s": 491168.1
+      "age_s": 493505.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-093155",
@@ -1650,11 +1703,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.159,
+      "elapsed_s": 0.099,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T09:43:23",
-      "age_s": 456116.5
+      "age_s": 458454.1
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-094908",
@@ -1664,11 +1717,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.116,
+      "elapsed_s": 0.101,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T09:53:57",
-      "age_s": 455482.4
+      "age_s": 457820.0
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-161630",
@@ -1683,11 +1736,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.135,
+      "elapsed_s": 0.103,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T16:31:11",
-      "age_s": 431648.1
+      "age_s": 433985.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-163742",
@@ -1697,11 +1750,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.141,
+      "elapsed_s": 0.101,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T16:41:59",
-      "age_s": 431000.2
+      "age_s": 433337.8
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-165446",
@@ -1711,11 +1764,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.157,
+      "elapsed_s": 0.108,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T16:59:28",
-      "age_s": 429951.8
+      "age_s": 432289.4
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-171147",
@@ -1725,11 +1778,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.139,
+      "elapsed_s": 0.108,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T17:16:19",
-      "age_s": 428940.4
+      "age_s": 431278.0
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-172653",
@@ -1739,11 +1792,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.146,
+      "elapsed_s": 0.104,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T17:32:36",
-      "age_s": 427963.0
+      "age_s": 430300.6
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-173840",
@@ -1753,11 +1806,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.169,
+      "elapsed_s": 0.107,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T17:44:04",
-      "age_s": 427275.6
+      "age_s": 429613.2
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-175129",
@@ -1772,11 +1825,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.147,
+      "elapsed_s": 0.122,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T18:04:55",
-      "age_s": 426024.7
+      "age_s": 428362.3
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-180601",
@@ -1786,11 +1839,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.163,
+      "elapsed_s": 0.112,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T18:10:38",
-      "age_s": 425681.0
+      "age_s": 428018.6
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-182538",
@@ -1800,11 +1853,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.201,
+      "elapsed_s": 0.123,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T18:30:27",
-      "age_s": 424492.4
+      "age_s": 426830.0
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-184000",
@@ -1814,11 +1867,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.163,
+      "elapsed_s": 0.155,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T18:45:09",
-      "age_s": 423610.5
+      "age_s": 425948.1
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-190119",
@@ -1828,11 +1881,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.176,
+      "elapsed_s": 0.139,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T19:30:18",
-      "age_s": 420901.3
+      "age_s": 423238.9
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-192127",
@@ -1842,11 +1895,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.156,
+      "elapsed_s": 0.123,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T19:31:23",
-      "age_s": 420836.2
+      "age_s": 423173.8
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-193352",
@@ -1856,11 +1909,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.153,
+      "elapsed_s": 0.121,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T19:41:13",
-      "age_s": 420246.2
+      "age_s": 422583.8
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-201440",
@@ -1870,11 +1923,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.167,
+      "elapsed_s": 0.11,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T20:20:17",
-      "age_s": 417902.2
+      "age_s": 420239.8
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-202150",
@@ -1884,11 +1937,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.155,
+      "elapsed_s": 0.106,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T20:27:18",
-      "age_s": 417481.0
+      "age_s": 419818.6
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-211820",
@@ -1898,11 +1951,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.116,
+      "elapsed_s": 0.106,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T21:36:34",
-      "age_s": 413325.2
+      "age_s": 415662.8
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-214237",
@@ -1912,11 +1965,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.133,
+      "elapsed_s": 0.1,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T22:00:36",
-      "age_s": 411883.6
+      "age_s": 414221.2
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-220252",
@@ -1926,11 +1979,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.15,
+      "elapsed_s": 0.115,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T22:09:15",
-      "age_s": 411364.0
+      "age_s": 413701.6
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-221843",
@@ -1940,11 +1993,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.149,
+      "elapsed_s": 0.098,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T22:25:23",
-      "age_s": 410396.0
+      "age_s": 412733.6
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-222740",
@@ -1954,11 +2007,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.118,
+      "elapsed_s": 0.095,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T22:34:28",
-      "age_s": 409851.5
+      "age_s": 412189.1
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-223812",
@@ -1968,11 +2021,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.106,
+      "elapsed_s": 0.095,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T22:46:06",
-      "age_s": 409153.1
+      "age_s": 411490.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-225413",
@@ -1987,11 +2040,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.105,
+      "elapsed_s": 0.108,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T23:19:35",
-      "age_s": 407144.6
+      "age_s": 409482.2
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-231823",
@@ -2006,11 +2059,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.092,
+      "elapsed_s": 0.109,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T23:40:09",
-      "age_s": 405910.1
+      "age_s": 408247.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-234549",
@@ -2025,11 +2078,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.113,
+      "elapsed_s": 0.106,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T00:02:49",
-      "age_s": 404550.5
+      "age_s": 406888.1
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-000921",
@@ -2039,11 +2092,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 4,
-      "elapsed_s": 0.11,
+      "elapsed_s": 0.098,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T00:15:13",
-      "age_s": 403806.7
+      "age_s": 406144.3
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-083533",
@@ -2053,11 +2106,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 4,
-      "elapsed_s": 0.138,
+      "elapsed_s": 0.107,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T08:48:13",
-      "age_s": 373026.4
+      "age_s": 375364.0
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-085220",
@@ -2067,11 +2120,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 4,
-      "elapsed_s": 0.13,
+      "elapsed_s": 0.101,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T08:58:06",
-      "age_s": 372432.9
+      "age_s": 374770.5
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-090255",
@@ -2081,11 +2134,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.104,
+      "elapsed_s": 0.107,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T09:07:49",
-      "age_s": 371850.1
+      "age_s": 374187.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-090928",
@@ -2095,11 +2148,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.106,
+      "elapsed_s": 0.263,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T09:15:48",
-      "age_s": 371371.7
+      "age_s": 373709.3
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-101418",
@@ -2109,11 +2162,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 4,
-      "elapsed_s": 0.138,
+      "elapsed_s": 0.219,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T10:30:29",
-      "age_s": 366890.4
+      "age_s": 369228.0
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-103140",
@@ -2128,11 +2181,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.13,
+      "elapsed_s": 0.101,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T10:41:29",
-      "age_s": 366230.2
+      "age_s": 368567.8
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-115744",
@@ -2142,11 +2195,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.106,
+      "elapsed_s": 0.114,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T12:16:12",
-      "age_s": 360547.1
+      "age_s": 362884.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-123732",
@@ -2156,11 +2209,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.103,
+      "elapsed_s": 0.147,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T12:48:16",
-      "age_s": 358623.3
+      "age_s": 360960.9
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-125320",
@@ -2170,11 +2223,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.107,
+      "elapsed_s": 0.138,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T13:05:38",
-      "age_s": 357581.1
+      "age_s": 359918.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-130922",
@@ -2184,11 +2237,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.166,
+      "elapsed_s": 0.119,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T13:22:40",
-      "age_s": 356559.8
+      "age_s": 358897.4
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-134251",
@@ -2198,11 +2251,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.143,
+      "elapsed_s": 0.112,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T13:53:34",
-      "age_s": 354705.1
+      "age_s": 357042.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-135733",
@@ -2212,11 +2265,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.12,
+      "elapsed_s": 0.119,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T14:08:24",
-      "age_s": 353815.1
+      "age_s": 356152.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-141313",
@@ -2226,11 +2279,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 4,
-      "elapsed_s": 0.15,
+      "elapsed_s": 0.117,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T14:19:31",
-      "age_s": 353148.8
+      "age_s": 355486.4
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-142648",
@@ -2240,11 +2293,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.2,
+      "elapsed_s": 0.104,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T14:43:34",
-      "age_s": 351705.3
+      "age_s": 354042.9
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-150356",
@@ -2254,11 +2307,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.174,
+      "elapsed_s": 0.104,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T15:10:30",
-      "age_s": 350088.9
+      "age_s": 352426.5
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-151421",
@@ -2277,7 +2330,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T15:30:39",
-      "age_s": 348880.3
+      "age_s": 351217.9
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-153424",
@@ -2291,7 +2344,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T15:42:24",
-      "age_s": 348175.3
+      "age_s": 350512.9
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-154844",
@@ -2301,11 +2354,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.149,
+      "elapsed_s": 0.111,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T15:55:59",
-      "age_s": 347360.6
+      "age_s": 349698.2
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-155734",
@@ -2315,11 +2368,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.147,
+      "elapsed_s": 0.109,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T16:04:39",
-      "age_s": 346840.0
+      "age_s": 349177.6
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-160613",
@@ -2329,11 +2382,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.119,
+      "elapsed_s": 0.107,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T16:12:46",
-      "age_s": 346353.0
+      "age_s": 348690.6
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-162036",
@@ -2343,11 +2396,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.112,
+      "elapsed_s": 0.118,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T16:28:21",
-      "age_s": 345418.1
+      "age_s": 347755.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-163456",
@@ -2357,11 +2410,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.138,
+      "elapsed_s": 0.103,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T16:48:27",
-      "age_s": 344211.8
+      "age_s": 346549.4
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-165032",
@@ -2371,11 +2424,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.142,
+      "elapsed_s": 0.111,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T16:58:15",
-      "age_s": 343624.8
+      "age_s": 345962.4
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-170333",
@@ -2385,11 +2438,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.109,
+      "elapsed_s": 0.125,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T17:09:32",
-      "age_s": 342946.9
+      "age_s": 345284.5
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-171829",
@@ -2399,11 +2452,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.143,
+      "elapsed_s": 0.128,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T17:24:05",
-      "age_s": 342074.5
+      "age_s": 344412.1
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-172814",
@@ -2413,11 +2466,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.11,
+      "elapsed_s": 0.145,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T17:35:47",
-      "age_s": 341372.2
+      "age_s": 343709.8
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V6a-20261127-200547",
@@ -2448,11 +2501,11 @@
       ],
       "n_blockers": 5,
       "n_warnings": 4,
-      "elapsed_s": 0.145,
+      "elapsed_s": 0.153,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-27T20:15:44",
-      "age_s": 677375.7
+      "age_s": 679713.3
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V6a_V4-20261127-202201",
@@ -2467,11 +2520,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 4,
-      "elapsed_s": 0.135,
+      "elapsed_s": 0.121,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-27T20:34:20",
-      "age_s": 676259.5
+      "age_s": 678597.1
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V6a_V4-20261127-204837",
@@ -2481,11 +2534,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.108,
+      "elapsed_s": 0.125,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-28T13:05:22",
-      "age_s": 616797.0
+      "age_s": 619134.5
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V6a_V4-20261129-170248",
@@ -2495,11 +2548,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.108,
+      "elapsed_s": 0.11,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T17:09:28",
-      "age_s": 515751.5
+      "age_s": 518089.1
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V6a_V4-20261129-171331",
@@ -2509,11 +2562,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.139,
+      "elapsed_s": 0.152,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T17:20:05",
-      "age_s": 515114.1
+      "age_s": 517451.7
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V6a_V4-20261129-173039",
@@ -2523,11 +2576,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.106,
+      "elapsed_s": 0.114,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T17:35:27",
-      "age_s": 514192.7
+      "age_s": 516530.3
     },
     {
       "dir": "LED_RGB_Indicator-20261126-063048",
@@ -2537,11 +2590,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.088,
+      "elapsed_s": 0.104,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:02:15",
-      "age_s": 811384.3
+      "age_s": 813721.9
     },
     {
       "dir": "NegTest_TinyBoard-20261125-025440",
@@ -2551,11 +2604,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 6,
-      "elapsed_s": 0.097,
+      "elapsed_s": 0.113,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T06:52:55",
-      "age_s": 811944.5
+      "age_s": 814282.1
     },
     {
       "dir": "REAL_003837",
@@ -2565,11 +2618,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 4,
-      "elapsed_s": 0.095,
+      "elapsed_s": 0.105,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-28T00:42:54",
-      "age_s": 661345.0
+      "age_s": 663682.6
     },
     {
       "dir": "REAL_010125",
@@ -2579,11 +2632,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 4,
-      "elapsed_s": 0.126,
+      "elapsed_s": 0.107,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-28T01:05:38",
-      "age_s": 659981.8
+      "age_s": 662319.4
     },
     {
       "dir": "REAL_100737",
@@ -2593,11 +2646,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 4,
-      "elapsed_s": 0.1,
+      "elapsed_s": 0.097,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-27T10:13:32",
-      "age_s": 713507.0
+      "age_s": 715844.6
     },
     {
       "dir": "REAL_143856",
@@ -2612,11 +2665,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 3,
-      "elapsed_s": 0.093,
+      "elapsed_s": 0.102,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T14:45:33",
-      "age_s": 783586.4
+      "age_s": 785924.0
     },
     {
       "dir": "RP2040_Minimal-20261126-063249",
@@ -2626,11 +2679,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.122,
+      "elapsed_s": 0.1,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:02:18",
-      "age_s": 811381.7
+      "age_s": 813719.3
     },
     {
       "dir": "RP2040_QSPI_Flash-20261126-063608",
@@ -2640,11 +2693,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.096,
+      "elapsed_s": 0.093,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:02:20",
-      "age_s": 811379.1
+      "age_s": 813716.7
     },
     {
       "dir": "SHT30_Header8-20261126-035337",
@@ -2654,11 +2707,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.117,
+      "elapsed_s": 0.089,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:01:09",
-      "age_s": 811449.9
+      "age_s": 813787.5
     },
     {
       "dir": "SHT30_I2C_TempHumidity-20261126-050157",
@@ -2668,11 +2721,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 2,
-      "elapsed_s": 0.105,
+      "elapsed_s": 0.087,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:01:53",
-      "age_s": 811406.2
+      "age_s": 813743.8
     },
     {
       "dir": "SHT30_I2C_TempHumidity-20261126-084306",
@@ -2682,11 +2735,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.088,
+      "elapsed_s": 0.108,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:47:32",
-      "age_s": 805067.8
+      "age_s": 807405.4
     },
     {
       "dir": "SHT30_LDO_Module-20261126-061250",
@@ -2696,11 +2749,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.1,
+      "elapsed_s": 0.085,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:02:12",
-      "age_s": 811387.1
+      "age_s": 813724.7
     },
     {
       "dir": "SHT30_Module_Full-20261126-060859",
@@ -2710,11 +2763,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 1,
-      "elapsed_s": 0.088,
+      "elapsed_s": 0.08,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:02:09",
-      "age_s": 811390.1
+      "age_s": 813727.7
     },
     {
       "dir": "USBC_Power_ESD-20261126-053328",
@@ -2729,11 +2782,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 3,
-      "elapsed_s": 0.088,
+      "elapsed_s": 0.08,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:02:03",
-      "age_s": 811396.5
+      "age_s": 813734.1
     },
     {
       "dir": "USBC_Power_ESD-20261126-090912",
@@ -2748,11 +2801,11 @@
       ],
       "n_blockers": 1,
       "n_warnings": 3,
-      "elapsed_s": 0.091,
+      "elapsed_s": 0.085,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T09:21:59",
-      "age_s": 802999.9
+      "age_s": 805337.5
     },
     {
       "dir": "d11-exp",
@@ -2762,11 +2815,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 5,
-      "elapsed_s": 0.084,
+      "elapsed_s": 0.083,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T06:56:08",
-      "age_s": 811751.0
+      "age_s": 814088.6
     },
     {
       "dir": "d11-exp-2558",
@@ -2776,58 +2829,11 @@
       "blockers": [],
       "n_blockers": 0,
       "n_warnings": 5,
-      "elapsed_s": 0.098,
+      "elapsed_s": 0.081,
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T06:56:11",
-      "age_s": 811748.4
-    },
-    {
-      "dir": "latest",
-      "batch": "",
-      "self_ok": false,
-      "fab_exit": 1,
-      "blockers": [
-        {
-          "id": "file.missing",
-          "msg": "缺必需文件 Gerber.zip"
-        },
-        {
-          "id": "file.missing",
-          "msg": "缺必需文件 BOM.xlsx"
-        },
-        {
-          "id": "file.missing",
-          "msg": "缺必需文件 PnP.csv"
-        },
-        {
-          "id": "file.missing",
-          "msg": "缺必需文件 Netlist.json"
-        },
-        {
-          "id": "file.missing",
-          "msg": "缺必需文件 Board.pdf"
-        },
-        {
-          "id": "file.missing",
-          "msg": "缺 TestPoints.csv / TestPoints.xlsx（测试点报告）"
-        },
-        {
-          "id": "drc.leaves.open",
-          "msg": "流水线自述的 DRC 还有 192 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）"
-        },
-        {
-          "id": "netlist.parse",
-          "msg": "Netlist.json 解析失败: \"undefined\" is not valid JSON"
-        }
-      ],
-      "n_blockers": 8,
-      "n_warnings": 0,
-      "elapsed_s": 0.071,
-      "timed_out": false,
-      "error_reason": null,
-      "newest_mtime": "2026-12-05T16:19:51",
-      "age_s": 327.9
+      "age_s": 814086.0
     }
   ]
 }

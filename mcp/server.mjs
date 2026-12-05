@@ -94,7 +94,7 @@ BAD_ARGS / UNKNOWN_OP / MISSING_INPUT / ENV_MISSING / NOT_A_DIR，
 同一个语料用不同 settle 窗口会得到三个**都成立**的目录数，
 所以引用时必须说明分母和时刻，否则这个数字没有意义。
 
-已知事实（截至 2026-12-05T16:25:19+08:00 = 08:25:19Z，\`settle=180\`，\`source=live\`，产出这组数的是本版提交里的 \`scripts/fabcheck.js\` sha12 \`30CBAC29A8FC\`，可自行用 pcb_census 复核）：
+已知事实（截至 2026-12-05T17:04:17+08:00 = 09:04:17Z，\`settle=180\`，\`source=live\`，产出这组数的是本版提交里的 \`scripts/fabcheck.js\` sha12 \`30CBAC29A8FC\`，可自行用 pcb_census 复核）：
 - 159 个产物目录（settle 180 s）：114 可打样（71.7 %），45 有阻断（28.3 %），0 解析错。
 - 自评 ok=true 的 106 个里，**危险方向分歧 0 个 / 106**（自评通过但其实不可下单）。
 - **没有任何一块板被真正制造过。** 全部结论都是「文件层面可打样」。

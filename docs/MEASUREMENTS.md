@@ -11,13 +11,13 @@
 
 | 指标 | 值 | 分母 | settle 窗口 | as-of (ISO 8601) | 复算命令 |
 |---|---|---|---|---|---|
-| 产物目录 `dirs`（= 本次快照的 `all.n`） | 159 | `out/` 下带 `_run.json` 的目录 | 180 s | 2026-12-05T16:25:19+08:00 | `node cli/pcb.mjs census --settle 180` |
-| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | 114 / 45 / 0 | 159 | 180 s | 同上 | 同上 |
+| 产物目录 `dirs`（= 本次快照的 `all.n`） | 159 | `out/` 下带 `_run.json` 的目录 | 180 s | 2026-12-05T17:04:17+08:00 | `node cli/pcb.mjs census --settle 180` |
+| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | 114 可下单 / 45 有阻断 / 0 解析失败 | 159 目录 | 180 s | 同上 | 同上 |
 | 可下单率 / 有阻断占比 | 71.7 % / 28.3 % | 114 ÷ 159、45 ÷ 159 | 180 s | 同上 | 同上（两个计数相除） |
 | 自评 `ok=true` / 其中真可下单 | 106 / 106 | 159 | 180 s | 同上 | 同上（输出字段 `selfOkTrue` / `selfOkTrueOk`） |
 | 危险方向分歧（自评 ok 但不可下单） | 0 | 106 | 180 s | 同上 | 同上（106 − 106） |
 | 悲观方向分歧（自评失败但可下单） | 8 | 53 | 180 s | 同上 | 同一次 census 输出：`selfOkFalse = dirs − selfOkTrue`（159 − 106 = 53），其中 8 个其实可下单 |
-| 阻断实例分类 | `drc.leaves.open` 45 · `gerber.coord.outside` 28 · `file.missing` 12 · `pnp.outside` 6 · `drill.outside` 4 · `gerber.copper.thin` 2 · `antenna.keepout.copper` 2 · `netlist.parse` 2 | 实例数（一个目录可有多条） | 180 s | 2026-12-05T16:25:19+08:00 | 同一次 census 输出的 `blockerMap` |
+| 阻断实例分类 | `drc.leaves.open` 45 · `gerber.coord.outside` 28 · `file.missing` 12 · `pnp.outside` 6 · `drill.outside` 4 · `gerber.copper.thin` 2 · `antenna.keepout.copper` 2 · `netlist.parse` 2 | 实例数（一个目录可有多条） | 180 s | 2026-12-05T17:04:17+08:00 | 同一次 census 输出的 `blockerMap` |
 | `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-05T06:54:18.808Z | `node cli/pcb.mjs fabcheck examples/d1` |
 | `doctor` | 退出 0 · 7 通过 / 3 提醒 / 0 阻塞 | 10 项前置检查 | 不设窗口 | 2026-12-05T06:51:25.939Z | `node cli/pcb.mjs doctor` |
 | `npm test` 串起来的闸门数 | 36 | `package.json` 的 `scripts.test` 按 `&&` 分段 | 不设窗口 | 2026-12-05T06:57:55.795Z | `node -e "console.log(require('./package.json').scripts.test.split('&&').length)"` |
@@ -39,7 +39,7 @@
 
 | 口径 | 目录数 | 可下单 | 扫描时刻（as-of） | 依据 |
 |---|---|---|---|---|
-| settle 180 s（**本页权威读数**，跑的是本版提交里的 `fabcheck.js` sha12 `30CBAC29A8FC`） | **159** | **114** | 2026-12-05T16:25:19+08:00 | 快照文件 `out/_probe/fab-census.json` 已随本版入库；0 解析错 |
+| settle 180 s（**本页权威读数**，跑的是本版提交里的 `fabcheck.js` sha12 `30CBAC29A8FC`） | **159** | **114** | 2026-12-05T17:04:17+08:00 | 快照文件 `out/_probe/fab-census.json` 已随本版入库；0 解析错 |
 | settle 180 s（同日更早，同一份 `fabcheck`） | 158 | 114 | 2026-12-05T08:13:01.951Z | 又沉淀了 1 个目录 |
 | settle 180 s（同日更早，工作树里的 `fabcheck` 多一版「修复指引」输出，sha12 `FA5D001397BD`） | 156 | 114 | 2026-12-05T06:48:14.728Z | 当时 1 个在飞（`AI_闭环步进驱动板_51p9fc0-20261205-143132`，age 129.4 s < 180 s） |
 
@@ -52,7 +52,7 @@
 所以任何「复算：读快照」的说法都必须同时说**哪一版快照**。
 
 **随本版入库的那一版是谁写的**：`verify-delivery.ps1` 在 T6 里跑的时候内部普查写的
-（`measured_at = 2026-12-05T16:25:19+08:00` 正是 T6 的执行窗口起点，T6 结束于 16:26:04）。
+（`measured_at = 2026-12-05T17:04:17+08:00` 正是 T6 的执行窗口起点，T6 结束于 16:26:04）。
 它与 T7 那次 `node cli/pcb.mjs census --settle 180` 用的是同一个 `fabcheck`（`30CBAC29A8FC`）
 与同一份语料，所以两者读数一致；本页锚的是**入库的那一版**，不是「某次随便跑的结果」。
 

@@ -243,7 +243,7 @@ Python 的解析顺序在 `tool-paths.ps1` 里被刻意排在 PATH 之前的两�
 | 7 | `test/plugin-harness.mjs` | `plugin/index.js` 被 `apply()` 后真往工具表里放下 6 个工具 | 0 / 1 |
 | 8 | `test/mutants.mjs` | `fabcheck` 的每条判据都能被一个具体故障点亮 | 0 / 1 / 2 |
 | 9 | `test/cli-contract.mjs` | 6 个 op 的 access 元数据 / `describe` / 错误信封 / MCP 版本单源都对得上契约（含大小写、`__proto__`、`constructor` 三类负样本） | 0 / 1 / 2 |
-| 10 | 	est/numbers-consistency.mjs | 7 个对外入口（README 中/英、llms.txt、MCP instructions、STATUS、MEASUREMENTS、CHANGELOG）里的目录数/可下单数/阻断数/as-of/fabcheck sha 与**随仓库入库的** out/_probe/fab-census.json 同源 | 0 / 1 / 2 |
+| 10 | `test/numbers-consistency.mjs` | 7 个对外入口（README 中/英、llms.txt、MCP instructions、STATUS、MEASUREMENTS、CHANGELOG）里的目录数 / 可下单数 / 可下单率 / 阻断数 / as-of / fabcheck sha 与**随仓库入库的** `out/_probe/fab-census.json` 同源 | 0 / 1 / 2 |
 
 退出码契约（`test/` 下通用）：
 
