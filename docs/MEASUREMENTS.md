@@ -24,11 +24,11 @@
 | CLI 契约测试 | 25 项全过 | 25 个 `check()` | 不设窗口 | 2026-12-05T06:56:10.788Z | `node test/cli-contract.mjs` |
 | 插件装载测试 | 10 项全过 | 10 项 | 不设窗口 | 2026-12-05T14:30:03+08:00 | `node test/plugin-harness.mjs` |
 | `fabcheck` 判据突变测试 | 16 / 16 命中 · 覆盖 15 / 72 = 20.8 % | 16 个突变 / 72 个注册判据 | 不设窗口 | 2026-12-05T06:55:08.807Z | `node test/mutants.mjs` |
-| `npm pack --dry-run` | 451 文件 · 打包 1.90 MB · 解包 5.45 MB | `package.json` 的 `files` 白名单 | 不设窗口 | 2026-12-05T16:14+08:00 | `npm pack --dry-run --json` |
+| `npm pack --dry-run` | 394 文件 · 打包 1.12 MB · 解包 3.32 MB | `package.json` 的 `files` 白名单 | 不设窗口 | 2026-12-05T17:50+08:00（**在干净 worktree 里量的**） | `npm pack --dry-run --json` |
 | 无人值守记录 | 83 条 / 4 轮 / ok 70、not ok 13 | `logs/overnight-summary.json` 的条目 | 不设窗口 | 2026-11-26T01:56:18+08:00 – 2026-11-26T09:22:02+08:00 | `node -e "console.log(require('./logs/overnight-summary.json').length)"` |
 
 `npm pack` 从 v1.2.0 的 **6.4 MB 打包 / 589 文件**（`files` 含 `test/ scripts/ designs/ api/`，
-打出去的是源码快照）收敛到 **1.90 MB 打包 / 451 文件**（`files` 白名单 + `.npmignore`）。
+打出去的是源码快照）收敛到 **1.12 MB 打包 / 394 文件**（`files` 白名单 + `.npmignore`，在干净 worktree 量的）。
 **文件数会随文档增长，打包体积基本不变** —— 引用时带上 as-of；
 判据是「买包的人拿到它能不能跑这 6 个操作」，不是「文不文档齐全」。
 
