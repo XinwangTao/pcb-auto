@@ -50,8 +50,11 @@ node cli/pcb.mjs census --settle 180        # T7（快照里 fabcheck_sha256_12 
 - **T3**：`CONTRACT=PASS 25 项全过（0 跳过）`。修复前后的负样本见上表 T3 一格。
 - **T4**：`PLUGIN=PASS 10 项全过`。
 - **T5**：`MUTANTS=PASS 16/16 命中 · 覆盖 15 / 72（20.8%）· 未命中 0`，`fabcheck sha=30CBAC29A8FC`。
-- **T6**：`VERDICT=PASS / PASS 21 / INFO 20 / WARN 3 / FAIL 0 / ERROR 0`（2 分 29 秒）。
-- **T7**：`dirs=158 fabOk=114 blocked=44 parseErrors=0 inFlight=0 settle=180 source=live`。
+- **T6**：`VERDICT=PASS / PASS 19 / INFO 12 / WARN 3 / FAIL 0 / ERROR 0`（45 秒，2026-12-05T16:26:04+08:00），
+  用的是**本版提交里的** `verify-delivery.ps1`（sha12 `0FB4D195F6EF`）。裸 clone（缺 `video/out`）上同一命令
+  给 `VERDICT=NOSAMPLE` + 退出 2 —— 那是「没法判定」，不算通过。
+- **T7**：`dirs=159 fabOk=114 blocked=45 parseErrors=0 settle=180 source=live`，
+  `fabcheck_sha256_12=30CBAC29A8FC`，as-of `2026-12-05T16:25:19+08:00`（快照已随本版入库）。
 - **E1**：`RELEASE-CHECK=FAIL 1 项不符`（只剩 independentReview）→ 改成 pass 后
   `RELEASE-CHECK=PASS … 结构与哈希全部一致，结论均为 pass`，退出 0。
 - **N1**：见上表。

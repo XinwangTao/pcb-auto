@@ -17,7 +17,9 @@
 - Node.js：`v24.19.0`（`node --version` 实测）
 - PowerShell：`7.7.0`（`pwsh -NoProfile -Command $PSVersionTable.PSVersion` 实测）
 - git：本机 PATH 上的 `git`
-- **本版验收全程不驱动 EDA**：无 `lceda-pro` 参与，也不跑 `run-all.ps1` / `build` / `census`。
+- **本版验收全程不驱动 EDA**：无 `lceda-pro` 参与，也不跑 `run-all.ps1` / `build`。
+  `census` 会跑（T7 需要它产出的可复算读数），但它只读磁盘上的 `out/` 产物、**不驱动 EDA**；
+  代价是它会被重写 `out/_probe/fab-census.json` —— 本版把其中一版随提交入库作为复算锚点。
 
 ## 通过阈值
 

@@ -46,8 +46,15 @@
 **读法**：三次读数里 `fabOk` **一直是 114** —— 从 156 涨到 159 的那 3 个目录全都不可下单
 （`drc.leaves.open` 由 42 涨到 45）。所以「可下单数」很稳，而「占比」由 73.1 % 降到 71.7 %。
 **占比会动，绝对数更稳**；引用时两者都要带 as-of。
-这也说明另一件事：**`out/_probe/fab-census.json` 会被 `census` 与 `verify-delivery.ps1` 重写**，
-所以任何「复算：读快照」的说法都必须同时说「哪一版快照」。本页只锚在**随本版入库的那一版**上。
+这也说明另一件事：**`out/_probe/fab-census.json` 会被两个东西重写** ——
+`node cli/pcb.mjs census`，以及 `verify-delivery.ps1`（它内部会跑 `out/_probe/fab-census.py`，
+见脚本 L133-145；加 `-SkipCensus` 才跳过、沿用上一次的 JSON）。
+所以任何「复算：读快照」的说法都必须同时说**哪一版快照**。
+
+**随本版入库的那一版是谁写的**：`verify-delivery.ps1` 在 T6 里跑的时候内部普查写的
+（`measured_at = 2026-12-05T16:25:19+08:00` 正是 T6 的执行窗口起点，T6 结束于 16:26:04）。
+它与 T7 那次 `node cli/pcb.mjs census --settle 180` 用的是同一个 `fabcheck`（`30CBAC29A8FC`）
+与同一份语料，所以两者读数一致；本页锚的是**入库的那一版**，不是「某次随便跑的结果」。
 
 两者 `fabcheck` 的差异是**纯输出**的（只给 `blockers[]` 附加一个 `fix` 文案字段），
 `git diff` 里唯一的逻辑行是 `blockers: blockers.map((b) => (FIX[b.id] ? { ...b, fix: … } : b))`，
