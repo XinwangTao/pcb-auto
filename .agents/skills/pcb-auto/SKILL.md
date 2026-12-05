@@ -51,7 +51,7 @@ CLI 形态：`node cli/pcb.mjs <op> [参数…] [--human]`。stdout 一行 JSON�
 5. `census`：复算打样率（Python 3）。
    - 成功判据：退出 0 且 `source:"live"`。
    - 失败先看：`source`（`snapshot` = 读到磁盘旧报告）、`refreshed`、`emptyNote`、`dirs`（0 = 没有样本）。
-6. `verify`：交付一致性（20 组判据）。
+6. `verify`：交付一致性（9 组判据）。
    - 成功判据：退出 0 且 `verdict:"PASS"`。
    - 失败先看：`failures`；`nosample > 0` **不等于通过**，那是没测量。
 

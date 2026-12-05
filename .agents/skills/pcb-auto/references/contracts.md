@@ -82,7 +82,7 @@
 
 ## `verify` 的口径
 
-- `verify-delivery.ps1`：20 组判据；退出 0 全过 / 1 判据没过 / 2 没能测量。
+- `verify-delivery.ps1`：9 组判据；退出 0 全过 / 1 判据没过 / 2 没能测量。
 - `NOSAMPLE` 单独报，既不算过也不算不过。`fail:0` 不等于「全都过了」—— 要看 `nosample`。
 
 ## `build` 的口径

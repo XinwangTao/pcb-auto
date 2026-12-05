@@ -522,6 +522,24 @@ try {
 } catch {
   /* 读不到就跳过这项检查（不猜） */
 }
+
+/**
+ * `verify-delivery.ps1` 的真实分组数。
+ * 数的是脚本自己 `Write-Host '  N)'` 的分组标记 —— 那是它打印给读者看的组号，
+ * 也是文档说「N 组判据」时唯一有资格被拿来对照的东西。
+ * 数不到（文件不在 / 没有标记）就置 null，跳过这项检查，**不猜**。
+ */
+let actualVerifyGroups = null
+try {
+  const vd = join(ROOT, 'verify-delivery.ps1')
+  if (existsSync(vd)) {
+    const src = readFileSync(vd, 'utf8')
+    const g = [...src.matchAll(/Write-Host\s+'  (\d+)\)/g)].map((m) => Number(m[1]))
+    if (g.length) actualVerifyGroups = g.length
+  }
+} catch {
+  /* 同上：读不到就 skip */
+}
 if (actualGateCount) {
   for (const s of SURFACES) {
     // CHANGELOG 按定义就是「历代写过什么」：里面出现 3/7/16/24 道闸门是**史实**，
@@ -536,6 +554,17 @@ if (actualGateCount) {
         // 允许「37 道闸门」这种精确写法；对「几十道」之类模糊措辞不匹配（正则要求数字）。
         if (Number.isFinite(claimed) && claimed !== actualGateCount) {
           gateCountProblems.push(`${s.name} 写「${claimed} 道闸门」，实际 ${actualGateCount} → 「${l.trim().slice(0, 60)}」`)
+        }
+      }
+      // 同一类病：`verify-delivery.ps1` 的「N 组判据」。
+      // 实测背景：文档一度写「20 组判据」，而脚本里真实只有 9 个分组标记（0–8）。
+      // 组数可以精确数出来，所以同样钉住。
+      for (const m of l.matchAll(/(\d+)\s*组判据/gi)) {
+        const claimed = Number(m[1])
+        if (Number.isFinite(claimed) && claimed !== actualVerifyGroups) {
+          gateCountProblems.push(
+            `${s.name} 写「${claimed} 组判据」，实际 ${actualVerifyGroups} 组 → 「${l.trim().slice(0, 60)}」`,
+          )
         }
       }
     }

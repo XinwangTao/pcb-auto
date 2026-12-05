@@ -134,7 +134,7 @@ node cli/pcb.mjs fabcheck "out\SHT30_I2C_TempHumidity-20261126-084306"
 pwsh -NoProfile -ExecutionPolicy Bypass -File verify-delivery.ps1
 ```
 
-20 组判据，退出码 0 通过 / 1 判据没过 / 2 没能测量。`2` 与 `1` 的处置相反，别混。
+9 组判据，退出码 0 通过 / 1 判据没过 / 2 没能测量。`2` 与 `1` 的处置相反，别混。
 
 ### 读 `fabcheck` 的正确姿势
 
