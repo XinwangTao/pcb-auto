@@ -62,7 +62,8 @@
     "doctor": "node scripts/preflight.mjs",
     "doc-links": "node test/doc-links.mjs",
     "test:ci": "node test/run-ci-scope.mjs",
-    "release-check": "node tools/release-check.mjs"
+    "release-check": "node tools/release-check.mjs",
+    "pack:release": "node tools/pack-release.mjs"
   },
   "bin": {
     "pcb": "cli/pcb.mjs"

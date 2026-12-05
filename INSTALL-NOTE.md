@@ -11,7 +11,10 @@
 ## 这个包**故意不含** `test/`
 
 发布包走白名单（`tools/pack-release.mjs`），只装「跑得起来所需」的运行时文件：
-`core/ cli/ mcp/ plugin/ install/ tools/ scripts/ designs/ examples/ docs/**/*.md *.ps1`。
+`core/ cli/ mcp/ plugin/ install/ tools/ .claude-plugin/`、`scripts/`（`.js/.mjs/.ps1/.py`）、
+`docs/`（只有 `.md`）、`examples/`、`designs/_catalog.json`、根目录的若干文件
+（`package.json` / `README*` / `AGENTS.md` / `LICENSE` / `NOTICE.md` / `CHANGELOG.md` /
+`INSTALL-NOTE.md` 等），外加 `out/_probe/` 的量具与快照、`run-all.ps1` / `verify-delivery.ps1`。
 
 `test/` 是**源码快照**的一部分，不进包。所以下面这些脚本在这个包里会报 `MODULE_NOT_FOUND`
 —— **这不是装坏了**：
@@ -56,7 +59,7 @@ node tools/release-check.mjs          # 发布证据包的哈希与结论对账
 ## 这个包里的数字从哪来
 
 `docs/MEASUREMENTS.md` 是**全部实测数字的唯一权威页**（每个数都带分母 + settle 窗口 +
-as-of + 复算命令）。包里的 `out/` 是空的 —— 产物目录不在包里，所以那些数字是
+as-of + 复算命令）。包里 `out/` 只有 `_probe/`（census 的量具与入库快照），**没有产物目录** —— 所以那些数字是
 **随源码入库的那次测量的读数**，不是你本机的读数。要拿本机的数，得自己跑 `census`。
 
 **本仓库至今没有任何一块板被真正制造过。** 所有「可下单」都是文件级判定。

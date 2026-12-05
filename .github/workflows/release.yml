@@ -89,11 +89,25 @@ jobs:
       - name: 打 tarball 与 SHA256SUMS.txt
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          npm pack --pack-destination dist
-          if ($LASTEXITCODE -ne 0) { throw "npm pack 失败（退出码 $LASTEXITCODE）" }
+          # 用 tools/pack-release.mjs，**不是** npm pack。原因（第 10 轮复核的 A1）：
+          #   - `npm pack` 的清单来自 package.json 的 `files`，那里既没有 INSTALL-NOTE.md，
+          #     也没有 out/_probe（census 的量具与快照）→ 解包后 `census` 直接
+          #     `MISSING_INPUT 找不到量具`，用户拿到的是一个「测不了数」的包；
+          #   - pack-release.mjs 是**白名单**打包器：只装跑得起来所需的运行时 + 量具，
+          #     明确不含 test/（那部分差别由包里的 INSTALL-NOTE.md 说明）。
+          # 曾经的后果很实在：文档说「走 pack-release」，真实资产却走 npm pack，
+          # 两套包内容不同 —— 披露写了却到不了用户手上。
+          npm run --silent pack:release -- --out dist
+          if ($LASTEXITCODE -ne 0) { throw "pack-release 失败（退出码 $LASTEXITCODE）" }
           $tarball = Get-ChildItem dist -Filter '*.tgz' | Select-Object -First 1
           if (-not $tarball) { throw 'dist/ 里没有 tarball' }
+          # 包里必须有的两样东西：给用户的差别说明、以及 census 的量具。
+          # 缺它们就**不许发** —— 否则又是一个「装得上、测不了数」的包。
+          $names = tar -tzf $tarball.FullName
+          if (-not ($names -match 'INSTALL-NOTE\.md$')) { throw "包内缺 INSTALL-NOTE.md" }
+          if (-not ($names | Where-Object { $_ -match 'out/_probe/' })) { throw "包内缺 out/_probe（census 量具与快照）" }
+          if ($names | Where-Object { $_ -match '^package/test/' }) { throw "包内不该有 test/（白名单只装运行时）" }
+          Write-Host "包内自检通过：INSTALL-NOTE.md 在、out/_probe 在、test/ 不在"
           $hash = (Get-FileHash $tarball.FullName -Algorithm SHA256).Hash.ToLower()
           # sha256sum 格式（哈希 + 两个空格 + 裸文件名），且钉成 LF + 无 BOM：
           # 下载方在 GNU coreutils / macOS shasum 上都要能直接 `-c` 校验。
