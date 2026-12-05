@@ -25,7 +25,7 @@
 | 插件装载测试 | 10 项全过 | 10 项 | 不设窗口 | 2026-12-05T14:30:03+08:00 | `node test/plugin-harness.mjs` |
 | `fabcheck` 判据突变测试 | 16 / 16 命中 · 覆盖 15 / 72 = 20.8 % | 16 个突变 / 72 个注册判据 | 不设窗口 | 2026-12-05T06:55:08.807Z | `node test/mutants.mjs` |
 | `npm pack --dry-run` | 394 文件 · 打包 1.12 MB · 解包 3.32 MB | `package.json` 的 `files` 白名单 | 不设窗口 | 2026-12-05T17:46:59+08:00（**在干净 worktree 里量的**；主工作树会因并行会话的未跟踪文件偏大到 455 文件 / 1.93 MB） | `npm pack --dry-run --json` |
-| 无人值守记录 | 83 条 / 4 轮 / ok 70、not ok 13 | `logs/overnight-summary.json` 的条目 | 不设窗口 | 2026-11-26T01:56:18+08:00 – 2026-11-26T09:22:02+08:00 | `node -e "console.log(require('./logs/overnight-summary.json').length)"` |
+| 无人值守记录 | 83 条（4 轮）/ ok 70、not ok 13 | `logs/overnight-summary.json` 的条目 | 不设窗口 | 2026-11-26T01:56:18+08:00 – 2026-11-26T09:22:02+08:00 | `node -e "const a=require('./logs/overnight-summary.json');console.log(a.length, new Set(a.map(r=>r.round)).size)"` —— **此命令只能在作者机器上跑**：`logs/` 被 `.gitignore` 忽略（见 `.gitignore` 的 `/logs/`），裸 clone 里没有这个文件，`require` 会 `MODULE_NOT_FOUND`。与 T6/T7 同一口径：**缺语料 = 跑不了，不写进「通过」的分母** |
 
 `npm pack` 从 v1.2.0 的 **6.4 MB 打包 / 589 文件**（`files` 含 `test/ scripts/ designs/ api/`，
 打出去的是源码快照）收敛到 **1.12 MB 打包 / 394 文件**（`files` 白名单 + `.npmignore`，在干净 worktree 量的）。

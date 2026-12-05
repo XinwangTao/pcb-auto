@@ -1,11 +1,16 @@
 name: gates
 
-# README 与 AGENTS.md 都写着「24 道闸门」，而 smoke.yml 只跑其中 7 道。
 # 这个 workflow 把 `npm test` 整套跑一遍 —— **公开主张必须由 CI 验证**，
-# 否则「24 道」只是一个可以随便写的数字。
+# 否则「有多少道闸门」只是一个可以随便写的数字。
 #
-# 为什么只在 windows：其中 7 道闸门要 pwsh 7（run-all.ps1 的退出码三态、
-# 控制台编码、runall-fabcheck 的嵌入执行、rundir、以及两个 powershell 侧的自检），
+# 这里**故意不写闸门条数**：条数会随版本变（它等于 package.json 里 scripts.test 按 &&
+# 分出的段数），写在这里必然过期。要看现值：
+#   node -e "console.log(require('./package.json').scripts.test.split('&&').length)"
+# 权威读数在 docs/MEASUREMENTS.md。`test/numbers-consistency.mjs` 会检查其它文档里的
+# 「N 道闸门」是否等于实测段数。
+#
+# 为什么只在 windows：其中若干闸门要 pwsh 7（run-all.ps1 的退出码三态、控制台编码、
+# runall-fabcheck 的嵌入执行、rundir、以及两个 powershell 侧的自检），
 # 而本项目的流水线本身也只支持 Windows。跨平台的接入层由 smoke.yml 在 ubuntu 上覆盖 ——
 # 两个 job 加起来才是完整主张。
 
@@ -20,7 +25,7 @@ permissions:
 
 jobs:
   full-chain:
-    name: 24 道闸门 · windows
+    name: 全链闸门 · windows
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -77,9 +82,12 @@ jobs:
         shell: pwsh
         run: npm test
 
-      - name: 闸门数量必须与 README 声称的一致
+      - name: 闸门条数必须与文档里写的完全一致
         shell: pwsh
         run: |
+          # package.json 是条数的真源；numbers-consistency 闸门会核对所有文档里的
+          # 「N 道闸门 / N 组判据」是否等于实测值。这里只再兜一个下界，
+          # 防的是「有人把闸门从链条里删掉但文档没改」这类静默退化。
           $n = (Get-Content package.json -Raw | ConvertFrom-Json).scripts.test.Split('&&').Count
           Write-Host "package.json 里的闸门数 = $n"
-          if ($n -lt 20) { throw "闸门数只有 $n，README 声称 24 道 —— 主张与实现不一致" }
+          if ($n -lt 30) { throw "闸门数只有 $n（历史上长期在 30+）—— 疑似有人把闸门从链条里删掉了，先查清再发" }
