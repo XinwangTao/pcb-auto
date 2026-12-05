@@ -52,6 +52,24 @@ const GATES = ['test/numbers-consistency.mjs']
 const line = '─'.repeat(66)
 process.stdout.write(`\n${line}\n  TZ-CONSISTENCY · 同一份文档在不同时区必须同一结论\n${line}\n`)
 
+/*
+ * 自证：两个子进程必须真的看到**不同的**时区偏移。
+ * 否则一旦 `TZ` 被忽略（某些平台 / 某些 Node 版本），两个子进程其实跑在同一个时区里，
+ * 这条闸门就会**永远 PASS 且什么都没验证** —— 那比没有闸门更糟。
+ * 这里用 `getTimezoneOffset()` 现问一次，不猜（它返回「本地比 UTC 早多少分钟」，东八区 = -480）。
+ */
+const tzOffsetOf = (tz) => {
+  const r = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(new Date().getTimezoneOffset()))'], {
+    encoding: 'utf8',
+    env: { ...process.env, TZ: tz },
+  })
+  if (r.error || r.status !== 0) return null
+  const n = Number((r.stdout || '').trim())
+  return Number.isFinite(n) ? n : null
+}
+const offsets = ZONES.map((z) => ({ tz: z.tz, offset: tzOffsetOf(z.tz) }))
+const distinctOffsets = new Set(offsets.filter((o) => o.offset !== null).map((o) => o.offset))
+
 const outcomes = []
 let envProblem = null
 
@@ -91,6 +109,16 @@ if (envProblem) {
   process.exit(2)
 }
 
+// 两个时区若拿到同一个偏移，说明 TZ 没生效 —— 这条闸门就是空转，必须自己说清。
+if (distinctOffsets.size < 2) {
+  process.stderr.write(
+    `\n[env] 两个时区拿到了相同的 UTC 偏移（${offsets.map((o) => `${o.tz}=${o.offset}`).join(' / ')}）。\n` +
+      `  这说明 TZ 环境变量没被 Node 采纳，本次「跨时区比对」其实什么都没比对。\n` +
+      `  按约定归为环境问题（退出 2），**不当作通过**。\n\n`,
+  )
+  process.exit(2)
+}
+
 for (const o of outcomes) {
   process.stdout.write(`  ${o.exit === 0 ? 'PASS' : 'FAIL'}  ${o.tz.padEnd(15)} ${o.gate}\n`)
   process.stdout.write(`        ${o.summary}\n`)
@@ -110,9 +138,20 @@ process.stdout.write(`\n${line}\n`)
 if (!allPass || !sameConclusion) {
   process.stdout.write(`  TZ-CONSISTENCY=FAIL\n`)
   if (!allPass) {
-    process.stdout.write(`  不同时区给出了不同的退出码：${outcomes.map((o) => `${o.tz}=${o.exit}`).join(' / ')}\n`)
-    process.stdout.write(`  这几乎总是「代码里某处按本机时区解释了不带时区的时间串」。\n`)
-    process.stdout.write(`  修法：显式带时区（+08:00 / Z），或在解析器里给无时区串一个**确定的**默认时区。\n`)
+    // 两种失败要分开说，否则会给出**误导性**的诊断：
+    //   - 退出码不同  → 典型的时区依赖 bug
+    //   - 退出码相同  → 只是闸门本身在两种时区下都失败了（内容问题），跟时区无关
+    const codeSet = [...new Set(outcomes.map((o) => o.exit))]
+    if (codeSet.length > 1) {
+      process.stdout.write(`  不同时区给出了不同的退出码：${outcomes.map((o) => `${o.tz}=${o.exit}`).join(' / ')}\n`)
+      process.stdout.write(`  这几乎总是「代码里某处按本机时区解释了不带时区的时间串」。\n`)
+      process.stdout.write(`  修法：显式带时区（+08:00 / Z），或在解析器里给无时区串一个**确定的**默认时区。\n`)
+    } else {
+      process.stdout.write(
+        `  两个时区的退出码**相同**（都是 ${codeSet[0]}）—— 这不是时区问题，` +
+          `是被测闸门本身没通过（内容/断言问题）。先按 ${outcomes[0].gate} 自己的报错去修。\n`,
+      )
+    }
   }
   if (!sameConclusion) {
     process.stdout.write(`  退出码相同但总结行不同：\n`)
@@ -122,8 +161,10 @@ if (!allPass || !sameConclusion) {
   process.exit(1)
 }
 
+const offsetText = offsets.map((o) => `${o.tz}=${o.offset}min`).join(' / ')
 process.stdout.write(
   `  TZ-CONSISTENCY=PASS  ${ZONES.length} 个时区（${ZONES.map((z) => z.tz).join(' / ')}）结论逐字一致\n` +
+    `    UTC 偏移实测：${offsetText}（两者不同 → TZ 确实生效，不是空转）\n` +
     `  说明：这条闸门只覆盖「读文档时间串」的闸门；不覆盖产物构建（那不需要时区一致性）。\n${line}\n\n`,
 )
 process.exit(0)
