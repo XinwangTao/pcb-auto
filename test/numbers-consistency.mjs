@@ -671,6 +671,66 @@ if (asOfProblems.length) {
   results.push({ ok: true, name: 'as-of 合理性（不许未来时间）', why: '一致', hints: [], excused: [] })
 }
 
+/* ────────────────────────────────────────────────────────────────
+ * ⑥ **手抄的「可机械算出」的计数**：只要写了就得是真值。
+ *
+ * 第 9 轮复核的结构性意见：证据包里还手抄着几类**机器可算**的数
+ * （对抗用例条数、doc-links 链接数、test/ 下改过哪些提交），
+ * 每抄一次就有一次漂移机会 —— A-2′（26 vs 28）与 A-3′（245 vs 246）就是这么来的。
+ *
+ * 根治办法有两条，本闸门两条都用：
+ *   1) 证据里**不写死**这类数（改为「以复跑输出为准」）—— 见 test-report 的 T2 与披露节；
+ *   2) 万一还是写了，这里负责核对。
+ *
+ * 本项能算的只有「对抗用例条数」：它是源码里 `expect: 'red'|'green'` 的字面量数量。
+ * doc-links 的链接数需要跑一遍 gate，太慢，所以那条走「不写死」。
+ * ──────────────────────────────────────────────────────────────── */
+const MANUAL_COUNT_PROBLEMS = []
+const advSrc = (() => {
+  try {
+    return readFileSync(join(ROOT, 'test', 'numbers-consistency-adversarial.mjs'), 'utf8')
+  } catch {
+    return null
+  }
+})()
+if (advSrc) {
+  const redCount = (advSrc.match(/expect: 'red'/g) || []).length
+  const greenCount = (advSrc.match(/expect: 'green'/g) || []).length
+  const totalCases = redCount + greenCount
+  for (const s of SURFACES) {
+    const absC = join(ROOT, s.rel)
+    if (!existsSync(absC)) continue
+    for (const l of readFileSync(absC, 'utf8').split('\n')) {
+      // 只认「N 例」「N 个 case」「N case」这类明确的用例计数
+      // 注意：这里**不能**在中文后加 \\\b\。\例\ 在 JS 正则里算词字符，
+      // 而中文标点不属于词字符，\\b\ 会在「26 例：」这种写法上失败 —— 实测过，
+      // 加了 \\\b\ 之后这条检查**一条都匹配不到**，也就是静默空转。
+      for (const m of l.matchAll(/(\d+)\s*(?:例|个\s*case|case)(?![\d])/g)) {
+        const claimed = Number(m[1])
+        // 只对「看起来在说对抗套件」的行生效，避免误伤无关计数
+        if (!/对抗|注入|用例|攻击/.test(l)) continue
+        if (Number.isFinite(claimed) && claimed !== totalCases) {
+          MANUAL_COUNT_PROBLEMS.push(
+            `${s.name} 写「${claimed} 例」，对抗套件实际 ${totalCases} 例（红 ${redCount} / 绿 ${greenCount}）→ 「${l.trim().slice(0, 60)}」`,
+          )
+        }
+      }
+    }
+  }
+}
+
+if (MANUAL_COUNT_PROBLEMS.length) {
+  results.push({
+    ok: false,
+    name: '手抄计数（对抗用例条数）',
+    why: `${MANUAL_COUNT_PROBLEMS.length} 处与套件实际条数不符`,
+    hints: MANUAL_COUNT_PROBLEMS.slice(0, 6),
+    excused: [],
+  })
+} else {
+  results.push({ ok: true, name: '手抄计数（对抗用例条数）', why: '一致', hints: [], excused: [] })
+}
+
 if (FILE_LINE_PROBLEMS.length) {
   results.push({
     ok: false,

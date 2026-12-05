@@ -118,6 +118,9 @@ const CASES = [
     from: 'SKILL.md` 97 行', to: 'SKILL.md` 93 行', expect: 'red' },
   { id: 'E2', why: 'r9：CHANGELOG 里的 AGENTS.md 行数写错', file: 'CHANGELOG.md',
     from: '（153 行）', to: '（151 行）', expect: 'red' },
+  // ── 第 9 轮结构性根因：手抄「机器可算」的计数 ──
+  { id: 'E3', why: 'r9：对抗用例条数写死且已过期（26 vs 实际 28）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '（条数以套件自己的输出为准', to: '（条数现为 26 例，以套件自己的输出为准', expect: 'red' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',
