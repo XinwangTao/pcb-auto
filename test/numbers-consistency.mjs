@@ -55,6 +55,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { gitLines } from './_git.mjs'
+
 const ROOT = resolve(join(dirname(fileURLToPath(import.meta.url)), '..'))
 
 function env(why, detail) {
@@ -578,6 +580,72 @@ if (actualGateCount) {
   }
 }
 
+/* ────────────────────────────────────────────────────────────────
+ * ⑤ **文件行数**：文档里只要写了「`某文件` N 行」，N 就得是真值。
+ *
+ * 第 9 轮复核打穿点（同类三处）：
+ *   - CHANGELOG 写 SKILL.md「入口 93 行」，实测 97；
+ *   - CHANGELOG 写「151 行 AGENTS.md」，实测 153；
+ *   - CHANGELOG 写 npm pack「1.9 MB / 429 文件」，实测干净树 394 文件 / 1.12 MB。
+ * 前两类**能机械算出来**却一直手抄，所以必然过期。
+ *
+ * 这里只核「行数」—— 它便宜、无副作用、可完全确定。
+ * pack 体积故意不核：算它要真跑一次 npm pack（慢且受工作树未跟踪文件影响），
+ * 所以规则是「体积不在文档里写死，只链接 docs/MEASUREMENTS.md」。
+ * ──────────────────────────────────────────────────────────────── */
+const FILE_LINE_PROBLEMS = []
+const lineCountOf = (rel) => {
+  try {
+    // 「行数」按 wc -l 语义：末尾那个换行不算额外一行。
+    return readFileSync(join(ROOT, rel), 'utf8').replace(/\n$/, '').split('\n').length
+  } catch {
+    return null
+  }
+}
+// 注意两件事，都踩过：
+//   1. `gitLines(['ls-files'])` 返回的是**数组**，不是字符串（我一开始按字符串 split，直接炸）。
+//   2. 它不接受无参调用。无参会抛 `Cannot read properties of undefined`，
+//      如果外面再包一个 catch 吞掉，这项检查就会**静默变成空转** —— 那正是本闸门要防的病。
+//      所以这里不做 try/catch 兜底：枚举不出文件就让 _git.mjs 按它自己的约定退 2。
+const trackedForLines = gitLines(['ls-files'])
+{
+  for (const s of SURFACES) {
+    const absLine = join(ROOT, s.rel)
+    if (!existsSync(absLine)) continue
+    for (const l of readFileSync(absLine, 'utf8').split('\n')) {
+      // 反引号文件名紧邻「N 行」，两个方向都认：
+      //   `SKILL.md` 97 行      → 核 97
+      //   153 行 `AGENTS.md`    → 核 153
+      //
+      // 距离必须**很近**（≤4 个字符，即只允许「（」「~」「 」这类间隔）。
+      // 放宽到 12 时踩过一次误报：AGENTS.md 写
+      //   在 `plugin/` 旁边加一个 ~100 行的薄壳，从 `core/ops.mjs` 转发
+      // 其中 100 指的是「薄壳」，`core/ops.mjs` 只是同一行里提到的转发来源，
+      // 却被判成「ops.mjs 有 100 行，实测 1242 行」。**闸门误报比漏报更快让人关掉它。**
+      for (const m of l.matchAll(/`([^`]+?\.(?:md|mjs|js|ps1|json))`[^\n]{0,4}?(\d+)\s*行/g)) {
+        const rel = m[1]
+        const claimed = Number(m[2])
+        const real = lineCountOf(rel)
+        if (real !== null && real !== claimed) {
+          FILE_LINE_PROBLEMS.push(`${s.name} 写「${rel} 有 ${claimed} 行」，实测 ${real} 行`)
+        }
+      }
+      for (const m of l.matchAll(/(\d+)\s*行[^\n]{0,2}?`([^`]+?\.(?:md|mjs|js|ps1|json))`/g)) {
+        const claimed = Number(m[1])
+        const rel = m[2]
+        const real = lineCountOf(rel)
+        if (real !== null && real !== claimed) {
+          FILE_LINE_PROBLEMS.push(`${s.name} 写「${rel} 有 ${claimed} 行」，实测 ${real} 行`)
+        }
+      }
+    }
+  }
+}
+// 自证：受跟踪文件枚举为空说明环境坏了，不许当作「全部相符」。
+if (trackedForLines.length === 0) {
+  env('git ls-files 返回 0 个文件。', '枚举不出文件时「没有不符项」不等于通过 —— 那是没检。')
+}
+
 if (blockerProblems.length) {
   results.push({
     ok: false,
@@ -601,6 +669,18 @@ if (asOfProblems.length) {
   })
 } else {
   results.push({ ok: true, name: 'as-of 合理性（不许未来时间）', why: '一致', hints: [], excused: [] })
+}
+
+if (FILE_LINE_PROBLEMS.length) {
+  results.push({
+    ok: false,
+    name: '文件行数（写了就得是真值）',
+    why: `${FILE_LINE_PROBLEMS.length} 处与实测行数不符`,
+    hints: FILE_LINE_PROBLEMS.slice(0, 6),
+    excused: [],
+  })
+} else {
+  results.push({ ok: true, name: '文件行数（写了就得是真值）', why: '一致', hints: [], excused: [] })
 }
 
 if (negProblems.length) {

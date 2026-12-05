@@ -41,9 +41,10 @@ node cli/pcb.mjs census --settle 180        # T7（快照里 fabcheck_sha256_12 
 ```
 
 **各条的提交基准（重要）**：T1 / T2 / T3 / T6 是在 **`8a6451e`** 的干净 worktree 上实测的。
-`8a6451e` 之后本版又提交了几次，其中**唯一**改到代码的是 `8359b1c` ——
-它改的是 `test/numbers-consistency.mjs`（闸门规则本身，见上一节「闸门规则在本版内被修订过」），
-**没有**改 `verify-delivery.ps1`、`package.json` 的 `scripts.test`、也没改任何被测产物或闸门输出。
+`8a6451e` 之后本版又提交了几次，其中动过 `test/` 的有两个：`8359b1c`（闸门规则本身，
+见上一节「闸门规则在本版内被修订过」）与 `71e432c`（对抗套件的「未来时间」夹具改为现算，
+因为写死的日期已经走到过期）。两者都**只动测试**，**没有**改 `verify-delivery.ps1`、
+`package.json` 的 `scripts.test`、也没改任何被测产物或闸门输出的判定逻辑。
 所以 T1–T3 与 T6 的读数在后续提交上仍然成立；T4（对抗套件）与「闸门条数」检查则以最终提交为准。
 
 想自己验证「哪些提交动过被测代码」，跑：
@@ -52,7 +53,8 @@ node cli/pcb.mjs census --settle 180        # T7（快照里 fabcheck_sha256_12 
 git log --oneline 8a6451e..<本文件所在提交> -- verify-delivery.ps1 package.json scripts/ core/ cli/ mcp/
 # 期望：空（这些都没被改过）
 git log --oneline 8a6451e..<本文件所在提交> -- test/
-# 期望：只有 8359b1c 一条（闸门规则修订），且它的提交信息说明了为什么改
+# 期望：8359b1c（闸门规则）与 71e432c（对抗夹具）两条 —— 都只动测试、不动被测代码；
+#      每条的提交信息都说明了为什么改。若出现别的提交，说明被测代码被改过，本表读数就需重测。
 ```
 
 T7 的读数取自**随本版入库的** `out/_probe/fab-census.json`，它自己的 as-of 是 `17:04:17`。

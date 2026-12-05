@@ -16,7 +16,9 @@
 - **`doctor` 成为第 6 个 op**（`core/ops.mjs`）：此前 `scripts/preflight.mjs` 是孤儿脚本，
   CLI / MCP / 插件三个接入层都**调不到**它 —— 换机器时最需要的那条自检，恰好是唯一
   没接进契约的。现在它走同一张 `OPS` 表，退出码沿用 `0 就绪 / 1 有阻塞项 / 2 没能测`。
-  本机读数：`pcb doctor` 退出 `0`（7 通过 / 3 提醒）；模拟无 EDA 时退出 `1` 且恰好 1 个阻塞。
+  本机读数：`pcb doctor` 退出 `0`（7 通过 / 3 提醒，**前提是仓库根已 `npm install`**）；模拟无 EDA
+  （`PCB_AUTO_LCEDA` 指向不存在的路径）时退出 `1`，**EDA 在阻塞项里**。阻塞项总数取决于本机是否装过
+  devDependencies（干净 clone 会多一条 acorn/eslint-scope），所以不写「恰好几个」。
 - **typed action 的骨架**（`core/ops.mjs`）：每个 op 带 `access` 元数据 ——
   `effect`（read/write/spawn）、`needsEda`、`needs`（运行时依赖）、`exitCodes`（三态含义）、
   `idempotent`。`pcb list` 输出它，`pcb describe <op>` 打印单个 op 的完整契约；
@@ -41,9 +43,9 @@
   **先取 `SHA256SUMS.txt` 逐资产校验，通过才解包替换**；装完做版本对账（`list` 能跑、
   版本与校验和一致才算成功）；`PCB_AUTO_PRESERVE=1` 保留本地改动。
   `tools/pack-release.mjs` 打白名单包（确定性 ustar+gzip，零第三方依赖）。
-- **Agent Skill 包**：`.agents/skills/pcb-auto/`（入口 93 行 + 5 个 references：
+- **Agent Skill 包**：`.agents/skills/pcb-auto/`（入口 `.agents/skills/pcb-auto/SKILL.md` 97 行 + 5 个 references：
   `contracts` / `pitfalls` / `gates` / `environments` / `examples`）。
-  任何支持 Agent Skills 的客户端可直接加载，不必先读 151 行 `AGENTS.md`。
+  任何支持 Agent Skills 的客户端可直接加载，不必先读 `AGENTS.md`（153 行）。
 - **`.github/workflows/release.yml`**：`push: tags: v*` 触发，先 `release-check` + `npm test`，
   再用 `if:` 条件挡住 draft / prerelease / 含 `-` 的 tag，最后附资产（tarball + `SHA256SUMS.txt`）。
 - **`.claude-plugin/marketplace.json`**：`install/install.mjs` 一直教用户
@@ -62,9 +64,10 @@
 - **`mcp/server.mjs` 的 `serverInfo.version` 写死 `1.0.0`**，而包是 `1.2.0`。
   现在版本从 `package.json` 读，全仓单一真源。
 - **MCP `instructions` 与 `llms.txt` 里的数字过期两版**（56 / 53，实际是 156 / 114）。
-- **`npm pack` 打的是源码快照**：`files` 含 `test/ scripts/ designs/ api/`，tarball
-  6.4 MB / 589 文件。收敛到「跑得起来所需」并加 `.npmignore`：
-  **1.9 MB / 429 文件**（打包 / 解包 5.5 MB）。
+- **`npm pack` 打的是源码快照**：`files` 曾含 `test/ scripts/ designs/ api/`，v1.2.0 时
+  tarball 是 6.4 MB / 589 文件。v1.3.0 收敛到「跑得起来所需」并加 `.npmignore`。
+  **具体文件数 / 体积只在 [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) 维护**（它会随文档增长变，
+  抄在这里必然过期）—— 那页的读数是在**干净 worktree** 量的，主工作树因为有并行会话的未跟踪文件会偏大。
 - **版本号有四处副本**（`package.json` / `.claude-plugin/plugin.json` /
   `plugin/package.json` / `CITATION.cff`），此前靠人工同步。现在由 `release-check` 机械对账。
 - **`video/film-v2/edit/assemble.py` 的 docstring** 里有 `\:` 无效转义，Python 3.12+ 会告警，

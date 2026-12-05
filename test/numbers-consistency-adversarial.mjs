@@ -113,6 +113,11 @@ const CASES = [
     from: '`netlist.parse` 1', to: '`netlist.parse` 1 · bogus.category 3', expect: 'red' },
   { id: 'D5', why: 'r7：非 ISO 形态的未来时间（2026-12-05 23:59）', file: 'README.md',
     from: '\n## 已知限制', to: '\n另外截至 ' + futureLoose + ' 有 159 个产物目录。\n\n## 已知限制', expect: 'red' },
+  // ── 第 9 轮复核打穿出来的洞（文件行数被手抄，没人核）──
+  { id: 'E1', why: 'r9：CHANGELOG 里的 SKILL.md 行数写错', file: 'CHANGELOG.md',
+    from: 'SKILL.md` 97 行', to: 'SKILL.md` 93 行', expect: 'red' },
+  { id: 'E2', why: 'r9：CHANGELOG 里的 AGENTS.md 行数写错', file: 'CHANGELOG.md',
+    from: '（153 行）', to: '（151 行）', expect: 'red' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',
