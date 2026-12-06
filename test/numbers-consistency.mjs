@@ -32,6 +32,7 @@
  * | v10 | 用例数、链接数手抄（26 vs 28 / 245 vs 246） | 手抄计数纳入闸门；证据里改为「以复跑输出为准」 |
  * | v11 | ① 点名不存在的文件写行数 → `null` 静默跳过；② as-of 早于它声称实测的那棵树（物理不可能但完全在过去，「不许未来时间」拦不住） | ① 读不到文件本身变成问题；② 新增「as-of 必须 ≥ 该提交时刻」，浅克隆下如实打印「N 条未核」而不是假绿 |
  * | v12 | ① as-of 抽取只认单一 ISO 形态 → 证据里「范围形态」（`…:05–06+08:00`）那条**整行漏检**且输出不说；② 同行**所有** sha 都被当成被测树 → 提到「对照另一个 sha」就误伤 | ① 复用宽形态（范围取起点、括号时区）、PASS 时打印「已核 N 条」、抽不出 as-of 记问题；② 只取**离「实测」最近的 sha**，其余当上下文 | *
+ * | v13 | 索引成了真源，但正文仍能复述 as-of/提交（改回事故值、换成别的树、斜杠日期、裸 sha 全 PASS）；且契约 1 可被「改写行形态 + 删条目」双向静默绕过 | 契约 5 扩到**整篇正文**并按 token 形状判（引用必须显式标注 `sha256` 或「不是本版读数」）；契约 1 改「编号从 T1 连续」+ 契约 1b「表行条数 == 索引条目数」；契约 5b 围栏必须成对 |
  * 一句话总结：**一个检查在没被攻击过之前，不要相信它。**
  *
  * ## 已知限制（明确记录，不当成已解决）
@@ -933,6 +934,13 @@ let CLAIM_INDEX_TOTAL = 0
        * 两个方向都不再静默。
        */
       {
+        /*
+         * 全篇扫（去掉围栏代码块之后）。
+         *
+         * 注意：读数表**不在**「## 实测读数」节里 —— 它在文档开头、没有小节标题，
+         * 「## 实测读数」是后面另一节。所以不能把范围限到那个小节（那样会数到 0 条）。
+         * 代码块已由 proseOnly 剥掉，所以给读者看格式的示例行不会假红。
+         */
         const proseRows = (proseOnly.match(/^\|\s*T\d+\s*\|/gm) || []).length
         if (proseRows !== claims.length) {
           CLAIM_INDEX_PROBLEMS.push(
@@ -941,38 +949,88 @@ let CLAIM_INDEX_TOTAL = 0
         }
       }
       /*
-       * ── 契约 5：**散文不许复述 as-of 与提交 sha**（单一出处）──
+       * ── 契约 5：**本版读数的事实只许在索引里，正文不许复述**（单一出处，覆盖整篇）──
        *
-       * 第 12 轮复核的 A-1：索引成了「唯一真源」之后，散文里**原样保留**的 as-of
-       * 与 sha 就成了一条不受检的旁路 —— 实测把散文 T1 的 as-of 改回真实事故值
-       * `01:58:56`（早于它所声称的那棵树）、或改成与索引矛盾的 `02:25:00`，**都 PASS**。
-       * 而散文正是人读的那一份。
+       * 第 11/12 轮复核连打这一处：先是「表行里复述 as-of 就能绕过」（我加了 ban 表行），
+       * 然后「表**外**的正文里复述 as-of/提交 sha 仍然不受检」（:136/:139/:45-61 那几处），
+       * 再然后「只 ban 了 ISO+反引号两种形态，斜杠日期 / 裸 sha / 无日期时刻照样绕过」。
        *
-       * 修法不是「再去解析散文」（那正是前面三轮反复失败的路），而是
-       * **禁止散文复述**：`| T<n> |` 行里不许出现带日期的 ISO 时间戳，
-       * 也不许出现 7–40 位小写 hex 提交 sha —— 要引用就写「见索引 T<n>」。
-       * 这是纯正则，不需要判断「谁是 as-of、谁是被测树」，所以不会再留缝。
+       * 这一版把范围**扩到整篇**，并且按 **token 形状**判、不按格式判。
        *
-       * 注意不误伤：`30CBAC29A8FC` / `0FB4D195F6EF` 这类**大写**十六进制是产物 sha256_12，
-       * 不是提交 sha（git 的 sha 一律小写），所以本规则只认小写。
+       * ## 为什么不能「一律禁止时间与 hex」（这是我自己先想到、然后否掉的方案）
+       *
+       * 证据里有两类东西**必须**出现 hex 与时刻，禁掉就等于让人没法写证据：
+       *   1. **文件 sha256**：E1 负样本要写「磁盘 sha256=0ee890ce3def… / manifest sha256=…」，
+       *      否则那条负样本无法被复现；
+       *   2. **引述他人证据的时刻**：要声明「163/116 是另一个会话在别的时刻测的、**不是本版读数**」，
+       *      就必须能写出那个时刻 —— 这正是 AGENTS.md 的硬规矩。
+       *
+       * 所以规则不是「禁止」，而是**「引用必须显式标注」**：
+       *   - 带日期的时间戳 → 必须同行出现「不是本版读数」或「引述」，否则红；
+       *   - 裸时刻（hh:mm:ss）→ 同上；
+       *   - 小写 hex 7–40（提交 sha 或文件 sha256 同形）→ 必须同行出现 `sha256` 标签
+       *     或「不是本版读数」/「引述」，否则红。
+       *
+       * 这样「悄悄改掉一个 as-of」和「悄悄换掉被测的提交」都会红，
+       * 而写文件哈希、写引述说明仍然自由 —— 且**引述从此必须明说自己是引述**。
+       *
+       * 例外（不参与扫描）：读数索引节本身、围栏代码块、`| v<n> |` 修订史行
+       * （修订史描述的就是这些历史事实，它本身是「记录过去」）。
        */
-      const rowsWithRestatedFacts = []
-      for (const line of proseOnly.split('\n')) {
-        if (!/^\|\s*T\d+\s*\|/.test(line)) continue
-        const caseId = /^\|\s*(T\d+)\s*\|/.exec(line)[1]
-        const hasIso = /20\d\d-\d\d-\d\d[T ]\d\d:\d\d/.test(line)
-        const hasSha = /`[0-9a-f]{7,40}`/.test(line)
-        const bad = []
-        if (hasIso) bad.push('带日期的时间戳')
-        if (hasSha) bad.push('提交 sha')
-        if (bad.length) rowsWithRestatedFacts.push(`${caseId} 行里复述了${bad.join(' 和 ')}`)
-      }
-      for (const w of rowsWithRestatedFacts) {
-        CLAIM_INDEX_PROBLEMS.push(
-          w + ' —— as-of 与提交 sha 的唯一出处是读数索引，散文里复述就成了不受检的旁路；请改成「见索引 T<n>」',
-        )
+      {
+        const BT3 = String.fromCharCode(96).repeat(3)
+        // 按小节切分，跳过读数索引节与围栏代码块
+        const sections = proseOnly.split(String.fromCharCode(10))
+        let inFence2 = false
+        let inIndex = false
+        const offenders = []
+        sections.forEach((line, li) => {
+          if (new RegExp(String.fromCharCode(94) + String.fromCharCode(92) + "s*" + BT3).test(line)) {
+            inFence2 = !inFence2
+            return
+          }
+          if (inFence2) return
+          if (line.startsWith("## ")) {
+            inIndex = line.slice(3).trim().startsWith("读数索引")
+            return
+          }
+          if (inIndex) return
+          if (/^\|\s*v\d+\s*\|/.test(line)) return
+
+          const isQuote = /不是本版读数|引述/.test(line)
+          const hasShaTag = /sha256/.test(line)
+          const dated = /20\d\d[-\/]\d\d[-\/]\d\d/.test(line)
+          const bareClock = /(?<!\d)\d\d:\d\d(?::\d\d)?(?!\d)/.test(line)
+          const lcHex = /(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])/.test(line)
+
+          const bad = []
+          if ((dated || bareClock) && !isQuote) bad.push("时间戳")
+          if (lcHex && !hasShaTag && !isQuote) bad.push("小写 hex")
+          if (bad.length) {
+            offenders.push(`正文第 ${li + 1} 行出现${bad.join(" 与 ")}但没有任何出处标注：「${line.trim().slice(0, 60)}」`)
+          }
+        })
+        for (const o of offenders) {
+          CLAIM_INDEX_PROBLEMS.push(
+            o + " —— 本版读数的 as-of/提交只许写在读数索引里；文件 sha256 请带 `sha256` 标签；引述他人证据请显式写「不是本版读数」",
+          )
+        }
       }
 
+      /*
+       * ── 契约 5b：围栏代码块必须成对 ──
+       *
+       * 剥代码块的逻辑依赖围栏成对。如果少一个 ```，后面的正文会被当成代码块吞掉 ——
+       * 那正是「该红的变绿」。实测：在表格前插一个未闭合围栏 → 表格被剥 → 契约 1b 条数对不上，红；
+       * 但如果刚好在某个位置闭合，就可能整段消失而不报。所以直接断言围栏数为偶数。
+       */
+      {
+        const BT3b = String.fromCharCode(96).repeat(3)
+        const fences = (text.match(new RegExp("^" + String.fromCharCode(92) + "s*" + BT3b, "gm")) || []).length
+        if (fences % 2 !== 0) {
+          CLAIM_INDEX_PROBLEMS.push(`读数索引所在证据的围栏代码块有 ${fences} 个（奇数）—— 有块没闭合，后面的正文会被当成代码吞掉，本项检查范围因此不可靠`)
+        }
+      }
       /*
        * ── 契约 6：读数索引节里**只允许一个** json 代码块 ──
        *

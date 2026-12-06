@@ -149,13 +149,13 @@ const CASES = [
   // 阳性对照：行内出现「对照另一个 sha」但被测树仍是最近的 sha —— 不许误伤
   // 阳性对照：散文里提到「对照另一个 sha」、或叙述一个旧时间戳，都**不该**被误伤。
   // 这正是 r11 的 A-1/A-3：误伤来自「从散文里猜事实」。现在闸门不看散文，这类写法必须保持绿。
-  // 控制组：契约 5 只管**读数表格行**。非表格处的散文里出现 sha / 时间戳（如「复跑命令」段、
-  // 修订史表格）是正常且必要的，不许误伤 —— 否则这条规则会把人逼到「不敢写复现步骤」。
-  { id: 'G4', why: 'r12 契约5 的边界：非读数行的散文里写 sha 与时间戳不许误伤（控制组）',
-    file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '## 复跑命令',
-    to: '## 复跑命令\n\n（对照更晚的 `dbccb36`；该漏检由 `4ea9708` 于 2026-12-06T01:00:00+08:00 引入）',
-    expect: 'green' },
+  // 控制组：契约 5 覆盖整篇，但**合法写法必须仍然自由** —— 否则会把人逼到不敢写证据。
+  // 两类必须绿：① 带 `sha256` 标签的文件哈希；② 带「不是本版读数」标注的引述（含其时刻）。
+  { id: 'G4', why: 'r13 契约5 的边界：带 sha256 标签的文件哈希不许误伤（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '磁盘 sha256=0ee890ce3def…', to: '磁盘 sha256=deadbeef1234…', expect: 'green' },
+  { id: 'G5', why: 'r13 契约5 的边界：带「不是本版读数」标注的引述（含时刻）不许误伤（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '**不是本版读数**，由**另一个正在跑 EDA 的会话**写下',
+    to: '**不是本版读数**（2026-12-05T22:59:09+08:00 写的），由**另一个正在跑 EDA 的会话**写下', expect: 'green' },
   // ── 第 12 轮：契约 1/5/6（散文绕道、序号断裂、免检理由）──
   { id: 'H1', why: 'r12 A-1：散文里复述 as-of 就能绕过索引（改回真实事故值）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
     from: '（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T1**',
@@ -178,6 +178,19 @@ const CASES = [
     from: '## 读数索引（机器可读 · 闸门只认这里）',
     to: '## 读数索引（机器可读 · 闸门只认这里）\n\n示例：\n\n```\n| T9 | 示例行，不是真读数 |\n```',
     expect: 'green' },
+  // ── 第 13 轮：契约 5 扩到整篇（表外正文）、按 token 形状判、契约 5b 围栏配对 ──
+  { id: 'I1', why: 'r13 P5：表外正文里写 ISO as-of（本版读数复述）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n本版读数测于 2026-12-05T20:00:00+08:00。\n', expect: 'red' },
+  { id: 'I2', why: 'r13 P7：表外正文里写裸时刻', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n本版读数测于 23:33:46。\n', expect: 'red' },
+  { id: 'I3', why: 'r13 Q1：斜杠日期形态复述', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n本版读数测于 2026/12/05 01:58:56。\n', expect: 'red' },
+  { id: 'I4', why: 'r13 P4：无日期时刻 + 提交 sha 一起复述', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n本版读数测于 01:58:56（4ea9708 的干净树）。\n', expect: 'red' },
+  { id: 'I5', why: 'r13 Q2：裸提交 sha（不带反引号）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n本版读数在 4ea9708 上测得。\n', expect: 'red' },
+  { id: 'I6', why: 'r13 契约5b：未闭合围栏（奇数）会让后续正文被吞掉', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n```bash\n未闭合\n', expect: 'red' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',
