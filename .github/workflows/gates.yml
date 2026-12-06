@@ -47,6 +47,21 @@ jobs:
       # `scripts/*.js` 的 invoke 函数体；缺了它只报「解析器不可用，本关跳过」，
       # 也就是**契约闸门静默关闭而没有任何一处会红**。
       # 这两个包已声明为 devDependencies；运行时仍然零依赖。
+      # 【这一条防的是「上游把 fetch-depth 改回默认值，第 16 项悄悄失效」】
+      # `numbers-consistency` 的「as-of 晚于所声称的提交」需要历史提交。
+      # 在浅克隆里它**不会假绿**（会打印「另有 N 条未核」），但「3 条未核」很容易
+      # 被当成噪音划过去 —— 那样这一项就等于关了，而且没人会注意到。
+      # 所以在 CI 上把「必须是完整历史」本身变成一条断言：不是完整历史就红。
+      # 这样 check 项的覆盖率是被**保证**的，而不是靠人盯着日志里那句「未核」。
+      - name: 确认检出的是完整历史（第 16 项闸门依赖它）
+        shell: pwsh
+        run: |
+          $shallow = (git rev-parse --is-shallow-repository).Trim()
+          $count = [int](git rev-list --count HEAD)
+          Write-Host "is-shallow=$shallow  commits=$count"
+          if ($shallow -ne 'false') { throw "检出是浅克隆（is-shallow=true）—— checkout 的 fetch-depth 被改回了默认值，numbers-consistency 第 16 项会退化成「全部未核」" }
+          if ($count -lt 20) { throw "只有 $count 个提交，历史不完整 —— 同上" }
+
       - name: 装测试依赖（acorn / eslint-scope）
         run: npm install --no-audit --no-fund
 
