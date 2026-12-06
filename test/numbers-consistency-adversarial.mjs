@@ -77,8 +77,11 @@ const CASES = [
     from: '159 目录 / 114 可下单 / 45 阻断', to: '159 目录 / 114 可下单 / 45 阻断（73.1 %）', expect: 'red' },
   { id: 'A7', why: 'v4 击穿点：CHANGELOG 改错 sha', file: 'CHANGELOG.md',
     from: '30CBAC29A8FC', to: 'FA5D001397BD', expect: 'red' },
+  // 注意：`from` 必须写**现值**。这里曾经写死 37，闸门数变成 38 之后这个用例就恒为
+  // ANCHOR-MISS —— 它不再测试任何东西，却还计在「33 例」里。
+  // **一个永远跳过用例的套件，比一个少几条用例的套件更危险。**
   { id: 'A8', why: 'v4 击穿点：MEASUREMENTS 冻结行（闸门数）改错', file: 'docs/MEASUREMENTS.md',
-    from: '| `npm test` 串起来的闸门数 | 37 |', to: '| `npm test` 串起来的闸门数 | 38 |', expect: 'red' },
+    from: '| `npm test` 串起来的闸门数 | 38 |', to: '| `npm test` 串起来的闸门数 | 99 |', expect: 'red' },
   { id: 'A9', why: 'v4 击穿点：删掉 llms.txt 的「45 个有阻断」', file: 'llms.txt',
     from: '45 blocked (28.3 %) and 0 parse errors', to: '0 parse errors', expect: 'red' },
   { id: 'A10', why: 'v5 新：把 frozen 行的「目录」改成「文件夹」（等价说法也不行，冻结就是逐字）', file: 'docs/MEASUREMENTS.md',
@@ -132,6 +135,19 @@ const CASES = [
     from: '- **Agent Skill 包**', to: '- **幽灵**：`does-not-exist.md` 42 行。\n- **Agent Skill 包**', expect: 'red' },
   { id: 'F2', why: 'r11：as-of 早于它声称实测的那棵树（复刻我真实犯过的错）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
     from: '2026-12-06T02:24:51+08:00', to: '2026-12-06T01:58:56+08:00', expect: 'red' },
+  // ── 第 11 轮：第 16 项自己的两个洞（A-1 漏检范围形态、A-2 误伤上下文 sha）──
+  { id: 'F3', why: 'r11：范围形态的 as-of 曾被严格正则整条漏检（那行从来没被核过）',
+    file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '2026-12-06T02:25:05–06+08:00', to: '2026-12-06T01:00:00–01+08:00', expect: 'red' },
+  { id: 'F4', why: 'r11：括号时区形态同样曾被漏检',
+    file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '2026-12-06T02:25:05–06+08:00', to: '2026-12-06 01:00:00（+08:00）', expect: 'red' },
+  // 阳性对照：行内出现「对照另一个 sha」但被测树仍是最近的 sha —— 不许误伤
+  { id: 'G4', why: 'r11 的 A-2 回归：上下文 sha 不该被当成被测树（这条是控制组，必须保持绿）',
+    file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '（内容定稿提交 `783a60b` 的干净 worktree 实测',
+    to: '（对照更晚的 `dbccb36` 与 `b5beb7f` 复核后读数未变；内容定稿提交 `783a60b` 的干净 worktree 实测',
+    expect: 'green' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',
@@ -151,7 +167,12 @@ for (const c of CASES) {
   const before = sha12(abs)
   const orig = readFileSync(abs, 'utf8')
   if (!orig.includes(c.from)) {
-    rows.push(`  ${c.id} ANCHOR-MISS  ${c.file}`)
+    // **ANCHOR-MISS 必须计入失败。**
+    // 一个用例的锚点找不到时，它什么都没测 —— 但旧版只打印一行 ANCHOR-MISS 就 `continue`，
+    // 于是它既不计洞也不计误伤，套件照样报「洞 0 误伤 0，共 33 个 case」并 exit 0。
+    // 这正是本套件要防的「静默跳过」：**跳过的用例和通过的用例在结论里长得一样。**
+    rows.push(`  ${c.id} ANCHOR-MISS  ${c.file}  ← 这个用例没测任何东西（锚点是 "${c.from.slice(0, 40)}…"）`)
+    holes++
     continue
   }
   writeFileSync(abs, orig.replace(c.from, c.to), 'utf8')

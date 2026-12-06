@@ -30,7 +30,8 @@
  * | v8 | 引述他人证据与「把旧值当现值」无法区分 | 必须显式写成「不是本版读数」才放行 |
  * | v9 | 文件行数手抄（93 vs 97 / 151 vs 153） | 行数纳入闸门（可机械核对） |
  * | v10 | 用例数、链接数手抄（26 vs 28 / 245 vs 246） | 手抄计数纳入闸门；证据里改为「以复跑输出为准」 |
- * | v11 | ① 点名不存在的文件写行数 → `null` 静默跳过；② as-of 早于它声称实测的那棵树（物理不可能但完全在过去，「不许未来时间」拦不住） | ① 读不到文件本身变成问题；② 新增「as-of 必须 ≥ 该提交时刻」，浅克隆下如实打印「N 条未核」而不是假绿 | *
+ * | v11 | ① 点名不存在的文件写行数 → `null` 静默跳过；② as-of 早于它声称实测的那棵树（物理不可能但完全在过去，「不许未来时间」拦不住） | ① 读不到文件本身变成问题；② 新增「as-of 必须 ≥ 该提交时刻」，浅克隆下如实打印「N 条未核」而不是假绿 |
+ * | v12 | ① as-of 抽取只认单一 ISO 形态 → 证据里「范围形态」（`…:05–06+08:00`）那条**整行漏检**且输出不说；② 同行**所有** sha 都被当成被测树 → 提到「对照另一个 sha」就误伤 | ① 复用宽形态（范围取起点、括号时区）、PASS 时打印「已核 N 条」、抽不出 as-of 记问题；② 只取**离「实测」最近的 sha**，其余当上下文 | *
  * 一句话总结：**一个检查在没被攻击过之前，不要相信它。**
  *
  * ## 已知限制（明确记录，不当成已解决）
@@ -46,8 +47,11 @@
  *    这里的「闸门条数」检查就失去意义。
  * 5. **「as-of 晚于所声称的提交」在浅克隆里只能核一部分**。`git log -1 <sha>` 需要历史；
  *    `actions/checkout` 默认 `fetch-depth: 1`。所以那一项在浅克隆上会打印
- *    「另有 N 条未核」——**那是「没法核」，不是「核过了」**。CI 已改成 `fetch-depth: 0`
- *    让它真正生效；但在任何浅克隆里跑本闸门，这一项都是部分覆盖的。
+ *    「已核 N 条；另有 M 条未核」——**那是「没法核」，不是「核过了」**。
+ *    CI 侧：`gates.yml` 与 `release.yml` 都是 `fetch-depth: 0`，**并且都有一条断言**
+ *    「is-shallow 必须为 false 且提交数 ≥ 20，否则 throw」——所以 CI 上这一项是全覆盖的，
+ *    覆盖率是被保证的而不是靠人盯日志。残余风险只剩「有人故意用浅克隆在本地跑」，
+ *    那种情况的发现方式就是输出里那句「另有 M 条未核」。
  *
  * 结论：它能挡住「同一事实多个值」「结论被说反」「as-of 与数字不同源」
  * 「as-of 早于它声称的那棵树」这几类**机械可判**的错，
@@ -802,42 +806,127 @@ if (asOfProblems.length) {
  * ──────────────────────────────────────────────────────────────── */
 const ASOF_COMMIT_PROBLEMS = []
 const ASOF_COMMIT_SKIPPED = []
+let ASOF_COMMIT_CHECKED = 0
+let ASOF_COMMIT_UNPARSED = []
 {
   const shallow = gitIsShallow()
-  // 「这一行在声称在某棵树上实测」的措辞。放宽会误伤（散文里随便提到一个 sha），
-  // 收紧会漏 —— 所以只认这几个明确的、我自己真实用过的说法。
+  // 「这一行在声称在某棵树上实测」的措辞。
   const CLAIMS_ON_TREE = /实测|测于|量于|当时 HEAD/
+
+  /*
+   * ## 为什么「取哪一个 sha」必须挑，不能全取（第 11 轮复核的 A-2）
+   *
+   * 第一版把行内**所有** sha 都当成「被实测的那棵树」。于是写
+   *   「…实测（对照更晚的 `dbccb36` 与 `b5beb7f` 复核后读数未变）…」
+   * 会被判成「as-of 早于它声称的提交 dbccb36」—— 而作者从未声称在那棵树上实测。
+   * 这类**误伤**比漏报更快让人把闸门关掉。
+   *
+   * 真实断言的形态（本仓库里全部 3 处都是这个形状）：
+   *   `as-of（内容定稿提交 `783a60b` 的干净 worktree 实测）`
+   *   `as-of（当时 HEAD = `8a6451e``
+   * 也就是 **sha 紧邻「实测」这个标记**。所以：只取**离标记最近的那个 sha**
+   * （同一行重复引用同一 sha 的不算多个）。旁边的 sha 当上下文。
+   */
+  const nearestSha = (line, markerIdx) => {
+    let best = null
+    for (const m of line.matchAll(/`([0-9a-f]{7,40})`/g)) {
+      const d = Math.abs(m.index + m[0].length / 2 - markerIdx)
+      if (!best || d < best.d) best = { sha: m[1], d }
+    }
+    return best ? best.sha : null
+  }
+
+  /*
+   * ## 为什么 as-of 抽取必须用宽松形态（第 11 轮复核的 A-1）
+   *
+   * 第一版只认 `…T…:ss±HH:MM|Z` 一种写法。而证据里 T2 那行写的是**范围**
+   *   `2026-12-06T02:25:05–06+08:00`（三个闸门连跑占了 2 秒，写区间比写单点诚实）
+   * —— 于是**这一整行不进候选**：浅克隆里只报「3 条未核」，全克隆里直接打「一致」。
+   * 换句话说，这行从来没被这条判据检查过，而输出不说。
+   *
+   * 修法：复用上面「未来时间」那套已经过对抗测试的宽形态，并额外接受：
+   *   - 范围 `…:05–06+08:00` / `…~14:00`（取**起点**：起点才是「测于何时」的最早时刻）
+   *   - 括号时区 `2026-12-06 01:00:00（+08:00）`
+   * 并且：**一条 claim 行如果连 as-of 都抽不出来，必须报出来**（不许静默不当候选）。
+   */
+  const extractStamps = (line) => {
+    const out = []
+    // 1) 标准 ISO（可带范围尾巴）
+    for (const m of line.matchAll(
+      /(20\d\d-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:\.\d+)?)(?:\s*[–~-]\s*\d\d(?::\d\d)?)?\s*(Z|[+-]\d\d:\d\d)/g,
+    )) {
+      out.push(m[1] + m[2])
+    }
+    // 2) 空格分隔 + 括号时区：2026-12-06 01:00:00（+08:00）
+    for (const m of line.matchAll(
+      /(20\d\d-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?)\s*[（(]\s*(Z|[+-]\d\d:\d\d)\s*[）)]/g,
+    )) {
+      out.push(m[1].replace(' ', 'T') + m[2])
+    }
+    // 3) 兜底：不带时区的形态按东八区解释（与 parseStamp 同一惯例）
+    if (!out.length) {
+      for (const m of line.matchAll(/20\d\d-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?/g)) {
+        out.push(m[0].replace(' ', 'T') + '+08:00')
+      }
+    }
+    return [...new Set(out)]
+  }
+
   for (const s of SURFACES) {
     const absA = join(ROOT, s.rel)
     if (!existsSync(absA)) continue
     const lines = readFileSync(absA, 'utf8').split('\n')
     lines.forEach((l, i) => {
       if (!CLAIMS_ON_TREE.test(l)) return
-      const shas = [...l.matchAll(/`([0-9a-f]{7,40})`/g)].map((m) => m[1])
-      const stamps = [...l.matchAll(/20\d\d-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:[+-]\d\d:\d\d|Z)/g)].map((m) => m[0])
-      if (!shas.length || !stamps.length) return
-      for (const sha of new Set(shas)) {
-        const ct = gitCommitTimeMs(sha)
-        if (ct === null) {
-          if (shallow === true) {
-            ASOF_COMMIT_SKIPPED.push(`${s.name}:${i + 1} 提交 ${sha}（浅克隆里取不到时刻，本项无法核）`)
-          } else {
-            ASOF_COMMIT_PROBLEMS.push(
-              `${s.name}:${i + 1} 引用了提交 ${sha}，但 ${shallow === null ? 'git 查不出它是否存在' : '本仓库里找不到这个提交'} —— 要么 sha 写错，要么历史被改写`,
-            )
-          }
+      const markerIdx = l.search(CLAIMS_ON_TREE)
+      const sha = nearestSha(l, markerIdx)
+      if (!sha) return // 「实测」但没有 sha：不是「在某棵树上实测」的断言，跳过
+      const stamps = extractStamps(l)
+      /*
+       * 「有『实测』这个词」不等于「这条在声称一个 as-of」。
+       * 反例（本仓库真实存在，都**不该**被当断言）：
+       *   L45  `- **T6**：在 **`8a6451e`** 的干净 worktree + 真实语料上实测。`（没写 as-of）
+       *   L134 修订史里 `as-of 早于它声称实测的那棵树（`01:58:56` 标 `4ea9708`，而该提交 `02:01:45` 才生成）`
+       *        —— 这是**在描述这个 bug**，那两个时间一个是 as-of 一个是提交时刻，
+       *        拿它去和 `4ea9708` 的提交时刻比，比的是「反例本身」，不是「谁的读数」。
+       *
+       * 所以判定收紧为：**同一行里必须同时有「实测」和「一个 as-of」才算断言**。
+       * 没有 as-of 的行不是断言（跳过，不报问题）；有 as-of 却算不出来 → 报问题。
+       * 修订史那种「描述 bug」的行用 `| v<N> |` 表格行的形态识别出来单独放过 —— 但**要打印**，
+       * 因为「放过」必须可见（这条规矩本闸门自己立的）。
+       */
+      const isRevisionHistoryRow = /^\|\s*v\d+\s*\|/.test(l)
+      if (!stamps.length) {
+        if (isRevisionHistoryRow) {
+          ASOF_COMMIT_SKIPPED.push(`${s.name}:${i + 1} 修订史表格行（描述这个 bug 本身，非当期读数断言）`)
+        }
+        // 没有 as-of 的「实测」句子不是 as-of 断言，静默跳过是正确的。
+        return
+      }
+      const ct = gitCommitTimeMs(sha)
+      if (ct === null) {
+        if (shallow === true) {
+          ASOF_COMMIT_SKIPPED.push(`${s.name}:${i + 1} 提交 ${sha}（浅克隆里取不到时刻，本项无法核）`)
+        } else {
+          ASOF_COMMIT_PROBLEMS.push(
+            `${s.name}:${i + 1} 引用了提交 ${sha}，但 ${shallow === null ? 'git 查不出它是否存在' : '本仓库里找不到这个提交'} —— 要么 sha 写错，要么历史被改写`,
+          )
+        }
+        return
+      }
+      for (const st of stamps) {
+        const ms = Date.parse(st)
+        if (Number.isNaN(ms)) {
+          ASOF_COMMIT_UNPARSED.push(`${s.name}:${i + 1} as-of \`${st}\` 解析不出时刻`)
           continue
         }
-        for (const st of new Set(stamps)) {
-          const ms = Date.parse(st) // 这里的 stamps 正则已强制带时区，可安全 parse
-          if (Number.isNaN(ms)) continue
-          // 允许 2 秒的时钟/精度误差；再早就是物理上不可能
-          if (ms + 2000 < ct) {
-            const delta = Math.round((ct - ms) / 1000)
-            ASOF_COMMIT_PROBLEMS.push(
-              `${s.name}:${i + 1} as-of ${st} 早于它声称的提交 ${sha}（该提交时刻 ${new Date(ct).toISOString()}，早了 ${delta}s）—— 那棵树当时还不存在`,
-            )
-          }
+        ASOF_COMMIT_CHECKED++
+        // 允许 2 秒的时钟/精度误差；再早就是物理上不可能
+        if (ms + 2000 < ct) {
+          const delta = Math.round((ct - ms) / 1000)
+          ASOF_COMMIT_PROBLEMS.push(
+            `${s.name}:${i + 1} as-of ${st} 早于它声称的提交 ${sha}（该提交时刻 ${new Date(ct).toISOString()}，早了 ${delta}s）—— 那棵树当时还不存在`,
+          )
         }
       }
     })
@@ -892,6 +981,7 @@ if (advSrc) {
   }
 }
 
+for (const u of ASOF_COMMIT_UNPARSED) ASOF_COMMIT_PROBLEMS.push(u)
 if (ASOF_COMMIT_PROBLEMS.length) {
   results.push({
     ok: false,
@@ -900,18 +990,28 @@ if (ASOF_COMMIT_PROBLEMS.length) {
     hints: ASOF_COMMIT_PROBLEMS.slice(0, 6),
     excused: ASOF_COMMIT_SKIPPED,
   })
-} else if (ASOF_COMMIT_SKIPPED.length) {
+} else if (ASOF_COMMIT_SKIPPED.length || ASOF_COMMIT_UNPARSED.length) {
   // **没法核 ≠ 核过了**：必须把「有几条没核到」打在输出里，否则读者会以为全核了。
+  const parts = [`已核 ${ASOF_COMMIT_CHECKED} 条`]
+  if (ASOF_COMMIT_SKIPPED.length) parts.push(`另有 ${ASOF_COMMIT_SKIPPED.length} 条**未核**（浅克隆取不到提交时刻，不当作通过）`)
+  if (ASOF_COMMIT_UNPARSED.length) parts.push(`${ASOF_COMMIT_UNPARSED.length} 条抽不出 as-of（不当作通过）`)
   results.push({
     ok: true,
     name: 'as-of 晚于所声称的提交',
-    why: `已核的通过；另有 ${ASOF_COMMIT_SKIPPED.length} 条**未核**（浅克隆取不到提交时刻，不当作通过）`,
+    why: parts.join('；'),
     hints: [],
     excused: [],
-    notes: ASOF_COMMIT_SKIPPED,
+    notes: [...ASOF_COMMIT_UNPARSED, ...ASOF_COMMIT_SKIPPED],
   })
 } else {
-  results.push({ ok: true, name: 'as-of 晚于所声称的提交', why: '一致', hints: [], excused: [] })
+  // PASS 时也要报「核了几条」——否则「核了 0 条」和「全都通过」在输出里长得一样。
+  results.push({
+    ok: true,
+    name: 'as-of 晚于所声称的提交',
+    why: `已核 ${ASOF_COMMIT_CHECKED} 条，全部成立`,
+    hints: [],
+    excused: [],
+  })
 }
 
 if (MANUAL_COUNT_PROBLEMS.length) {

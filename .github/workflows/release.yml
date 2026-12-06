@@ -49,6 +49,19 @@ jobs:
         run: node tools/release-check.mjs
 
       # 公开主张（README 的闸门数量、契约、文档引用）由整套闸门验证。
+      # 先断言「检出的是完整历史」：`numbers-consistency` 的「as-of 晚于所声称的提交」
+      # 依赖 `git log -1 <sha>` 能解析历史提交。浅克隆下它不会假绿（会打印「N 条未核」），
+      # 但那句话太容易被当噪音划过去 —— 等于这一项在发布路径上被悄悄关掉。
+      # 所以和 gates.yml 一样，把「必须有完整历史」本身变成断言。
+      - name: 确认检出的是完整历史（第 16 项闸门依赖它）
+        shell: pwsh
+        run: |
+          $shallow = (git rev-parse --is-shallow-repository).Trim()
+          $count = [int](git rev-list --count HEAD)
+          Write-Host "is-shallow=$shallow  commits=$count"
+          if ($shallow -ne 'false') { throw "检出是浅克隆（is-shallow=true）—— fetch-depth 被改回了默认值，第 16 项会退化成「全部未核」" }
+          if ($count -lt 20) { throw "只有 $count 个提交，历史不完整 —— 同上" }
+
       - name: 整套闸门
         run: npm test
 
