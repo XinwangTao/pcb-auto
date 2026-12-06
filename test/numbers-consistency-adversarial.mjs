@@ -145,14 +145,38 @@ const CASES = [
   { id: 'F5', why: 'r12：索引里编一个不存在的用例（T9）必须红', file: 'docs/releases/evidence/v1.3.0/test-report.md',
     from: '"case": "T7"', to: '"case": "T9"', expect: 'red' },
   { id: 'F6', why: 'r12：commit 为 null 却不给理由 = 免检，必须红', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '"commit": null, "noCommitReason": "插件装载测试只依赖工作树里的 plugin/，未锚定特定提交"', to: '"commit": null', expect: 'red' },
+    from: '"commit": null, "noCommitReason": "worktree: 插件装载测试只依赖工作树里的 plugin/，未锚定特定提交"', to: '"commit": null', expect: 'red' },
   // 阳性对照：行内出现「对照另一个 sha」但被测树仍是最近的 sha —— 不许误伤
   // 阳性对照：散文里提到「对照另一个 sha」、或叙述一个旧时间戳，都**不该**被误伤。
   // 这正是 r11 的 A-1/A-3：误伤来自「从散文里猜事实」。现在闸门不看散文，这类写法必须保持绿。
-  { id: 'G4', why: 'r11 A-2/A-3 回归：散文里的上下文 sha 与叙述性旧时间戳不许误伤（控制组）',
+  // 控制组：契约 5 只管**读数表格行**。非表格处的散文里出现 sha / 时间戳（如「复跑命令」段、
+  // 修订史表格）是正常且必要的，不许误伤 —— 否则这条规则会把人逼到「不敢写复现步骤」。
+  { id: 'G4', why: 'r12 契约5 的边界：非读数行的散文里写 sha 与时间戳不许误伤（控制组）',
     file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '| T1 | pass |',
-    to: '| T1 | pass |（对照更晚的 `dbccb36`；该漏检由 `4ea9708` 于 2026-12-06T01:00:00+08:00 引入）',
+    from: '## 复跑命令',
+    to: '## 复跑命令\n\n（对照更晚的 `dbccb36`；该漏检由 `4ea9708` 于 2026-12-06T01:00:00+08:00 引入）',
+    expect: 'green' },
+  // ── 第 12 轮：契约 1/5/6（散文绕道、序号断裂、免检理由）──
+  { id: 'H1', why: 'r12 A-1：散文里复述 as-of 就能绕过索引（改回真实事故值）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T1**',
+    to: '2026-12-06T01:58:56+08:00（内容定稿提交的干净 worktree 实测', expect: 'red' },
+  { id: 'H2', why: 'r12 A-1：散文写一个与索引矛盾的 as-of', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T1**',
+    to: '2026-12-06T02:25:00+08:00（内容定稿提交的干净 worktree 实测', expect: 'red' },
+  { id: 'H3', why: 'r12 A-1：散文把被测树换成更早的提交', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '**内容定稿提交的干净树**', to: '**内容定稿提交 `4ea9708` 的干净树**', expect: 'red' },
+  { id: 'H4', why: 'r12 A-2：改写行形态 + 删索引条目 = 双向静默删掉一条读数', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '| T4 | pass |', to: '| **T4** | |', expect: 'red' },
+  { id: 'H6', why: 'r12 B⑧：noCommitReason 只写一个字母 = 免检后门', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '"noCommitReason": "worktree: 插件装载测试只依赖工作树里的 plugin/，未锚定特定提交"',
+    to: '"noCommitReason": "x"', expect: 'red' },
+  { id: 'H7', why: 'r12 B④：索引节里塞第二个 json 块（那份不会被检查）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 实测读数', to: '```json\n{ "schemaVersion": 1, "claims": [] }\n```\n\n## 实测读数', expect: 'red' },
+
+  // 控制组：代码块里的示例 `| T9 |` 行不是真读数，不许假红
+  { id: 'H8', why: 'r12 B③ 回归：代码块里的示例表格行不许被当成读数（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 读数索引（机器可读 · 闸门只认这里）',
+    to: '## 读数索引（机器可读 · 闸门只认这里）\n\n示例：\n\n```\n| T9 | 示例行，不是真读数 |\n```',
     expect: 'green' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',

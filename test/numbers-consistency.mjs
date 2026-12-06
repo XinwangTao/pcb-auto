@@ -858,18 +858,134 @@ let CLAIM_INDEX_TOTAL = 0
     } else {
       const claims = r.claims
 
-      // ── 契约 1：与 `| T<n> |` 行一一对应 ──
-      const rows = new Set()
-      for (const m of text.matchAll(/^\|\s*(T\d+)\s*\|/gm)) rows.add(m[1])
-      const indexed = new Set(claims.map((c) => String(c && c.case)))
-      for (const t of rows) {
-        if (!indexed.has(t)) {
-          CLAIM_INDEX_PROBLEMS.push('证据里有下表的这行，但读数索引没申报它的测量时刻：' + t)
+      /*
+       * 行扫描必须在**去掉围栏代码块之后**的正文上做。
+       * 否则代码块里的示例行（比如给读者看格式的 `| T9 | 示例 |`）会被当成真读数：
+       * 实测过「读数索引节里贴一个示例表格」→ 行数对不上 → 假红。
+       * **闸门误报比漏报更快让人关掉它**，所以这一步不是优化，是正确性。
+       */
+      const proseOnly = text
+        .split(String.fromCharCode(10))
+        .reduce(
+          (acc, line) => {
+            if (/^\s*```/.test(line)) {
+              acc.inFence = !acc.inFence
+              return acc
+            }
+            if (!acc.inFence) acc.lines.push(line)
+            return acc
+          },
+          { inFence: false, lines: [] },
+        )
+        .lines.join(String.fromCharCode(10))
+
+      /*
+       * ── 契约 1：用例集合必须**自包含**：恰好是 T1..Tn，连续、无重复 ──
+       *
+       * 上一版的做法是「索引里的 case 与证据里 `| T<n> |` 行双向一一对应」。
+       * 第 12 轮复核把它打穿了（A-2）：
+       *   把行 `| T4 | pass |` 改写成 `| **T4** | |` → 行枚举认不出 T4，
+       *   再顺手删掉索引里的 T4 条目 → **双向都看不到 T4，静默通过「已核 6 / 6」**。
+       * 一条读数就这么凭空消失了，而且不报。
+       *
+       * 根因还是同一个：**我让它依赖了散文的行形态**。
+       * 修法是让契约不依赖散文 —— 索引自己声明完整用例集，
+       * 编号必须从 T1 起连续到 Tn。少一条就是断号，断号就是红，
+       * 跟散文怎么写毫无关系。
+       *
+       * （选连续编号而不是「随便什么 id」，是因为连续性本身就是最强的
+       *   「不许偷偷删一条」约束 —— 它不需要跟任何外部列表对账。）
+       */
+      const num = (s) => {
+        const m = /^T(\d+)$/.exec(String(s))
+        return m ? Number(m[1]) : null
+      }
+      const seen = new Map()
+      for (const c of claims) {
+        const n = num(c && c.case)
+        if (n === null) {
+          CLAIM_INDEX_PROBLEMS.push(`读数索引里的 case ${JSON.stringify(c && c.case)} 不是 T<n> 形态 —— 无法核对完整性`)
+          continue
+        }
+        if (seen.has(n)) CLAIM_INDEX_PROBLEMS.push(`读数索引里 T${n} 出现了两次 —— 一条读数只能申报一次`)
+        seen.set(n, true)
+      }
+      const nums = [...seen.keys()].sort((a, b) => a - b)
+      if (nums.length) {
+        if (nums[0] !== 1) CLAIM_INDEX_PROBLEMS.push(`读数索引从 T${nums[0]} 开始，但编号必须从 T1 起 —— 前面的用例被删了？`)
+        for (let i = 1; i < nums.length; i++) {
+          if (nums[i] !== nums[i - 1] + 1) {
+            CLAIM_INDEX_PROBLEMS.push(
+              `读数索引断了号：T${nums[i - 1]} 之后直接是 T${nums[i]} —— T${nums[i - 1] + 1} 这条读数没有申报（被删掉了？）`,
+            )
+          }
         }
       }
-      for (const t of indexed) {
-        if (!rows.has(t)) {
-          CLAIM_INDEX_PROBLEMS.push('读数索引申报了 ' + t + '，但证据里没有这一行 —— 索引编了一个不存在的用例')
+
+      /*
+       * ── 契约 1b：证据里表格行的**条数**必须等于索引条目数 ──
+       *
+       * 这一条只数行、不解析行里的内容 —— 所以它不会把「从散文里猜事实」那个坑请回来。
+       * 它防的是另一半：行形态被改写（如 `| T4 |` → `| **T4** | |`）
+       * 导致人读的那张表少了一行，而索引里那条读数还在。配合契约 1 的「编号从 T1 连续」：
+       *   删索引条目 → 断号，红；
+       *   删/改散文行 → 行数对不上，红。
+       * 两个方向都不再静默。
+       */
+      {
+        const proseRows = (proseOnly.match(/^\|\s*T\d+\s*\|/gm) || []).length
+        if (proseRows !== claims.length) {
+          CLAIM_INDEX_PROBLEMS.push(
+            `证据里表格行有 ` + proseRows + ` 条，读数索引有 ` + claims.length + ` 条 —— 两边必须一样多（少了说明有一行被改写或删掉，多了说明有条读数没申报测量时刻）`,
+          )
+        }
+      }
+      /*
+       * ── 契约 5：**散文不许复述 as-of 与提交 sha**（单一出处）──
+       *
+       * 第 12 轮复核的 A-1：索引成了「唯一真源」之后，散文里**原样保留**的 as-of
+       * 与 sha 就成了一条不受检的旁路 —— 实测把散文 T1 的 as-of 改回真实事故值
+       * `01:58:56`（早于它所声称的那棵树）、或改成与索引矛盾的 `02:25:00`，**都 PASS**。
+       * 而散文正是人读的那一份。
+       *
+       * 修法不是「再去解析散文」（那正是前面三轮反复失败的路），而是
+       * **禁止散文复述**：`| T<n> |` 行里不许出现带日期的 ISO 时间戳，
+       * 也不许出现 7–40 位小写 hex 提交 sha —— 要引用就写「见索引 T<n>」。
+       * 这是纯正则，不需要判断「谁是 as-of、谁是被测树」，所以不会再留缝。
+       *
+       * 注意不误伤：`30CBAC29A8FC` / `0FB4D195F6EF` 这类**大写**十六进制是产物 sha256_12，
+       * 不是提交 sha（git 的 sha 一律小写），所以本规则只认小写。
+       */
+      const rowsWithRestatedFacts = []
+      for (const line of proseOnly.split('\n')) {
+        if (!/^\|\s*T\d+\s*\|/.test(line)) continue
+        const caseId = /^\|\s*(T\d+)\s*\|/.exec(line)[1]
+        const hasIso = /20\d\d-\d\d-\d\d[T ]\d\d:\d\d/.test(line)
+        const hasSha = /`[0-9a-f]{7,40}`/.test(line)
+        const bad = []
+        if (hasIso) bad.push('带日期的时间戳')
+        if (hasSha) bad.push('提交 sha')
+        if (bad.length) rowsWithRestatedFacts.push(`${caseId} 行里复述了${bad.join(' 和 ')}`)
+      }
+      for (const w of rowsWithRestatedFacts) {
+        CLAIM_INDEX_PROBLEMS.push(
+          w + ' —— as-of 与提交 sha 的唯一出处是读数索引，散文里复述就成了不受检的旁路；请改成「见索引 T<n>」',
+        )
+      }
+
+      /*
+       * ── 契约 6：读数索引节里**只允许一个** json 代码块 ──
+       *
+       * 否则第二个块会被静默忽略：把第二段的 asOf 改错仍然 PASS。
+       * 「同一事实有两份副本、只检查其中一份」正是本闸门从头到尾在防的东西。
+       */
+      {
+        const at2 = text.indexOf('\n## 读数索引')
+        const nextH = text.indexOf('\n## ', at2 + 5)
+        const section = text.slice(at2, nextH < 0 ? text.length : nextH)
+        const blocks = (section.match(/```json/g) || []).length
+        if (blocks !== 1) {
+          CLAIM_INDEX_PROBLEMS.push(`「## 读数索引」节里有 ${blocks} 个 json 代码块，必须恰好 1 个 —— 多余的那份不会被检查，等于藏了一份不受检的真源`)
         }
       }
 
@@ -888,8 +1004,26 @@ let CLAIM_INDEX_TOTAL = 0
           continue
         }
         if (c.commit === null || c.commit === undefined) {
-          if (!c.noCommitReason || !String(c.noCommitReason).trim()) {
+          /*
+           * 「不锚定提交」必须有**可核的理由**，不能是一句「x」。
+           * 第 12 轮复核实测：`"noCommitReason": "x"` 照样 PASS —— 随手写一个字母
+           * 就整条跳过了提交时间核对，这就是免检后门。
+           * → 理由必须是以「闭集前缀」开头的一句话（承认只有这四类情况可以不锚定提交），
+           *   并且有实质长度。
+           */
+          const reason = String(c.noCommitReason || '').trim()
+          const NO_COMMIT_KINDS = ['worktree', 'snapshot', 'corpus', 'script']
+          const kind = NO_COMMIT_KINDS.find((k) => reason.startsWith(k + ':'))
+          if (!reason) {
             CLAIM_INDEX_PROBLEMS.push(tag + ': commit 为 null 但没给 noCommitReason —— 「不锚定提交」必须说明理由，否则等于免检')
+          } else if (!kind) {
+            CLAIM_INDEX_PROBLEMS.push(
+              tag + ': noCommitReason 必须以闭集前缀开头（' + NO_COMMIT_KINDS.join(' / ') + '），现为 ' + JSON.stringify(reason.slice(0, 40)) +
+                ' —— 只有这四类情况可以不锚定提交，随手一句话不能换来免检',
+            )
+          } else if (reason.length < 20) {
+            CLAIM_INDEX_PROBLEMS.push(tag + ': noCommitReason 太短（' + reason.length + ' 字符）—— 说清「为什么这条不锚定提交」',
+            )
           }
           CLAIM_INDEX_CHECKED++
           continue
