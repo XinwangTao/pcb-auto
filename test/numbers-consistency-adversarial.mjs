@@ -231,8 +231,10 @@ const CASES = [
     from: '## 复跑命令\n', to: '## 复跑命令\n\n于 20点 实测。\n', expect: 'red' },
 
   // 控制组：比例 token 与序数必须绿
-  { id: 'M5', why: 'r17 控制组：出片 9:16 是比例不是时刻', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '## 复跑命令\n', to: '## 复跑命令\n\n出片覆盖 9:16。\n', expect: 'green' },
+  // r19 起比例豁免要求**固定搭配**（语境词与比例直接相邻），所以这里改成紧贴写法。
+  // 「出片覆盖 9:16」这种中间夹词的写法不再豁免 —— 那正是第 3 代旁路能利用的缝。
+  { id: 'M5', why: 'r19 控制组：画幅 9:16（固定搭配）放行', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n画幅 9:16。\n', expect: 'green' },
   { id: 'M6', why: 'r17 控制组：两点建议是序数不是时刻', file: 'docs/releases/evidence/v1.3.0/test-report.md',
     from: '## 复跑命令\n', to: '## 复跑命令\n\n有两点建议。\n', expect: 'green' },
   // ── 第 18 轮：比例豁免要邻域证据、「N 点」按用法判（两者都别退回无条件）──
@@ -252,6 +254,21 @@ const CASES = [
     from: '## 复跑命令\n', to: '## 复跑命令\n\n3 点整开始。\n', expect: 'red' },
   { id: 'N7', why: 'r18 控制组：约 5 点开始跑是时刻', file: 'docs/releases/evidence/v1.3.0/test-report.md',
     from: '## 复跑命令\n', to: '## 复跑命令\n\n约 5 点开始跑。\n', expect: 'red' },
+  // ── 第 19 轮：比例豁免改「固定搭配」（第 3 代旁路：邻域填词）+ 工程术语白名单 ──
+  { id: 'P1', why: 'r19 A-1：在时刻前写画幅词不能豁免（r22 时这条是绿的）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n出片（竖版）画幅指标如下，实测于 10:16。\n', expect: 'red' },
+  { id: 'P2', why: 'r19 A-1：在时刻后写画幅词同样不能豁免', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n实测于 10:16，出片两版。\n', expect: 'red' },
+  { id: 'P3', why: 'r19 A-2：时间为 3 点（介词「为」）是时刻', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n时间为 3 点，读数见索引。\n', expect: 'red' },
+
+  // 控制组：固定搭配、工程术语
+  { id: 'P4', why: 'r19 控制组：画幅 9:16 是固定搭配，放行', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n画幅 9:16。\n', expect: 'green' },
+  { id: 'P5', why: 'r19 控制组：3 点测量法是工程术语，放行', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n3 点测量法。\n', expect: 'green' },
+  { id: 'P6', why: 'r19 控制组：在 3 点位置打孔是工程术语，放行', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n在 3 点位置打孔。\n', expect: 'green' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',
