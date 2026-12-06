@@ -782,157 +782,148 @@ if (asOfProblems.length) {
 }
 
 /* ────────────────────────────────────────────────────────────────
- * ⑦ **as-of 必须晚于它所声称的那个提交**。
+ * ⑦ **每条读数必须能说出「测于何时、在哪棵树上」，且 as-of 不早于那棵树**。
  *
- * 这是我自己在 v1.3.0 里犯过**两次**的错，而且两次都通过了当时所有的闸门：
- *
- *   - 证据写「2026-12-06T01:58:56（`4ea9708` 的干净 worktree 实测）」，
- *     而 `4ea9708` 的提交时刻是 02:01:45 —— 那棵树在 01:58:56 还不存在。
+ * 真实事故（我在 v1.3.0 里犯过**两次**，两次都通过了当时所有闸门）：
+ *   - 证据写「2026-12-06T01:58:56（in `4ea9708` 的干净 worktree 实测）」，
+ *     而该提交时刻是 02:01:45 —— 那棵树在 01:58:56 还不存在。
  *   - 更早一次：T6 的 as-of 挂在「写入了入库快照」上，而那份快照的时间戳在 T6 结束之后。
+ * 共同点：**数字对、时间错**。而「不许未来时间」只拦「晚于现在」，
+ * 拦不住「早于它所声称的那棵树」——后者物理上同样不可能，却完全在「过去」。
  *
- * 共同点：**数字对、时间错**。而「不许未来时间」那条只拦「晚于现在」，
- * 拦不住「早于它所声称的那棵树」——后者在物理上同样不可能，却完全在「过去」。
+ * ## 为什么这一项最终改成「不再解析散文」（第 11/12 轮复核的教训）
  *
- * 这条判据是机械可算的：文档里同时出现「`<sha>`」和 as-of 时，只要那行在声称
- * 「在这棵树上实测」，就必须有 `asOf >= commitTime(sha)`。
+ * 前三版的做法都是从**散文里猜**「哪条读数、as-of 是哪个、被测的是哪棵树」。
+ * 复核连续三轮在同一个地方打穿它，每次修完正则又被另一个缝打穿：
+ *   ① 范围形态 `02:25:05–06+08:00` 整行漏检（我说「修好了」，其实那一行从没被核过）；
+ *   ② 同行提到「对照另一个 sha」就把那个 sha 当成被测树 → 误伤；
+ *   ③ 斜杠日期 `2026/12/06` 整行**静默蒸发**（既不进「已核」也不进「未核」）。
  *
- * ## 浅克隆怎么办
+ * 这不是「正则写得不够好」，是**用启发式从自然语言里认结构化事实**这条路本身错了：
+ * 散文是给人读的，任何措辞都可能合法；而闸门需要一个**确定的**事实来源。
  *
- * `actions/checkout` 默认 `fetch-depth: 1`，runner 上只有一个提交，
- * 拿不到历史提交的时刻。若把「取不到」当成「不通过」，CI 会**必假红**；
- * 若静默跳过，在这条判据上等于没检查。所以：
- *   - 浅克隆 → **打印被跳过的问题数**，不判红（明确说「没法核」而不是「核过了」）；
- *   - 非浅克隆却取不到某个 sha → **红**：那个提交要么不存在，要么被改写过。
+ * 所以改成：证据里放一段**机器可读的读数索引**（`## 读数索引` 下的 JSON 代码块），
+ * 散文继续给人读，但「哪条读数、测于何时、在哪棵树上」的唯一真源是那段 JSON。
+ * 闸门只解析它 —— 不猜、不需要新正则、也不会被新措辞绕过。
+ *
+ * ## 契约（这些不是风格要求，是闸门断言）
+ *
+ *   1. `claim.case` 必须与证据里 `| T<n> |` 的行**一一对应**：
+ *      多一条（索引里编了个不存在的用例）、少一条（某个用例没申报测量时刻）都红。
+ *   2. `asOf` 必须是带时区的 ISO 8601；解析不出 → 红（不再静默跳过）。
+ *   3. `commit` 为 null 时必须给 `noCommitReason`（说清为什么这条不锚定提交）；
+ *      给了 sha 就必须能解析出提交时刻，否则红（sha 写错或历史被改写）。
+ *   4. `asOf >= commitTime(commit)`（容差 2 秒）。
+ *
+ * 这套做法的好处不只是「更难绕过」，还有：**索引是可枚举的**。
+ * 闸门能准确说出「已核 7 条 / 共 7 条」，而不是「大概核了几条、可能漏了哪行」。
  * ──────────────────────────────────────────────────────────────── */
-const ASOF_COMMIT_PROBLEMS = []
-const ASOF_COMMIT_SKIPPED = []
-let ASOF_COMMIT_CHECKED = 0
-let ASOF_COMMIT_UNPARSED = []
+const CLAIM_INDEX_PROBLEMS = []
+const CLAIM_INDEX_SKIPPED = []
+let CLAIM_INDEX_CHECKED = 0
+let CLAIM_INDEX_TOTAL = 0
 {
   const shallow = gitIsShallow()
-  // 「这一行在声称在某棵树上实测」的措辞。
-  const CLAIMS_ON_TREE = /实测|测于|量于|当时 HEAD/
+  // 索引放在发布证据里（不是任意 SURFACES）：它是发布声明的一部分。
+  const INDEX_FILE = 'docs/releases/evidence/v1.3.0/test-report.md'
+  const absIdx = join(ROOT, INDEX_FILE)
 
-  /*
-   * ## 为什么「取哪一个 sha」必须挑，不能全取（第 11 轮复核的 A-2）
-   *
-   * 第一版把行内**所有** sha 都当成「被实测的那棵树」。于是写
-   *   「…实测（对照更晚的 `dbccb36` 与 `b5beb7f` 复核后读数未变）…」
-   * 会被判成「as-of 早于它声称的提交 dbccb36」—— 而作者从未声称在那棵树上实测。
-   * 这类**误伤**比漏报更快让人把闸门关掉。
-   *
-   * 真实断言的形态（本仓库里全部 3 处都是这个形状）：
-   *   `as-of（内容定稿提交 `783a60b` 的干净 worktree 实测）`
-   *   `as-of（当时 HEAD = `8a6451e``
-   * 也就是 **sha 紧邻「实测」这个标记**。所以：只取**离标记最近的那个 sha**
-   * （同一行重复引用同一 sha 的不算多个）。旁边的 sha 当上下文。
-   */
-  const nearestSha = (line, markerIdx) => {
-    let best = null
-    for (const m of line.matchAll(/`([0-9a-f]{7,40})`/g)) {
-      const d = Math.abs(m.index + m[0].length / 2 - markerIdx)
-      if (!best || d < best.d) best = { sha: m[1], d }
+  const parseIndex = (text) => {
+    const fence = '```'
+    const at = text.indexOf('## 读数索引')
+    if (at < 0) {
+      return { problem: '缺少「## 读数索引」节 —— 散文可以随便写，但读数索引是机器可读的唯一真源，不能没有' }
     }
-    return best ? best.sha : null
+    const open = text.indexOf(fence + 'json', at)
+    if (open < 0) return { problem: '「## 读数索引」节里没有 json 代码块' }
+    const close = text.indexOf(fence, open + fence.length + 4)
+    if (close < 0) return { problem: '读数索引的 json 代码块没有闭合' }
+    let parsed
+    try {
+      parsed = JSON.parse(text.slice(open + fence.length + 4, close))
+    } catch (e) {
+      return { problem: '读数索引不是合法 JSON：' + String(e && e.message).split('\n')[0] }
+    }
+    if (!parsed || !Array.isArray(parsed.claims)) return { problem: '读数索引缺 claims 数组' }
+    return { claims: parsed.claims }
   }
 
-  /*
-   * ## 为什么 as-of 抽取必须用宽松形态（第 11 轮复核的 A-1）
-   *
-   * 第一版只认 `…T…:ss±HH:MM|Z` 一种写法。而证据里 T2 那行写的是**范围**
-   *   `2026-12-06T02:25:05–06+08:00`（三个闸门连跑占了 2 秒，写区间比写单点诚实）
-   * —— 于是**这一整行不进候选**：浅克隆里只报「3 条未核」，全克隆里直接打「一致」。
-   * 换句话说，这行从来没被这条判据检查过，而输出不说。
-   *
-   * 修法：复用上面「未来时间」那套已经过对抗测试的宽形态，并额外接受：
-   *   - 范围 `…:05–06+08:00` / `…~14:00`（取**起点**：起点才是「测于何时」的最早时刻）
-   *   - 括号时区 `2026-12-06 01:00:00（+08:00）`
-   * 并且：**一条 claim 行如果连 as-of 都抽不出来，必须报出来**（不许静默不当候选）。
-   */
-  const extractStamps = (line) => {
-    const out = []
-    // 1) 标准 ISO（可带范围尾巴）
-    for (const m of line.matchAll(
-      /(20\d\d-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:\.\d+)?)(?:\s*[–~-]\s*\d\d(?::\d\d)?)?\s*(Z|[+-]\d\d:\d\d)/g,
-    )) {
-      out.push(m[1] + m[2])
-    }
-    // 2) 空格分隔 + 括号时区：2026-12-06 01:00:00（+08:00）
-    for (const m of line.matchAll(
-      /(20\d\d-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?)\s*[（(]\s*(Z|[+-]\d\d:\d\d)\s*[）)]/g,
-    )) {
-      out.push(m[1].replace(' ', 'T') + m[2])
-    }
-    // 3) 兜底：不带时区的形态按东八区解释（与 parseStamp 同一惯例）
-    if (!out.length) {
-      for (const m of line.matchAll(/20\d\d-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?/g)) {
-        out.push(m[0].replace(' ', 'T') + '+08:00')
-      }
-    }
-    return [...new Set(out)]
-  }
+  if (!existsSync(absIdx)) {
+    CLAIM_INDEX_PROBLEMS.push(INDEX_FILE + ' 不存在 —— 读不到读数索引')
+  } else {
+    const text = readFileSync(absIdx, 'utf8')
+    const r = parseIndex(text)
+    if (r.problem) {
+      CLAIM_INDEX_PROBLEMS.push(INDEX_FILE + ': ' + r.problem)
+    } else {
+      const claims = r.claims
 
-  for (const s of SURFACES) {
-    const absA = join(ROOT, s.rel)
-    if (!existsSync(absA)) continue
-    const lines = readFileSync(absA, 'utf8').split('\n')
-    lines.forEach((l, i) => {
-      if (!CLAIMS_ON_TREE.test(l)) return
-      const markerIdx = l.search(CLAIMS_ON_TREE)
-      const sha = nearestSha(l, markerIdx)
-      if (!sha) return // 「实测」但没有 sha：不是「在某棵树上实测」的断言，跳过
-      const stamps = extractStamps(l)
-      /*
-       * 「有『实测』这个词」不等于「这条在声称一个 as-of」。
-       * 反例（本仓库真实存在，都**不该**被当断言）：
-       *   L45  `- **T6**：在 **`8a6451e`** 的干净 worktree + 真实语料上实测。`（没写 as-of）
-       *   L134 修订史里 `as-of 早于它声称实测的那棵树（`01:58:56` 标 `4ea9708`，而该提交 `02:01:45` 才生成）`
-       *        —— 这是**在描述这个 bug**，那两个时间一个是 as-of 一个是提交时刻，
-       *        拿它去和 `4ea9708` 的提交时刻比，比的是「反例本身」，不是「谁的读数」。
-       *
-       * 所以判定收紧为：**同一行里必须同时有「实测」和「一个 as-of」才算断言**。
-       * 没有 as-of 的行不是断言（跳过，不报问题）；有 as-of 却算不出来 → 报问题。
-       * 修订史那种「描述 bug」的行用 `| v<N> |` 表格行的形态识别出来单独放过 —— 但**要打印**，
-       * 因为「放过」必须可见（这条规矩本闸门自己立的）。
-       */
-      const isRevisionHistoryRow = /^\|\s*v\d+\s*\|/.test(l)
-      if (!stamps.length) {
-        if (isRevisionHistoryRow) {
-          ASOF_COMMIT_SKIPPED.push(`${s.name}:${i + 1} 修订史表格行（描述这个 bug 本身，非当期读数断言）`)
+      // ── 契约 1：与 `| T<n> |` 行一一对应 ──
+      const rows = new Set()
+      for (const m of text.matchAll(/^\|\s*(T\d+)\s*\|/gm)) rows.add(m[1])
+      const indexed = new Set(claims.map((c) => String(c && c.case)))
+      for (const t of rows) {
+        if (!indexed.has(t)) {
+          CLAIM_INDEX_PROBLEMS.push('证据里有下表的这行，但读数索引没申报它的测量时刻：' + t)
         }
-        // 没有 as-of 的「实测」句子不是 as-of 断言，静默跳过是正确的。
-        return
       }
-      const ct = gitCommitTimeMs(sha)
-      if (ct === null) {
-        if (shallow === true) {
-          ASOF_COMMIT_SKIPPED.push(`${s.name}:${i + 1} 提交 ${sha}（浅克隆里取不到时刻，本项无法核）`)
-        } else {
-          ASOF_COMMIT_PROBLEMS.push(
-            `${s.name}:${i + 1} 引用了提交 ${sha}，但 ${shallow === null ? 'git 查不出它是否存在' : '本仓库里找不到这个提交'} —— 要么 sha 写错，要么历史被改写`,
-          )
+      for (const t of indexed) {
+        if (!rows.has(t)) {
+          CLAIM_INDEX_PROBLEMS.push('读数索引申报了 ' + t + '，但证据里没有这一行 —— 索引编了一个不存在的用例')
         }
-        return
       }
-      for (const st of stamps) {
-        const ms = Date.parse(st)
-        if (Number.isNaN(ms)) {
-          ASOF_COMMIT_UNPARSED.push(`${s.name}:${i + 1} as-of \`${st}\` 解析不出时刻`)
+
+      // ── 契约 2/3/4 ──
+      for (const c of claims) {
+        CLAIM_INDEX_TOTAL++
+        const tag = String(c && c.case)
+        const isoRe = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/
+        if (!c || typeof c.asOf !== 'string' || !isoRe.test(c.asOf)) {
+          CLAIM_INDEX_PROBLEMS.push(tag + ': asOf 必须是带时区的 ISO 8601（现为 ' + JSON.stringify(c && c.asOf) + '）—— 认不出的时间形态等于没检查')
           continue
         }
-        ASOF_COMMIT_CHECKED++
+        const ms = Date.parse(c.asOf)
+        if (Number.isNaN(ms)) {
+          CLAIM_INDEX_PROBLEMS.push(tag + ': asOf ' + c.asOf + ' 解析不出时刻')
+          continue
+        }
+        if (c.commit === null || c.commit === undefined) {
+          if (!c.noCommitReason || !String(c.noCommitReason).trim()) {
+            CLAIM_INDEX_PROBLEMS.push(tag + ': commit 为 null 但没给 noCommitReason —— 「不锚定提交」必须说明理由，否则等于免检')
+          }
+          CLAIM_INDEX_CHECKED++
+          continue
+        }
+        if (!/^[0-9a-f]{7,40}$/.test(String(c.commit))) {
+          CLAIM_INDEX_PROBLEMS.push(tag + ': commit ' + c.commit + ' 不是合法的 sha')
+          continue
+        }
+        const ct = gitCommitTimeMs(String(c.commit))
+        if (ct === null) {
+          if (shallow === true) {
+            CLAIM_INDEX_SKIPPED.push(tag + ': commit ' + c.commit + '（浅克隆里取不到时刻，本项无法核）')
+          } else {
+            CLAIM_INDEX_PROBLEMS.push(
+              tag + ': 引用了提交 ' + c.commit + '，但 ' +
+                (shallow === null ? 'git 查不出它是否存在' : '本仓库里找不到这个提交') +
+                ' —— 要么 sha 写错，要么历史被改写',
+            )
+          }
+          continue
+        }
+        CLAIM_INDEX_CHECKED++
         // 允许 2 秒的时钟/精度误差；再早就是物理上不可能
         if (ms + 2000 < ct) {
           const delta = Math.round((ct - ms) / 1000)
-          ASOF_COMMIT_PROBLEMS.push(
-            `${s.name}:${i + 1} as-of ${st} 早于它声称的提交 ${sha}（该提交时刻 ${new Date(ct).toISOString()}，早了 ${delta}s）—— 那棵树当时还不存在`,
+          CLAIM_INDEX_PROBLEMS.push(
+            tag + ': asOf ' + c.asOf + ' 早于它声称实测的提交 ' + c.commit +
+              '（该提交时刻 ' + new Date(ct).toISOString() + '，早了 ' + delta + 's）—— 那棵树当时还不存在',
           )
         }
       }
-    })
+    }
   }
 }
-
 /* ────────────────────────────────────────────────────────────────
  * ⑥ **手抄的「可机械算出」的计数**：只要写了就得是真值。
  *
@@ -981,34 +972,31 @@ if (advSrc) {
   }
 }
 
-for (const u of ASOF_COMMIT_UNPARSED) ASOF_COMMIT_PROBLEMS.push(u)
-if (ASOF_COMMIT_PROBLEMS.length) {
+if (CLAIM_INDEX_PROBLEMS.length) {
   results.push({
     ok: false,
-    name: 'as-of 晚于所声称的提交',
-    why: `${ASOF_COMMIT_PROBLEMS.length} 处 as-of 早于它声称实测的那棵树`,
-    hints: ASOF_COMMIT_PROBLEMS.slice(0, 6),
-    excused: ASOF_COMMIT_SKIPPED,
+    name: '读数索引：as-of 不早于它声称的那棵树',
+    why: `${CLAIM_INDEX_PROBLEMS.length} 处不符（共申报 ${CLAIM_INDEX_TOTAL} 条）`,
+    hints: CLAIM_INDEX_PROBLEMS.slice(0, 6),
+    excused: [],
+    notes: CLAIM_INDEX_SKIPPED,
   })
-} else if (ASOF_COMMIT_SKIPPED.length || ASOF_COMMIT_UNPARSED.length) {
+} else if (CLAIM_INDEX_SKIPPED.length) {
   // **没法核 ≠ 核过了**：必须把「有几条没核到」打在输出里，否则读者会以为全核了。
-  const parts = [`已核 ${ASOF_COMMIT_CHECKED} 条`]
-  if (ASOF_COMMIT_SKIPPED.length) parts.push(`另有 ${ASOF_COMMIT_SKIPPED.length} 条**未核**（浅克隆取不到提交时刻，不当作通过）`)
-  if (ASOF_COMMIT_UNPARSED.length) parts.push(`${ASOF_COMMIT_UNPARSED.length} 条抽不出 as-of（不当作通过）`)
   results.push({
     ok: true,
-    name: 'as-of 晚于所声称的提交',
-    why: parts.join('；'),
+    name: '读数索引：as-of 不早于它声称的那棵树',
+    why: `已核 ${CLAIM_INDEX_CHECKED} / ${CLAIM_INDEX_TOTAL} 条；另有 ${CLAIM_INDEX_SKIPPED.length} 条**未核**（浅克隆取不到提交时刻，不当作通过）`,
     hints: [],
     excused: [],
-    notes: [...ASOF_COMMIT_UNPARSED, ...ASOF_COMMIT_SKIPPED],
+    notes: CLAIM_INDEX_SKIPPED,
   })
 } else {
   // PASS 时也要报「核了几条」——否则「核了 0 条」和「全都通过」在输出里长得一样。
   results.push({
     ok: true,
-    name: 'as-of 晚于所声称的提交',
-    why: `已核 ${ASOF_COMMIT_CHECKED} 条，全部成立`,
+    name: '读数索引：as-of 不早于它声称的那棵树',
+    why: `已核 ${CLAIM_INDEX_CHECKED} / ${CLAIM_INDEX_TOTAL} 条，全部成立`,
     hints: [],
     excused: [],
   })

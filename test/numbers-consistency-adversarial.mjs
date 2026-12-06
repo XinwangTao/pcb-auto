@@ -133,20 +133,26 @@ const CASES = [
   // ── v11 打穿点：两种「让检查自己失效」的攻击（不是改数字，是改它能不能比较） ──
   { id: 'F1', why: 'r11：点名一个不存在的文件写行数 —— 原先 real=null 静默跳过', file: 'CHANGELOG.md',
     from: '- **Agent Skill 包**', to: '- **幽灵**：`does-not-exist.md` 42 行。\n- **Agent Skill 包**', expect: 'red' },
-  { id: 'F2', why: 'r11：as-of 早于它声称实测的那棵树（复刻我真实犯过的错）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '2026-12-06T02:24:51+08:00', to: '2026-12-06T01:58:56+08:00', expect: 'red' },
+  { id: 'F2', why: 'r11/r12：as-of 早于它声称实测的那棵树（复刻我真实犯过的错）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '"T1", "asOf": "2026-12-06T02:24:51+08:00"', to: '"T1", "asOf": "2026-12-06T01:58:56+08:00"', expect: 'red' },
   // ── 第 11 轮：第 16 项自己的两个洞（A-1 漏检范围形态、A-2 误伤上下文 sha）──
-  { id: 'F3', why: 'r11：范围形态的 as-of 曾被严格正则整条漏检（那行从来没被核过）',
-    file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '2026-12-06T02:25:05–06+08:00', to: '2026-12-06T01:00:00–01+08:00', expect: 'red' },
-  { id: 'F4', why: 'r11：括号时区形态同样曾被漏检',
-    file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '2026-12-06T02:25:05–06+08:00', to: '2026-12-06 01:00:00（+08:00）', expect: 'red' },
+  // r12：这些「从散文里认时间」的形态问题在改成**读数索引**之后不再存在 ——
+  // 索引里只接受带时区的 ISO 8601。保留为回归用例，防的是「有人把判据改回解析散文」。
+  { id: 'F3', why: 'r12：索引里 asOf 写成斜杠日期必须红', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '"T3", "asOf": "2026-12-06T02:25:06+08:00"', to: '"T3", "asOf": "2026/12/06 01:00:00+08:00"', expect: 'red' },
+  { id: 'F4', why: 'r12：索引里 asOf 不带时区必须红（认不出的时间形态等于没检查）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '"T3", "asOf": "2026-12-06T02:25:06+08:00"', to: '"T3", "asOf": "2026-12-06T02:25:06"', expect: 'red' },
+  { id: 'F5', why: 'r12：索引里编一个不存在的用例（T9）必须红', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '"case": "T7"', to: '"case": "T9"', expect: 'red' },
+  { id: 'F6', why: 'r12：commit 为 null 却不给理由 = 免检，必须红', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '"commit": null, "noCommitReason": "插件装载测试只依赖工作树里的 plugin/，未锚定特定提交"', to: '"commit": null', expect: 'red' },
   // 阳性对照：行内出现「对照另一个 sha」但被测树仍是最近的 sha —— 不许误伤
-  { id: 'G4', why: 'r11 的 A-2 回归：上下文 sha 不该被当成被测树（这条是控制组，必须保持绿）',
+  // 阳性对照：散文里提到「对照另一个 sha」、或叙述一个旧时间戳，都**不该**被误伤。
+  // 这正是 r11 的 A-1/A-3：误伤来自「从散文里猜事实」。现在闸门不看散文，这类写法必须保持绿。
+  { id: 'G4', why: 'r11 A-2/A-3 回归：散文里的上下文 sha 与叙述性旧时间戳不许误伤（控制组）',
     file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '（内容定稿提交 `783a60b` 的干净 worktree 实测',
-    to: '（对照更晚的 `dbccb36` 与 `b5beb7f` 复核后读数未变；内容定稿提交 `783a60b` 的干净 worktree 实测',
+    from: '| T1 | pass |',
+    to: '| T1 | pass |（对照更晚的 `dbccb36`；该漏检由 `4ea9708` 于 2026-12-06T01:00:00+08:00 引入）',
     expect: 'green' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
