@@ -151,8 +151,10 @@ const CASES = [
   // 这正是 r11 的 A-1/A-3：误伤来自「从散文里猜事实」。现在闸门不看散文，这类写法必须保持绿。
   // 控制组（契约 5 零例外版）：正文里**不该**被误伤的东西 —— 因为没有合法的事实 token 了，
   // 只剩「像但不是」的：纯十进制数字、英文单词、围栏代码块里的示例、修订史 R 行里的历史叙述。
-  { id: 'G4', why: 'r14 契约5 零例外的边界：纯十进制 7 位数字不是 hash（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '## 复跑命令\n', to: '## 复跑命令\n\n编号 1234567 是十进制。\n', expect: 'green' },
+  // r15 起「不带单位词的全数字」按 hash 算（因为本仓库 8/230 的提交缩写就是全数字）——
+  // 所以这条控制组改成**带单位词**的计数，那才是真正该放行的形态。
+  { id: 'G4', why: 'r15 契约5 零例外的边界：带单位词的计数（1234567 %）不是 hash（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n通过率 1234567 %。\n', expect: 'green' },
   { id: 'G5', why: 'r14 契约5 零例外的边界：英文单词（全 a-f 字母）不是 hash（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
     from: '## 复跑命令\n', to: '## 复跑命令\n\ndefaced 是个英文词。\n', expect: 'green' },
   { id: 'G6', why: 'r14 契约5 零例外的边界：围栏代码块内的时间戳不算正文（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
@@ -179,6 +181,27 @@ const CASES = [
     from: '| T4 | pass |', to: '| T4 | pass | 2026-12-05T20:00:00+08:00（引述）', expect: 'red' },
   { id: 'J4', why: 'r14 A-2：文末追加第二个「## 读数索引」节藏一份错的真源', file: 'docs/releases/evidence/v1.3.0/test-report.md',
     from: '## 复跑命令', to: '```json\n{ "schemaVersion": 2, "claims": [] }\n```\n\n## 读数索引（诱饵）\n\n## 复跑命令', expect: 'red' },
+  // ── 第 15 轮：零例外的五个绕过形态（大写/混合/全数字/中文时刻/12小时制）+ negativeSamples 现算 ──
+  { id: 'K1', why: 'r15 Q1a：大写 hex 4EA9708', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n由 4EA9708 那棵树实测。\n', expect: 'red' },
+  { id: 'K2', why: 'r15 Q1b：混合大小写 4Ea9708', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n由 4Ea9708 那棵树实测。\n', expect: 'red' },
+  { id: 'K3', why: 'r15 Q1c：全数字真实提交缩写 5417953（本仓库 8/230 是这种形态）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n由 5417953 那棵树实测。\n', expect: 'red' },
+  { id: 'K4', why: 'r15 Q1d：中文时刻 20点00分', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n于 20点00分 实测。\n', expect: 'red' },
+  { id: 'K5', why: 'r15 Q1e：12 小时制 8:00 PM', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n于 8:00 PM 实测。\n', expect: 'red' },
+  { id: 'K6', why: 'r15 Q2/D5：negativeSamples.diskSha256 改成全 0', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '"diskSha256": "0ee890ce3def…"', to: '"diskSha256": "000000000000…"', expect: 'red' },
+  { id: 'K7', why: 'r15 Q2/D7：restoredSha256 改错', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '"restoredSha256": "2334c59a7b4d48ed…"', to: '"restoredSha256": "deadbeefdeadbeef…"', expect: 'red' },
+
+  // 控制组：计数与英文词不是 hash
+  { id: 'K8', why: 'r15 控制组：1234567 个是计数不是 hash', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n共 1234567 个文件。\n', expect: 'green' },
+  { id: 'K9', why: 'r15 控制组：defaced 是英文词不是 hash', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\ndefaced 是个英文词。\n', expect: 'green' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',

@@ -34,6 +34,7 @@
  * | v12 | ① as-of 抽取只认单一 ISO 形态 → 证据里「范围形态」（`…:05–06+08:00`）那条**整行漏检**且输出不说；② 同行**所有** sha 都被当成被测树 → 提到「对照另一个 sha」就误伤 | ① 复用宽形态（范围取起点、括号时区）、PASS 时打印「已核 N 条」、抽不出 as-of 记问题；② 只取**离「实测」最近的 sha**，其余当上下文 | *
  * | v13 | 索引成了真源，但正文仍能复述 as-of/提交（改回事故值、换成别的树、斜杠日期、裸 sha 全 PASS）；且契约 1 可被「改写行形态 + 删条目」双向静默绕过 | 契约 5 扩到**整篇正文**并按 token 形状判（引用必须显式标注 `sha256` 或「不是本版读数」）；契约 1 改「编号从 T1 连续」+ 契约 1b「表行条数 == 索引条目数」；契约 5b 围栏必须成对 |
  * | v14 | 上一版给「引述/不是本版读数」开了豁免 → **贴两个字就能让任意错误事实通过**（同一注入在上一版是无条件红，属**净削弱**）；且索引解析只取第一个「## 读数索引」，文末再放一个就整段不受检 | 契约 5 改**零例外**（正文禁一切时间/hash token，E1 哈希与引述时刻移入索引的结构化字段）；契约 6 断言全文恰好 1 个索引节 / 1 个含 claims 的 json 块 |
+ * | v15 | 「零例外」声明不成立：大写/混合大小写 hex、**全数字的真实提交缩写**（本仓库 230 个提交里 8 个 7 位缩写不含 a–f）、中文时刻「20点00分」、12 小时制「8:00 PM」全部绕过；且 `negativeSamples` 无任何校验、可静默删除 | 规则改大小写不敏感 + 全数字按 hash 算（除紧跟单位词的计数）+ 中文/12 小时时刻；新增契约 7 把 E1 三个哈希**现算**核对；产物 sha12 迁入索引 `artifacts` 结构 |
  * 一句话总结：**一个检查在没被攻击过之前，不要相信它。**
  *
  * ## 已知限制（明确记录，不当成已解决）
@@ -55,12 +56,17 @@
  *    覆盖率是被保证的而不是靠人盯日志。残余风险只剩「有人故意用浅克隆在本地跑」，
  *    那种情况的发现方式就是输出里那句「另有 M 条未核」。
  *
- * 6. **契约 5 只能保证「事实只写在索引里」，不能保证索引里的 as-of 是真的。**
- *    它检查的是「asOf >= commitTime(commit)」这一条时序不等式 —— 一个早于提交的时刻会被抓，
- *    但「在正确的时刻、测了别的树」它看不出来。那仍然要靠人复核。
- *    另外：零例外规则会**拒绝**正文里出现任何时间戳，包括正当的引述 ——
- *    这是有意的取舍（引述也是一种读数，应该进索引并标明来源），
- *    代价是往证据里补一句带时刻的说明时必须同时改索引。
+ * 6. **契约 5 是「形状 + 位置」规则，不是「事实真实性」规则。**
+ *    它保证：正文里不出现时间/hash 样 token，这类事实只能写在索引里。
+ *    它**不保证**索引里的 as-of 是真的 —— 只检查「asOf >= commitTime(commit)」这一条时序不等式，
+ *    「在正确的时刻、测了别的树」它看不出来。那仍然要靠人复核。
+ *    零例外规则的代价：往证据里补一句带时刻的说明，必须同时改索引。
+ *    已知的规则边界（都被实测过，写在这里是为了不给人虚假的安全感）：
+ *    - 「全数字 + 紧跟单位词」的白名单（个/条/次/块/字节/MB/%/行/项/处/位/秒/轮/例）是为了
+ *      不误伤计数（「1234567 个文件」）。如果有人把提交 sha 写成「5417953 个」，会漏 ——
+ *      但那已经不是「引用提交」的写法了。
+ *    - 纯字母 token（无数字，如 defaced）按英文词放行。
+ *    - 大写十六进制**算** hash（大小写不敏感），所以产物 sha12（30CBAC29A8FC）也必须进索引。
  * * 结论：它能挡住「同一事实多个值」「结论被说反」「as-of 与数字不同源」
  * 「as-of 早于它声称的那棵树」这几类**机械可判**的错，
  * 挡不住刻意绕过文字规则的造假 —— 那种要靠人复核（`## 独立复核` 那一栏存在的理由）。
@@ -74,6 +80,7 @@
  * @module pcb-auto/test/numbers-consistency
  */
 
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -854,7 +861,7 @@ let CLAIM_INDEX_TOTAL = 0
       return { problem: '读数索引不是合法 JSON：' + String(e && e.message).split('\n')[0] }
     }
     if (!parsed || !Array.isArray(parsed.claims)) return { problem: '读数索引缺 claims 数组' }
-    return { claims: parsed.claims }
+    return { claims: parsed.claims, negativeSamples: parsed.negativeSamples, artifacts: parsed.artifacts }
   }
 
   if (!existsSync(absIdx)) {
@@ -995,10 +1002,28 @@ let CLAIM_INDEX_TOTAL = 0
        *   `| v<n> |` / `| R<n> |` 修订史行（它描述的是历史，本身不是当期读数声明）。
        */
       {
-        // hash 样 token：小写 hex 7–40，且**同时**含数字与 a–f 字母（排除 1234567 / defaced 这类误伤）
-        const HEXLIKE = /(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])/g
-        // 时间样 token：带日期，或裸 hh:mm(:ss)
-        const TIMELIKE = /20\d\d[-\/]\d\d[-\/]\d\d[T ]\d\d:\d\d(?::\d\d)?|(?<![0-9])\d\d:\d\d(?::\d\d)?(?![0-9])/g
+        /*
+         * hash 样 token：7–40 位 hex，**大小写不敏感**。
+         *
+         * 第 15 轮复核打穿了三处，都必须堵：
+         *   ① ' + '大写 / 混合大小写' + '：' + '\u0060' + '4EA9708' + '\u0060' + ' / ' + '\u0060' + '4Ea9708' + '\u0060' + ' 完全绕过「小写才管」；
+         *   ② **全数字的真实缩写**：本仓库 230 个提交里有 8 个 7 位缩写不含任何 a–f
+         *      （『5417953』『3426750』…，占 3.5%）—— 「必须含 a–f」会漏掉这 3.5%；
+         *   ③ 反过来，纯十进制计数（『1234567』）和英文词（『defaced』）曾是误伤。
+         * 判据：hex 形状，且（含 a–f 字母 或 全数字但**后面不跟单位词**）。
+         * 全数字 + 紧跟单位词（个/条/次/块/字节/MB/KiB/%/行/项/处）→ 是计数不是 hash，放行。
+         */
+        const HEXLIKE = /(?<![0-9A-Za-z])[0-9a-fA-F]{7,40}(?![0-9A-Za-z])/g
+        const COUNT_UNIT = /^[\s]*(?:个|条|次|块|字节|MB|KiB|KB|B|%|行|项|处|位|秒|s\b|分钟|轮|例)/
+        /*
+         * 时间样 token：
+         *   - 带日期 20xx-xx-xx[T ]hh:mm
+         *   - 裸 hh:mm(:ss)，单位数小时也认（『8:00』）
+         *   - 中文时刻（『20点00分』『20点』）
+         *   - 12 小时制（『8:00 PM』『下午 3:00』）
+         * 第 15 轮复核实测：中文时刻与 12 小时制都能绕过只认 hh:mm 的旧规则。
+         */
+        const TIMELIKE = /20\d\d[-\/]\d\d[-\/]\d\d[T ]\d\d:\d\d(?::\d\d)?|(?<![0-9])\d{1,2}:\d\d(?::\d\d)?(?![0-9])|\d{1,2}\s*[点时](?:\s*\d{1,2}\s*分)?|\d{1,2}:\d\d\s*(?:AM|PM|am|pm|上午|下午)/g
         const offenders = []
         let inFence3 = false
         let inIdx = false
@@ -1018,8 +1043,19 @@ let CLAIM_INDEX_TOTAL = 0
 
           const times = [...line.matchAll(TIMELIKE)].map((m) => m[0].trim())
           const hexes = [...line.matchAll(HEXLIKE)]
-            .map((m) => m[0])
-            .filter((x) => /\d/.test(x) && /[a-f]/.test(x))
+            .map((m) => ({ s: m[0], after: line.slice(m.index + m[0].length) }))
+            .filter((x) => {
+              const hasDigit = /[0-9]/.test(x.s)
+              const hasAlpha = /[a-fA-F]/.test(x.s)
+              // ① 含字母**也**含数字 → 形状就是 hash（4ea9708 / 4EA9708 / 0ee890ce3def）
+              if (hasDigit && hasAlpha) return true
+              // ② 纯数字 → 可能是全数字的提交缩写（5417953），
+              //    除非后面紧跟单位词（「1234567 个」是计数）
+              if (hasDigit) return !COUNT_UNIT.test(x.after)
+              // ③ 纯字母（无数字）→ 英文词（defaced / beaded），不是 hash
+              return false
+            })
+            .map((x) => x.s)
           if (times.length || hexes.length) {
             const what = []
             if (times.length) what.push("时间戳 " + times.slice(0, 2).join("/"))
@@ -1073,6 +1109,68 @@ let CLAIM_INDEX_TOTAL = 0
         ).length
         if (claimBlocks !== 1) {
           CLAIM_INDEX_PROBLEMS.push(`全文含 "claims" 的 json 代码块有 ${claimBlocks} 个，必须恰好 1 个 —— 同契约 6`)
+        }
+      }
+
+      /*
+       * ── 契约 7：`negativeSamples` 里的哈希必须能**现算出来** ──
+       *
+       * 第 15 轮复核 Q2：E1 的文件哈希从散文搬进 JSON 之后，**没有任何契约校验它** ——
+       * 把 diskSha256 改成 000000000000 仍 PASS，把整个 negativeSamples 删掉也 PASS，
+       * 而证据表照样宣称 E1 pass。那等于「把问题挪了个位置」，不是解决。
+       *
+       * 修法：三个哈希都现场算。
+       *   diskSha256     = sha256(baseline.md + " ")[0..12]   ← 注入的那个空格
+       *   manifestSha256 = manifest.json 里 baseline.md 的值 [0..12]
+       *   restoredSha256 = sha256(baseline.md)[0..16]         ← 还原后
+       * 算不出来的（文件不存在等）记问题，不静默跳过。
+       */
+      {
+        const evDir = join(ROOT, 'docs', 'releases', 'evidence', 'v1.3.0')
+        const baselinePath = join(evDir, 'baseline.md')
+        const manifestPath = join(evDir, 'manifest.json')
+        const negs = Array.isArray(r.negativeSamples) ? r.negativeSamples : []
+        if (!negs.length) {
+          CLAIM_INDEX_PROBLEMS.push('读数索引缺 negativeSamples —— 负样本（E1）的哈希必须有结构化出处，否则证据表宣称的 E1 pass 无法核对')
+        } else {
+          const e1 = negs.find((n) => String(n && n.id) === 'E1')
+          if (!e1) {
+            CLAIM_INDEX_PROBLEMS.push('negativeSamples 里没有 id=="E1" 的条目 —— 证据表宣称 E1 pass，索引里却没有它的哈希')
+          } else {
+            const sha = (buf, n) => createHash('sha256').update(buf).digest('hex').slice(0, n)
+            let baseBuf = null
+            try {
+              baseBuf = readFileSync(baselinePath)
+            } catch (e) {
+              CLAIM_INDEX_PROBLEMS.push('算不出 E1 的哈希：读不到 ' + baselinePath + '（' + String(e && e.code) + '）')
+            }
+            if (baseBuf) {
+              const diskWant = sha(Buffer.concat([baseBuf, Buffer.from(' ')]), 12)
+              const restoredWant = sha(baseBuf, 16)
+              const gotDisk = String(e1.diskSha256 || '').replace(/…$/, '')
+              const gotRestored = String(e1.restoredSha256 || '').replace(/…$/, '')
+              if (gotDisk !== diskWant) {
+                CLAIM_INDEX_PROBLEMS.push('E1.diskSha256 对不上现算值（注入 1 个空格后应 ' + diskWant + '，索引写 ' + gotDisk + '）')
+              }
+              if (gotRestored !== restoredWant) {
+                CLAIM_INDEX_PROBLEMS.push('E1.restoredSha256 对不上现算值（还原后应 ' + restoredWant + '，索引写 ' + gotRestored + '）')
+              }
+              let man = null
+              try {
+                man = JSON.parse(readFileSync(manifestPath, 'utf8'))
+              } catch (e) {
+                CLAIM_INDEX_PROBLEMS.push('算不出 E1 的 manifestSha256：读不到 manifest.json')
+              }
+              if (man) {
+                const want = String((man.sha256 || {})['baseline.md'] || '').slice(0, 12)
+                const got = String(e1.manifestSha256 || '').replace(/…$/, '')
+                if (!want) CLAIM_INDEX_PROBLEMS.push('manifest.json 里没有 baseline.md 的 sha256')
+                else if (got !== want) {
+                  CLAIM_INDEX_PROBLEMS.push('E1.manifestSha256 对不上 manifest（应 ' + want + '，索引写 ' + got + '）')
+                }
+              }
+            }
+          }
         }
       }
 
@@ -1207,7 +1305,7 @@ if (CLAIM_INDEX_PROBLEMS.length) {
   results.push({
     ok: true,
     name: '读数索引：as-of 不早于它声称的那棵树',
-    why: `已核 ${CLAIM_INDEX_CHECKED} / ${CLAIM_INDEX_TOTAL} 条；另有 ${CLAIM_INDEX_SKIPPED.length} 条**未核**（浅克隆取不到提交时刻，不当作通过）`,
+    why: `时间序已核 ${CLAIM_INDEX_CHECKED} 条 / 无提交依据 ${CLAIM_INDEX_NO_COMMIT} 条 / **未核** ${CLAIM_INDEX_SKIPPED.length} 条（浅克隆取不到提交时刻，不当作通过）/ 共 ${CLAIM_INDEX_TOTAL} 条 —— 已核+无依据+未核 = 总数`,
     hints: [],
     excused: [],
     notes: CLAIM_INDEX_SKIPPED,

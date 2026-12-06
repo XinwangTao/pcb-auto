@@ -14,11 +14,11 @@
 |---|---|---|---|
 | T1 | pass | **内容定稿提交的干净树** `npm test` 本身即含本闸门，整套退出 0；单跑 `node test/syntax-gate.mjs` → `SYNTAX=PASS 381 个有可检语法的文件全部通过（3 个警告）`，另 **440** 个文件无可检语法未解析（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T1**；提交基准见「复跑命令」最后一行）| 分母 **381** = 真被解析的文件数；另有 **440** 个 `.md/.json/.csv` 未解析，**不算通过**。（这两个数是同一份清单的两半，必须互补：381 + 440 = 该树全部受跟踪文件） |
 | T2 | pass | **内容定稿提交的干净树** `node test/doc-links.mjs` → `DOC-LINKS=PASS`：全部本地链接都指向存在的文件（99 个已跟踪 md）；**链接条数不在此写死** —— 文档每次增删一个链接它就变，复跑以当时输出为准；`node test/doc-refs.mjs` → `DOCREFS=PASS 发布文档 121 处引用有效（16 处核对了内容锚点）`；`node test/doc-anchors.mjs` → `DOC-ANCHORS=PASS 26 个符号全部覆盖，409 处引用无一越界`；三条退出码均 0（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T2**） | 只覆盖已跟踪 md；三个分母都给了时刻 |
-| T3 | pass | **干净树** `node test/cli-contract.mjs` → `CONTRACT=PASS 25 项全过（0 跳过）`，退出 0（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T3**）。**兑现了一次真实修复**：第一版断言「无 EDA 时恰好 1 个阻塞项」，在干净树里红了 —— 没有 `npm install` 的 clone 缺 acorn/eslint-scope，doctor 正确地多报一条阻塞项，于是 `blockerCount=2`。断言改成「退出 1、EDA 在阻塞项里、每个阻塞项都给出做法」，并在主工作树注入回归（把 EDA 的 blocker 降级成 warn）证明它**仍然会红**：`CONTRACT=FAIL 23 过 / 2 失败`，还原后 byte 级一致（sha256_12 `7DED5C692119` 前后相同）→ 复跑 PASS | 25 个 `check()`；负样本三类（大小写 / `__proto__`·`constructor`·`toString` / 注入回归）都在 |
+| T3 | pass | **干净树** `node test/cli-contract.mjs` → `CONTRACT=PASS 25 项全过（0 跳过）`，退出 0（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T3**）。**兑现了一次真实修复**：第一版断言「无 EDA 时恰好 1 个阻塞项」，在干净树里红了 —— 没有 `npm install` 的 clone 缺 acorn/eslint-scope，doctor 正确地多报一条阻塞项，于是 `blockerCount=2`。断言改成「退出 1、EDA 在阻塞项里、每个阻塞项都给出做法」，并在主工作树注入回归（把 EDA 的 blocker 降级成 warn）证明它**仍然会红**：`CONTRACT=FAIL 23 过 / 2 失败`，还原后 byte 级一致（sha256_12 （见索引 A3） 前后相同）→ 复跑 PASS | 25 个 `check()`；负样本三类（大小写 / `__proto__`·`constructor`·`toString` / 注入回归）都在 |
 | T4 | pass | **干净树** `node test/plugin-harness.mjs` → `PLUGIN=PASS 10 项全过`（55 s 量级） | 用加载器钩子替换 DSH 专有 import；被测 `plugin/index.js` 未被测试改写 |
-| T5 | pass | **干净树** `node test/mutants.mjs` → `MUTANTS=PASS 16/16 命中 · 覆盖判据 15 / 共 72（20.8%）· 未命中 0`，`fabcheck sha256_12=30CBAC29A8FC`（**as-of 见索引 T5**） | 20.8 % 的分母是 fabcheck 的 72 个注册判据；覆盖只统计真的在突变输出里出现的 id |
-| T6 | pass | **干净 worktree（当时 HEAD 与 as-of 见索引 T6；本文件随后只改了文字与 as-of，未改任何被测脚本）+ 真实语料**（`out/` 与 `video/out` 以 junction 挂入），脚本用**本版提交里的** `verify-delivery.ps1`（sha12 `0FB4D195F6EF`，全文无 `brief`）：`pwsh -NoProfile -File verify-delivery.ps1 -SkipCensus` → 退出 0，`VERDICT=PASS`，**PASS 18 / INFO 12 / WARN 3 / FAIL 0 / ERROR 0，另 1 项 SKIP**（SKIP 就是被跳过的普查），耗时 66 s（**as-of 见索引 T6**）。WARN 3 条是「同名键不同义」，不是证据矛盾 | **必须带 `-SkipCensus`**：不带它脚本会重跑普查并**重写入库的 `out/_probe/fab-census.json`**，等于验证动作改掉被测证据；带上它则读磁盘上「上一次」的 JSON —— 而作者语料是**活的**（并行构建在跑），所以本行 INFO 里的普查口径（163 目录 / 116 可打样，来自磁盘上另一会话写下的 JSON —— **不是本版读数**，它的时刻见索引 T6 的引述说明）是**那份 JSON 的读数**，与发布冻结快照 159/114/45 是两个不同时刻的测量，后者 as-of 见索引 T7，各自带 as-of，不可混引。裸 clone 缺这两类语料 → 同一命令给 `VERDICT=NOSAMPLE` + 退出 2（没法判定，不是通过）。不带 `-SkipCensus` 时同一树给 PASS 19（普查那项从 SKIP 变 PASS），差 1 项可解释 |
-| T7 | pass | **干净树 + 真实语料**（把主工作树的 `out/` 以 junction 挂进干净树，使 `fabcheck` 用**本版提交里的**版本）：复跑 `node cli/pcb.mjs census --settle 180` 得到与入库快照**一致的读数**：`source=live` / **159 目录 → 114 可打样（71.7 %）/ 45 有阻断（28.3 %）/ 0 解析错** / `fabcheck sha256_12=30CBAC29A8FC`。入库那份 `out/_probe/fab-census.json` 的 `measured_at` **就是这次 T7 普查写的**（**as-of 见索引 T7**；扫描起点打戳，命令返回时刻见该条索引的 site 说明）；T6 的 `verify-delivery.ps1` 内部也普查过一次，但那份被 T7 覆盖、未入库 | 分母随 settle 与语料增长变（同日三次：156 → 158 → 159，`fabOk` 恒为 114）。**快照会被 `census` 与 `verify-delivery.ps1` 重写**，所以「复算：读快照」只对**随本版入库的那一版**成立；`docs/MEASUREMENTS.md` 已按入库快照对齐 |
+| T5 | pass | **干净树** `node test/mutants.mjs` → `MUTANTS=PASS 16/16 命中 · 覆盖判据 15 / 共 72（20.8%）· 未命中 0`，`fabcheck` 的 sha256_12 **见索引 A1**（**as-of 见索引 T5**） | 20.8 % 的分母是 fabcheck 的 72 个注册判据；覆盖只统计真的在突变输出里出现的 id |
+| T6 | pass | **干净 worktree（当时 HEAD 与 as-of 见索引 T6；本文件随后只改了文字与 as-of，未改任何被测脚本）+ 真实语料**（`out/` 与 `video/out` 以 junction 挂入），脚本用**本版提交里的** `verify-delivery.ps1`（sha256_12 **见索引 A2**，全文无 `brief`）：`pwsh -NoProfile -File verify-delivery.ps1 -SkipCensus` → 退出 0，`VERDICT=PASS`，**PASS 18 / INFO 12 / WARN 3 / FAIL 0 / ERROR 0，另 1 项 SKIP**（SKIP 就是被跳过的普查），耗时 66 s（**as-of 见索引 T6**）。WARN 3 条是「同名键不同义」，不是证据矛盾 | **必须带 `-SkipCensus`**：不带它脚本会重跑普查并**重写入库的 `out/_probe/fab-census.json`**，等于验证动作改掉被测证据；带上它则读磁盘上「上一次」的 JSON —— 而作者语料是**活的**（并行构建在跑），所以本行 INFO 里的普查口径（163 目录 / 116 可打样，来自磁盘上另一会话写下的 JSON —— **不是本版读数**，它的时刻见索引 T6 的引述说明）是**那份 JSON 的读数**，与发布冻结快照 159/114/45 是两个不同时刻的测量，后者 as-of 见索引 T7，各自带 as-of，不可混引。裸 clone 缺这两类语料 → 同一命令给 `VERDICT=NOSAMPLE` + 退出 2（没法判定，不是通过）。不带 `-SkipCensus` 时同一树给 PASS 19（普查那项从 SKIP 变 PASS），差 1 项可解释 |
+| T7 | pass | **干净树 + 真实语料**（把主工作树的 `out/` 以 junction 挂进干净树，使 `fabcheck` 用**本版提交里的**版本）：复跑 `node cli/pcb.mjs census --settle 180` 得到与入库快照**一致的读数**：`source=live` / **159 目录 → 114 可打样（71.7 %）/ 45 有阻断（28.3 %）/ 0 解析错** / `fabcheck` 的 sha256_12 **见索引 A1**。入库那份 `out/_probe/fab-census.json` 的 `measured_at` **就是这次 T7 普查写的**（**as-of 见索引 T7**；扫描起点打戳，命令返回时刻见该条索引的 site 说明）；T6 的 `verify-delivery.ps1` 内部也普查过一次，但那份被 T7 覆盖、未入库 | 分母随 settle 与语料增长变（同日三次：156 → 158 → 159，`fabOk` 恒为 114）。**快照会被 `census` 与 `verify-delivery.ps1` 重写**，所以「复算：读快照」只对**随本版入库的那一版**成立；`docs/MEASUREMENTS.md` 已按入库快照对齐 |
 | E1 | pass | 真实仓库负样本：给 `baseline.md` 追加 1 个空格字节 → `node tools/release-check.mjs` 退出 1 且报 `[SHA256] baseline.md` 不符（磁盘 / manifest / 还原后的三个 sha256 **见索引 E1**）；还原后与 manifest 逐字符相同。`--root` 夹具：result=pass / independentReview=pending → 退出 1，**唯一**不符是 `[VERDICT] manifest.independentReview`；改成 pass → `RELEASE-CHECK=PASS`，退出 0 | 夹具是本机临时目录合成的（含合成 CHANGELOG），只验判定逻辑；真实仓库的字节级负样本另有记录 |
 | N1 | pass | `node cli/pcb.mjs nosuchop` → 退出 2 + `code=UNKNOWN_OP` 并列出 6 个合法 op；`node cli/pcb.mjs fabcheck`（无参数）→ `{"ok":false,"exitCode":2,"error":{"code":"BAD_ARGS",…}}`，退出 2；`describe Build`（大小写不同）→ 退出 2；`describe __proto__` → 退出 2 | 退出码 2 = 调用错误；不许退 0 或 1 |
 | D1 | not-run | deferred：现场 EDA 构建（`node cli/pcb.mjs build designs/d1.json`，需 `lceda-pro` 与 2–20 分钟）不在本版范围，`deferredUntil: follow-up` | 本版不主张任何板可以被构建或制造 |
@@ -101,7 +101,7 @@ T7 的读数取自**随本版入库的** `out/_probe/fab-census.json`，它自�
 > 所以改成：散文继续给人读，**下面这段 JSON 是「哪条读数、测于何时、在哪棵树上」的唯一真源**，
 > 闸门只解析它，不再猜。
 >
-> **这一版起是「零例外」**：正文里**不许**出现任何时间戳或 hash 样 token，
+> **这一版起是「零例外」**：正文里**不许**出现任何时间戳或 hash 样 token（大小写、全数字、中文时刻、12 小时制都算），
 > 连「引述」这类标注也不能放行 —— 因为「贴个标签就能过」本身就是后门。
 > 文件哈希这类必须留存的证据请写进下面的 `negativeSamples`，正文只写「见索引 E1」。
 >
@@ -114,7 +114,13 @@ T7 的读数取自**随本版入库的** `out/_probe/fab-census.json`，它自�
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
+  "_note": "artifacts = 被测产物的 sha256_12。正文里不直接写这些哈希（零例外规则），只写『见索引 A<n>』。",
+  "artifacts": [
+    { "id": "A1", "name": "scripts/fabcheck.js", "sha256_12": "30CBAC29A8FC" },
+    { "id": "A2", "name": "verify-delivery.ps1", "sha256_12": "0FB4D195F6EF" },
+    { "id": "A3", "name": "test/cli-contract.mjs（注入还原后核对的字节一致）", "sha256_12": "7DED5C692119" }
+  ],
   "negativeSamples": [
     {
       "id": "E1",
@@ -147,15 +153,15 @@ T7 的读数取自**随本版入库的** `out/_probe/fab-census.json`，它自�
   （16 处核对了内容锚点）`；`DOC-ANCHORS=PASS 26 个符号 / 409 处引用无一越界`。
 - **T3**：`CONTRACT=PASS 25 项全过（0 跳过）`。修复前后的负样本见上表 T3 一格。
 - **T4**：`PLUGIN=PASS 10 项全过`。
-- **T5**：`MUTANTS=PASS 16/16 命中 · 覆盖 15 / 72（20.8%）· 未命中 0`，`fabcheck sha=30CBAC29A8FC`。
+- **T5**：`MUTANTS=PASS 16/16 命中 · 覆盖 15 / 72（20.8%）· 未命中 0`，`fabcheck` 的 sha256_12 **见索引 A1**。
 - **T6**：`VERDICT=PASS / PASS 18 / INFO 12 / WARN 3 / FAIL 0 / ERROR 0 / SKIP 1`（66 秒，
   as-of 见索引 T6），命令带 `-SkipCensus`，用的是**本版提交里的** `verify-delivery.ps1`
-  （sha12 `0FB4D195F6EF`）。带这个开关是为了**不改写入库的普查快照**（它是本页所有读数的复算锚点）；
+  （sha256_12 **见索引 A2**）。带这个开关是为了**不改写入库的普查快照**（它是本页所有读数的复算锚点）；
   代价是它读磁盘上「上一次」的 JSON，而作者语料是活的，所以这次 INFO 里的普查口径是
-  **不是本版读数**：磁盘上那份 JSON 的 163 目录 / 116 可打样（它自己的 `measured_at`、`fabcheck` 见下一行；**不是本版读数**，由**另一个正在跑 EDA 的会话**写下），与发布冻结快照的 159/114/45 / `30CBAC29A8FC` 是**两份不同来源、不同时刻**的测量（本版读数的时刻见索引 T7）；本行只声明「T6 读到了这份 JSON 并给出 VERDICT=PASS」（时刻见索引 T6），**不**声称 163/116 是由本版提交的 fabcheck 测得的。
+  **不是本版读数**：磁盘上那份 JSON 的 163 目录 / 116 可打样（它自己的 `measured_at`、`fabcheck` 见下一行；**不是本版读数**，由**另一个正在跑 EDA 的会话**写下），与发布冻结快照的 159/114/45 / 快照的 fabcheck sha（**见索引 A1**）是**两份不同来源、不同时刻**的测量（本版读数的时刻见索引 T7）；本行只声明「T6 读到了这份 JSON 并给出 VERDICT=PASS」（时刻见索引 T6），**不**声称 163/116 是由本版提交的 fabcheck 测得的。
   裸 clone（缺 `out/` 与 `video/out`）上同一命令给 `VERDICT=NOSAMPLE` + 退出 2 —— 「没法判定」，不算通过。
 - **T7**：`dirs=159 fabOk=114 blocked=45 parseErrors=0 settle=180 source=live`，
-  `fabcheck_sha256_12=30CBAC29A8FC`，as-of 见索引 T7（快照已随本版入库）。
+  `fabcheck` 的 sha256_12 **见索引 A1**，as-of 见索引 T7（快照已随本版入库）。
 - **E1**：在最终字节上注入 1 个空格 → `[SHA256] baseline.md` 不符（各阶段 sha256 **见索引 E1**）；
   manifest 不符，退出 1；逐字节还原后与 manifest 相同（值见索引 E1）。
   另在 `--root` 夹具上验证「唯一阻断项是 independentReview」：把它改成 pass 即 `RELEASE-CHECK=PASS`、退出 0。
