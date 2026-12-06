@@ -33,7 +33,7 @@
 判据是「买包的人拿到它能不能跑这 6 个操作」，不是「文不文档齐全」。
 
 > **⚠ 上表那行 `npm pack` 不是 GitHub Release 的发布物。**
-> Release 资产由 `tools/pack-release.mjs` 构建（**另一套白名单**；它在 v1.3.0 是 306 文件 / 972,728 B，会随文档变 —— **具体数不在此写死，用下面的复算命令现量**），
+> Release 资产由 `tools/pack-release.mjs` 构建（**另一套白名单**，条目数与字节数都会随文档增长 —— **不在此写死**，用下面的复算命令现量），
 > 两者内容不同，**不要互相引用**：
 > - `npm pack` = npm 安装包：`package.json` 的 `files` 白名单，**不含** `out/_probe/`（census 量具）、
 >   也不含 `INSTALL-NOTE.md`，所以装完跑不了 `census`；

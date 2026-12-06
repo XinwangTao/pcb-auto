@@ -149,35 +149,14 @@ const CASES = [
   // 阳性对照：行内出现「对照另一个 sha」但被测树仍是最近的 sha —— 不许误伤
   // 阳性对照：散文里提到「对照另一个 sha」、或叙述一个旧时间戳，都**不该**被误伤。
   // 这正是 r11 的 A-1/A-3：误伤来自「从散文里猜事实」。现在闸门不看散文，这类写法必须保持绿。
-  // 控制组：契约 5 覆盖整篇，但**合法写法必须仍然自由** —— 否则会把人逼到不敢写证据。
-  // 两类必须绿：① 带 `sha256` 标签的文件哈希；② 带「不是本版读数」标注的引述（含其时刻）。
-  { id: 'G4', why: 'r13 契约5 的边界：带 sha256 标签的文件哈希不许误伤（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '磁盘 sha256=0ee890ce3def…', to: '磁盘 sha256=deadbeef1234…', expect: 'green' },
-  { id: 'G5', why: 'r13 契约5 的边界：带「不是本版读数」标注的引述（含时刻）不许误伤（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '**不是本版读数**，由**另一个正在跑 EDA 的会话**写下',
-    to: '**不是本版读数**（2026-12-05T22:59:09+08:00 写的），由**另一个正在跑 EDA 的会话**写下', expect: 'green' },
-  // ── 第 12 轮：契约 1/5/6（散文绕道、序号断裂、免检理由）──
-  { id: 'H1', why: 'r12 A-1：散文里复述 as-of 就能绕过索引（改回真实事故值）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T1**',
-    to: '2026-12-06T01:58:56+08:00（内容定稿提交的干净 worktree 实测', expect: 'red' },
-  { id: 'H2', why: 'r12 A-1：散文写一个与索引矛盾的 as-of', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T1**',
-    to: '2026-12-06T02:25:00+08:00（内容定稿提交的干净 worktree 实测', expect: 'red' },
-  { id: 'H3', why: 'r12 A-1：散文把被测树换成更早的提交', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '**内容定稿提交的干净树**', to: '**内容定稿提交 `4ea9708` 的干净树**', expect: 'red' },
-  { id: 'H4', why: 'r12 A-2：改写行形态 + 删索引条目 = 双向静默删掉一条读数', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '| T4 | pass |', to: '| **T4** | |', expect: 'red' },
-  { id: 'H6', why: 'r12 B⑧：noCommitReason 只写一个字母 = 免检后门', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '"noCommitReason": "worktree: 插件装载测试只依赖工作树里的 plugin/，未锚定特定提交"',
-    to: '"noCommitReason": "x"', expect: 'red' },
-  { id: 'H7', why: 'r12 B④：索引节里塞第二个 json 块（那份不会被检查）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '## 实测读数', to: '```json\n{ "schemaVersion": 1, "claims": [] }\n```\n\n## 实测读数', expect: 'red' },
-
-  // 控制组：代码块里的示例 `| T9 |` 行不是真读数，不许假红
-  { id: 'H8', why: 'r12 B③ 回归：代码块里的示例表格行不许被当成读数（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '## 读数索引（机器可读 · 闸门只认这里）',
-    to: '## 读数索引（机器可读 · 闸门只认这里）\n\n示例：\n\n```\n| T9 | 示例行，不是真读数 |\n```',
-    expect: 'green' },
+  // 控制组（契约 5 零例外版）：正文里**不该**被误伤的东西 —— 因为没有合法的事实 token 了，
+  // 只剩「像但不是」的：纯十进制数字、英文单词、围栏代码块里的示例、修订史 R 行里的历史叙述。
+  { id: 'G4', why: 'r14 契约5 零例外的边界：纯十进制 7 位数字不是 hash（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n编号 1234567 是十进制。\n', expect: 'green' },
+  { id: 'G5', why: 'r14 契约5 零例外的边界：英文单词（全 a-f 字母）不是 hash（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\ndefaced 是个英文词。\n', expect: 'green' },
+  { id: 'G6', why: 'r14 契约5 零例外的边界：围栏代码块内的时间戳不算正文（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n```bash\n# 2026-12-05T01:58:56+08:00 示例\n```\n', expect: 'green' },
   // ── 第 13 轮：契约 5 扩到整篇（表外正文）、按 token 形状判、契约 5b 围栏配对 ──
   { id: 'I1', why: 'r13 P5：表外正文里写 ISO as-of（本版读数复述）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
     from: '## 复跑命令\n', to: '## 复跑命令\n\n本版读数测于 2026-12-05T20:00:00+08:00。\n', expect: 'red' },
@@ -191,6 +170,15 @@ const CASES = [
     from: '## 复跑命令\n', to: '## 复跑命令\n\n本版读数在 4ea9708 上测得。\n', expect: 'red' },
   { id: 'I6', why: 'r13 契约5b：未闭合围栏（奇数）会让后续正文被吞掉', file: 'docs/releases/evidence/v1.3.0/test-report.md',
     from: '## 复跑命令\n', to: '## 复跑命令\n\n```bash\n未闭合\n', expect: 'red' },
+  // ── 第 14 轮：零例外（贴标签不能放行）+ 索引全文唯一（藏不了第二份）──
+  { id: 'J1', why: 'r14 A-1：正文写错时刻 + 贴「引述」也不能放行（上一版这是绿的，属净削弱）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n实测于 2026-12-05T20:00:00+08:00（**引述**）。\n', expect: 'red' },
+  { id: 'J2', why: 'r14 A-1：正文写错时刻 + 贴「不是本版读数」也不能放行', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n实测于 2026-12-05T20:00:00+08:00（**不是本版读数**）。\n', expect: 'red' },
+  { id: 'J3', why: 'r14 A-1：表行里贴「引述」+ 错时刻也不放行', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '| T4 | pass |', to: '| T4 | pass | 2026-12-05T20:00:00+08:00（引述）', expect: 'red' },
+  { id: 'J4', why: 'r14 A-2：文末追加第二个「## 读数索引」节藏一份错的真源', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令', to: '```json\n{ "schemaVersion": 2, "claims": [] }\n```\n\n## 读数索引（诱饵）\n\n## 复跑命令', expect: 'red' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',

@@ -19,7 +19,7 @@
 | T5 | pass | **干净树** `node test/mutants.mjs` → `MUTANTS=PASS 16/16 命中 · 覆盖判据 15 / 共 72（20.8%）· 未命中 0`，`fabcheck sha256_12=30CBAC29A8FC`（**as-of 见索引 T5**） | 20.8 % 的分母是 fabcheck 的 72 个注册判据；覆盖只统计真的在突变输出里出现的 id |
 | T6 | pass | **干净 worktree（当时 HEAD 与 as-of 见索引 T6；本文件随后只改了文字与 as-of，未改任何被测脚本）+ 真实语料**（`out/` 与 `video/out` 以 junction 挂入），脚本用**本版提交里的** `verify-delivery.ps1`（sha12 `0FB4D195F6EF`，全文无 `brief`）：`pwsh -NoProfile -File verify-delivery.ps1 -SkipCensus` → 退出 0，`VERDICT=PASS`，**PASS 18 / INFO 12 / WARN 3 / FAIL 0 / ERROR 0，另 1 项 SKIP**（SKIP 就是被跳过的普查），耗时 66 s（**as-of 见索引 T6**）。WARN 3 条是「同名键不同义」，不是证据矛盾 | **必须带 `-SkipCensus`**：不带它脚本会重跑普查并**重写入库的 `out/_probe/fab-census.json`**，等于验证动作改掉被测证据；带上它则读磁盘上「上一次」的 JSON —— 而作者语料是**活的**（并行构建在跑），所以本行 INFO 里的普查口径（163 目录 / 116 可打样，来自磁盘上另一会话写下的 JSON —— **不是本版读数**，它的时刻见索引 T6 的引述说明）是**那份 JSON 的读数**，与发布冻结快照 159/114/45 是两个不同时刻的测量，后者 as-of 见索引 T7，各自带 as-of，不可混引。裸 clone 缺这两类语料 → 同一命令给 `VERDICT=NOSAMPLE` + 退出 2（没法判定，不是通过）。不带 `-SkipCensus` 时同一树给 PASS 19（普查那项从 SKIP 变 PASS），差 1 项可解释 |
 | T7 | pass | **干净树 + 真实语料**（把主工作树的 `out/` 以 junction 挂进干净树，使 `fabcheck` 用**本版提交里的**版本）：复跑 `node cli/pcb.mjs census --settle 180` 得到与入库快照**一致的读数**：`source=live` / **159 目录 → 114 可打样（71.7 %）/ 45 有阻断（28.3 %）/ 0 解析错** / `fabcheck sha256_12=30CBAC29A8FC`。入库那份 `out/_probe/fab-census.json` 的 `measured_at` **就是这次 T7 普查写的**（**as-of 见索引 T7**；扫描起点打戳，命令返回时刻见该条索引的 site 说明）；T6 的 `verify-delivery.ps1` 内部也普查过一次，但那份被 T7 覆盖、未入库 | 分母随 settle 与语料增长变（同日三次：156 → 158 → 159，`fabOk` 恒为 114）。**快照会被 `census` 与 `verify-delivery.ps1` 重写**，所以「复算：读快照」只对**随本版入库的那一版**成立；`docs/MEASUREMENTS.md` 已按入库快照对齐 |
-| E1 | pass | 真实仓库负样本：给 `baseline.md` 追加 1 个空格字节 → `node tools/release-check.mjs` 退出 1 且 `FAIL [SHA256] baseline.md: 磁盘 sha256=0ee890ce3def…，manifest sha256=2334c59a7b4d…`；还原后 sha256 回到 `sha256=2334c59a7b4d…`（与 manifest 逐字符相同）。`--root` 夹具：result=pass / independentReview=pending → 退出 1，**唯一**不符是 `[VERDICT] manifest.independentReview`；改成 pass → `RELEASE-CHECK=PASS`，退出 0 | 夹具是本机临时目录合成的（含合成 CHANGELOG），只验判定逻辑；真实仓库的字节级负样本另有记录 |
+| E1 | pass | 真实仓库负样本：给 `baseline.md` 追加 1 个空格字节 → `node tools/release-check.mjs` 退出 1 且报 `[SHA256] baseline.md` 不符（磁盘 / manifest / 还原后的三个 sha256 **见索引 E1**）；还原后与 manifest 逐字符相同。`--root` 夹具：result=pass / independentReview=pending → 退出 1，**唯一**不符是 `[VERDICT] manifest.independentReview`；改成 pass → `RELEASE-CHECK=PASS`，退出 0 | 夹具是本机临时目录合成的（含合成 CHANGELOG），只验判定逻辑；真实仓库的字节级负样本另有记录 |
 | N1 | pass | `node cli/pcb.mjs nosuchop` → 退出 2 + `code=UNKNOWN_OP` 并列出 6 个合法 op；`node cli/pcb.mjs fabcheck`（无参数）→ `{"ok":false,"exitCode":2,"error":{"code":"BAD_ARGS",…}}`，退出 2；`describe Build`（大小写不同）→ 退出 2；`describe __proto__` → 退出 2 | 退出码 2 = 调用错误；不许退 0 或 1 |
 | D1 | not-run | deferred：现场 EDA 构建（`node cli/pcb.mjs build designs/d1.json`，需 `lceda-pro` 与 2–20 分钟）不在本版范围，`deferredUntil: follow-up` | 本版不主张任何板可以被构建或制造 |
 
@@ -101,15 +101,31 @@ T7 的读数取自**随本版入库的** `out/_probe/fab-census.json`，它自�
 > 所以改成：散文继续给人读，**下面这段 JSON 是「哪条读数、测于何时、在哪棵树上」的唯一真源**，
 > 闸门只解析它，不再猜。
 >
+> **这一版起是「零例外」**：正文里**不许**出现任何时间戳或 hash 样 token，
+> 连「引述」这类标注也不能放行 —— 因为「贴个标签就能过」本身就是后门。
+> 文件哈希这类必须留存的证据请写进下面的 `negativeSamples`，正文只写「见索引 E1」。
+>
 > 契约（改动必须同时改这里，否则闸门会红）：
-> - `case` 必须与上表 `| T<n> |` 的行一一对应（多一条、少一条都会红）；
+> - 全文**恰好 1 个**「## 读数索引」节、**恰好 1 个**含 `"claims"` 的 json 块（藏不了第二份真源）；
+> - `case` 的编号必须从 T1 起**连续无断号**，且上表 `| T<n> |` 行数与之相等；
 > - `asOf` 带时区的 ISO 8601；
 > - `commit` 是**那次测量所在的提交**；不基于某个提交的，写 `null` 并给 `noCommitReason`；
 > - 闸门断言 `asOf >= commitTime(commit)` —— as-of 早于它声称实测的那棵树，物理不可能。
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "negativeSamples": [
+    {
+      "id": "E1",
+      "file": "baseline.md",
+      "injection": "在最终字节追加 1 个空格",
+      "diskSha256": "0ee890ce3def…",
+      "manifestSha256": "2334c59a7b4d…",
+      "restoredSha256": "2334c59a7b4d48ed…",
+      "expect": "release-check 退出 1 且报 [SHA256] baseline.md 不符；还原后逐字节相同"
+    }
+  ],
   "claims": [
     { "case": "T1", "asOf": "2026-12-06T02:24:51+08:00", "commit": "783a60b", "site": "内容定稿提交的干净 worktree" },
     { "case": "T2", "asOf": "2026-12-06T02:25:05+08:00", "commit": "783a60b", "site": "内容定稿提交的干净 worktree" },
@@ -140,8 +156,8 @@ T7 的读数取自**随本版入库的** `out/_probe/fab-census.json`，它自�
   裸 clone（缺 `out/` 与 `video/out`）上同一命令给 `VERDICT=NOSAMPLE` + 退出 2 —— 「没法判定」，不算通过。
 - **T7**：`dirs=159 fabOk=114 blocked=45 parseErrors=0 settle=180 source=live`，
   `fabcheck_sha256_12=30CBAC29A8FC`，as-of 见索引 T7（快照已随本版入库）。
-- **E1**：在最终字节上注入 1 个空格 → `FAIL [SHA256] baseline.md: 磁盘 sha256=0ee890ce3def…，
-  manifest=2334c59a7b4d…`，退出 1；逐字节还原 → sha256 回到 `2334c59a7b4d48ed…`（与 manifest 相同）。
+- **E1**：在最终字节上注入 1 个空格 → `[SHA256] baseline.md` 不符（各阶段 sha256 **见索引 E1**）；
+  manifest 不符，退出 1；逐字节还原后与 manifest 相同（值见索引 E1）。
   另在 `--root` 夹具上验证「唯一阻断项是 independentReview」：把它改成 pass 即 `RELEASE-CHECK=PASS`、退出 0。
 - **N1**：见上表。
 
@@ -152,23 +168,23 @@ T7 的读数取自**随本版入库的** `out/_probe/fab-census.json`，它自�
 
 | 轮次 | 被打穿成什么样 | 补成什么样 |
 |---|---|---|
-| v1 | 只查「文件里出现过目录数」→ 把总表那行的数改小 1 仍 PASS（同文件别处有正确值） | 数字与语境必须**同一行** |
-| v2 | 漏百分比 → 把可下单率改大 1.4 个百分点仍 PASS | 占比也钉，且必须等于该入口写的 分子÷分母 |
-| v3 | 「同行」不要求紧邻 → 任意带数字的散文都能替主表背书 | 中文/表格用 strict（紧贴 ≤12 字符）；英文长句用 line；权威总表 frozen 逐字冻结 |
-| v4 | 只要求「现值在场」，不禁止同入口写冲突旧值；`need` 漏 blocked/占比/sha | 加 forbid 层（过期值出现在当期语境即红） |
-| v5 | 整行豁免可被「往后追加现值」绕过 | 豁免改为「显式 allowlist **且** 行内有过去时/引述证据」 |
-| v6 | 发布证据本身不受检；阻断分类逐项无断言；未来 as-of 能混过 | 三个洞各补一条检查 |
-| v7 | 把可下单数写成其**反义**（「可下单」→「不可下单」）无人检查；「N 组判据」也无人核对 | 加否定语境检查、加判据组数检查 |
-| v8 | 引述他人证据与「把旧值当现值」无法区分 | 要求显式写成「不是本版读数」才放行 |
-| v9 | 文件行数手抄（`SKILL.md` 实为 97 行、`AGENTS.md` 实为 153 行，文档写的是旧值） | 行数纳入闸门，可机械核对 |
-| v10 | 用例条数、链接条数手抄且已漂（26 vs 28、245 vs 246） | 手抄计数纳入闸门；证据里改为「以复跑输出为准」 |
-| v11 | ① 点名一个**不存在**的文件并写行数 → 行数检查读到 `null` 静默跳过，等于把检查关掉；② as-of 早于它声称实测的那棵树（`01:58:56` 标 `4ea9708`，而该提交 `02:01:45` 才生成）—— 物理不可能，但完全在过去，「不许未来时间」拦不住 | ① 读不到文件本身变成一个**问题**；② 新增「as-of 必须 ≥ 该提交时刻」；浅克隆里如实打印「N 条未核」，**不当作通过** |
-| v13 | 第 16 项「as-of 晚于所声称的提交」自己还能被绕过：① 范围形态 `02:25:05–06+08:00` 整行漏检（我曾声称修好过，其实那行从没被核过）；② 同行提到「对照另一个 sha」就误伤，把那个 sha 当成被测树；③ 斜杠日期 `2026/12/06` 整行**静默蒸发**（既不进「已核」也不进「未核」） |**不再从散文里猜结构化事实**：证据里改为一段机器可读的**读数索引**（`## 读数索引` 下的 JSON），闸门只解析它。契约：`case` 与 `| T<n> |` 行一一对应、`asOf` 必须带时区、`commit` 为 null 必须给理由、`asOf >= commitTime(commit)`。可枚举：输出「已核 7 / 7 条」。（**注：本表编号与 `test/numbers-consistency.mjs` 文件头的修订史编号是两套独立口径** —— 本表记「这条闸门在本版里被改过几次」，文件头记「实现演进到第几版」，同一件事可能各占一个号，不要跨表对照。）|
+| R1 | 只查「文件里出现过目录数」→ 把总表那行的数改小 1 仍 PASS（同文件别处有正确值） | 数字与语境必须**同一行** |
+| R2 | 漏百分比 → 把可下单率改大 1.4 个百分点仍 PASS | 占比也钉，且必须等于该入口写的 分子÷分母 |
+| R3 | 「同行」不要求紧邻 → 任意带数字的散文都能替主表背书 | 中文/表格用 strict（紧贴 ≤12 字符）；英文长句用 line；权威总表 frozen 逐字冻结 |
+| R4 | 只要求「现值在场」，不禁止同入口写冲突旧值；`need` 漏 blocked/占比/sha | 加 forbid 层（过期值出现在当期语境即红） |
+| R5 | 整行豁免可被「往后追加现值」绕过 | 豁免改为「显式 allowlist **且** 行内有过去时/引述证据」 |
+| R6 | 发布证据本身不受检；阻断分类逐项无断言；未来 as-of 能混过 | 三个洞各补一条检查 |
+| R7 | 把可下单数写成其**反义**（「可下单」→「不可下单」）无人检查；「N 组判据」也无人核对 | 加否定语境检查、加判据组数检查 |
+| R8 | 引述他人证据与「把旧值当现值」无法区分 | 要求显式写成「不是本版读数」才放行 |
+| R9 | 文件行数手抄（`SKILL.md` 实为 97 行、`AGENTS.md` 实为 153 行，文档写的是旧值） | 行数纳入闸门，可机械核对 |
+| R10 | 用例条数、链接条数手抄且已漂（26 vs 28、245 vs 246） | 手抄计数纳入闸门；证据里改为「以复跑输出为准」 |
+| R11 | ① 点名一个**不存在**的文件并写行数 → 行数检查读到 `null` 静默跳过，等于把检查关掉；② as-of 早于它声称实测的那棵树（`01:58:56` 标 `4ea9708`，而该提交 `02:01:45` 才生成）—— 物理不可能，但完全在过去，「不许未来时间」拦不住 | ① 读不到文件本身变成一个**问题**；② 新增「as-of 必须 ≥ 该提交时刻」；浅克隆里如实打印「N 条未核」，**不当作通过** |
+| R13 | 第 16 项「as-of 晚于所声称的提交」自己还能被绕过：① 范围形态 `02:25:05–06+08:00` 整行漏检（我曾声称修好过，其实那行从没被核过）；② 同行提到「对照另一个 sha」就误伤，把那个 sha 当成被测树；③ 斜杠日期 `2026/12/06` 整行**静默蒸发**（既不进「已核」也不进「未核」） |**不再从散文里猜结构化事实**：证据里改为一段机器可读的**读数索引**（`## 读数索引` 下的 JSON），闸门只解析它。契约：`case` 与 `| T<n> |` 行一一对应、`asOf` 必须带时区、`commit` 为 null 必须给理由、`asOf >= commitTime(commit)`。可枚举：输出「已核 7 / 7 条」。（**注：本表编号与 `test/numbers-consistency.mjs` 文件头的修订史编号是两套独立口径** —— 本表记「这条闸门在本版里被改过几次」，文件头记「实现演进到第几版」，同一件事可能各占一个号，不要跨表对照。）|
 
 每一次修订都伴随**对抗用例的扩充**（条数以套件自己的输出为准 —— 它会随修订增长，写死必然过期），
 每例都做「注入 → 变红 → 逐字节还原 → 核对 sha256 前 12 位」。这不是「为变绿而改闸门」：
 **每一次都是先被击穿、再补上、然后用那条攻击做成回归用例**，所以同一个洞不会第二次通过。
-`test/numbers-consistency.mjs` 文件头也记录了这个修订史与它做不到的已知限制（含浅克隆下「as-of 晚于所声称提交」只能部分覆盖这条）。
+`test/numbers-consistency.mjs` 本表用 **R** 编号（与 `test/numbers-consistency.mjs` 文件头的 **v** 编号是两套独立口径：R 记「这条闸门在本版里被改过几次」，v 记「实现演进到第几版」——同一件事可能各占一个号，不要跨表对照）。文件头也记录了这个修订史与它做不到的已知限制（含浅克隆下「as-of 晚于所声称提交」只能部分覆盖这条）。
 
 ## 独立复核
 

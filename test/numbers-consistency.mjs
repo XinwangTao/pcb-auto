@@ -33,6 +33,7 @@
  * | v11 | ① 点名不存在的文件写行数 → `null` 静默跳过；② as-of 早于它声称实测的那棵树（物理不可能但完全在过去，「不许未来时间」拦不住） | ① 读不到文件本身变成问题；② 新增「as-of 必须 ≥ 该提交时刻」，浅克隆下如实打印「N 条未核」而不是假绿 |
  * | v12 | ① as-of 抽取只认单一 ISO 形态 → 证据里「范围形态」（`…:05–06+08:00`）那条**整行漏检**且输出不说；② 同行**所有** sha 都被当成被测树 → 提到「对照另一个 sha」就误伤 | ① 复用宽形态（范围取起点、括号时区）、PASS 时打印「已核 N 条」、抽不出 as-of 记问题；② 只取**离「实测」最近的 sha**，其余当上下文 | *
  * | v13 | 索引成了真源，但正文仍能复述 as-of/提交（改回事故值、换成别的树、斜杠日期、裸 sha 全 PASS）；且契约 1 可被「改写行形态 + 删条目」双向静默绕过 | 契约 5 扩到**整篇正文**并按 token 形状判（引用必须显式标注 `sha256` 或「不是本版读数」）；契约 1 改「编号从 T1 连续」+ 契约 1b「表行条数 == 索引条目数」；契约 5b 围栏必须成对 |
+ * | v14 | 上一版给「引述/不是本版读数」开了豁免 → **贴两个字就能让任意错误事实通过**（同一注入在上一版是无条件红，属**净削弱**）；且索引解析只取第一个「## 读数索引」，文末再放一个就整段不受检 | 契约 5 改**零例外**（正文禁一切时间/hash token，E1 哈希与引述时刻移入索引的结构化字段）；契约 6 断言全文恰好 1 个索引节 / 1 个含 claims 的 json 块 |
  * 一句话总结：**一个检查在没被攻击过之前，不要相信它。**
  *
  * ## 已知限制（明确记录，不当成已解决）
@@ -54,7 +55,13 @@
  *    覆盖率是被保证的而不是靠人盯日志。残余风险只剩「有人故意用浅克隆在本地跑」，
  *    那种情况的发现方式就是输出里那句「另有 M 条未核」。
  *
- * 结论：它能挡住「同一事实多个值」「结论被说反」「as-of 与数字不同源」
+ * 6. **契约 5 只能保证「事实只写在索引里」，不能保证索引里的 as-of 是真的。**
+ *    它检查的是「asOf >= commitTime(commit)」这一条时序不等式 —— 一个早于提交的时刻会被抓，
+ *    但「在正确的时刻、测了别的树」它看不出来。那仍然要靠人复核。
+ *    另外：零例外规则会**拒绝**正文里出现任何时间戳，包括正当的引述 ——
+ *    这是有意的取舍（引述也是一种读数，应该进索引并标明来源），
+ *    代价是往证据里补一句带时刻的说明时必须同时改索引。
+ * * 结论：它能挡住「同一事实多个值」「结论被说反」「as-of 与数字不同源」
  * 「as-of 早于它声称的那棵树」这几类**机械可判**的错，
  * 挡不住刻意绕过文字规则的造假 —— 那种要靠人复核（`## 独立复核` 那一栏存在的理由）。
  *
@@ -821,7 +828,8 @@ if (asOfProblems.length) {
  * ──────────────────────────────────────────────────────────────── */
 const CLAIM_INDEX_PROBLEMS = []
 const CLAIM_INDEX_SKIPPED = []
-let CLAIM_INDEX_CHECKED = 0
+let CLAIM_INDEX_CHECKED = 0 // 真的核了时间序（commit 非 null）
+let CLAIM_INDEX_NO_COMMIT = 0 // commit 为 null，只校验了理由
 let CLAIM_INDEX_TOTAL = 0
 {
   const shallow = gitIsShallow()
@@ -941,7 +949,17 @@ let CLAIM_INDEX_TOTAL = 0
          * 「## 实测读数」是后面另一节。所以不能把范围限到那个小节（那样会数到 0 条）。
          * 代码块已由 proseOnly 剥掉，所以给读者看格式的示例行不会假红。
          */
-        const proseRows = (proseOnly.match(/^\|\s*T\d+\s*\|/gm) || []).length
+        /*
+         * 只数**第一个 `## ` 之前**的行：读数表在文档前言区（没有小节标题）。
+         * 这样别的 `##` 小节里出现的 `| T9 |` 示例行不会被误当成读数（那会假红），
+         * 而「改写表行」的防护没有丢 —— 改写就发生在前言区那张表上。
+         */
+        const preamble = (() => {
+          const all = proseOnly.split(String.fromCharCode(10))
+          const cut = all.findIndex((l) => l.startsWith("## "))
+          return (cut < 0 ? all : all.slice(0, cut)).join(String.fromCharCode(10))
+        })()
+        const proseRows = (preamble.match(/^\|\s*T\d+\s*\|/gm) || []).length
         if (proseRows !== claims.length) {
           CLAIM_INDEX_PROBLEMS.push(
             `证据里表格行有 ` + proseRows + ` 条，读数索引有 ` + claims.length + ` 条 —— 两边必须一样多（少了说明有一行被改写或删掉，多了说明有条读数没申报测量时刻）`,
@@ -949,70 +967,70 @@ let CLAIM_INDEX_TOTAL = 0
         }
       }
       /*
-       * ── 契约 5：**本版读数的事实只许在索引里，正文不许复述**（单一出处，覆盖整篇）──
+       * ── 契约 5：**正文里不许出现任何时间样 / hash 样的 token。零例外。**──
        *
-       * 第 11/12 轮复核连打这一处：先是「表行里复述 as-of 就能绕过」（我加了 ban 表行），
-       * 然后「表**外**的正文里复述 as-of/提交 sha 仍然不受检」（:136/:139/:45-61 那几处），
-       * 再然后「只 ban 了 ISO+反引号两种形态，斜杠日期 / 裸 sha / 无日期时刻照样绕过」。
+       * ## 为什么从「带标注就放行」改成「零例外」
        *
-       * 这一版把范围**扩到整篇**，并且按 **token 形状**判、不按格式判。
+       * 上一版的做法是：时间戳 / 小写 hex 只要同行出现「引述」或「不是本版读数」就放行。
+       * 复核当场打穿（第 14 轮 A-1）：**贴两个字就能让任意错误的事实通过** ——
+       * 同一处「表行写错 as-of」的注入，在上一版是无条件红，加了「引述」两字就绿了。
+       * 那是**净削弱**，而且原始事故（`01:58:56` 标一个 02:01:45 才生成的树）
+       * 只要缀上「引述」就能被签名。
        *
-       * ## 为什么不能「一律禁止时间与 hex」（这是我自己先想到、然后否掉的方案）
+       * 结论：**只要正文还能承载事实，就一定要有某个东西来判它真假，而那个「判据」本身
+       * 就会变成新的后门。** 所以不再判，改成**不让写**：
+       *   - 正文出现任何时间样 token（带日期或裸 hh:mm）→ 红；
+       *   - 正文出现任何 hash 样 token（小写 hex 7–40，且同时含数字与 a–f 字母）→ 红。
        *
-       * 证据里有两类东西**必须**出现 hex 与时刻，禁掉就等于让人没法写证据：
-       *   1. **文件 sha256**：E1 负样本要写「磁盘 sha256=0ee890ce3def… / manifest sha256=…」，
-       *      否则那条负样本无法被复现；
-       *   2. **引述他人证据的时刻**：要声明「163/116 是另一个会话在别的时刻测的、**不是本版读数**」，
-       *      就必须能写出那个时刻 —— 这正是 AGENTS.md 的硬规矩。
+       * 那两类本来就该放进索引的东西怎么办（这正是上一版留豁免的理由）：
+       *   - **文件 sha256**（E1 负样本）→ 移进索引的 `negativeSamples` 结构里，
+       *     正文只写「见索引 E1」；
+       *   - **引述他人证据的时刻** → 那种「不是本版读数」的测量，本质上是**另一条 claim**，
+       *     应该进索引（带 source 字段），而不是散在散文里。
+       * 两者都能结构化表达，所以「必须写时刻/哈希」从来不是真的需要豁免 ——
+       * 只是当时没想到能放进索引。
        *
-       * 所以规则不是「禁止」，而是**「引用必须显式标注」**：
-       *   - 带日期的时间戳 → 必须同行出现「不是本版读数」或「引述」，否则红；
-       *   - 裸时刻（hh:mm:ss）→ 同上；
-       *   - 小写 hex 7–40（提交 sha 或文件 sha256 同形）→ 必须同行出现 `sha256` 标签
-       *     或「不是本版读数」/「引述」，否则红。
-       *
-       * 这样「悄悄改掉一个 as-of」和「悄悄换掉被测的提交」都会红，
-       * 而写文件哈希、写引述说明仍然自由 —— 且**引述从此必须明说自己是引述**。
-       *
-       * 例外（不参与扫描）：读数索引节本身、围栏代码块、`| v<n> |` 修订史行
-       * （修订史描述的就是这些历史事实，它本身是「记录过去」）。
+       * 例外只剩三个，且都不是「事实」而是「不是事实的地方」：
+       *   读数索引节（它由契约 1–4 结构化检查）、围栏代码块（示例/命令）、
+       *   `| v<n> |` / `| R<n> |` 修订史行（它描述的是历史，本身不是当期读数声明）。
        */
       {
-        const BT3 = String.fromCharCode(96).repeat(3)
-        // 按小节切分，跳过读数索引节与围栏代码块
-        const sections = proseOnly.split(String.fromCharCode(10))
-        let inFence2 = false
-        let inIndex = false
+        // hash 样 token：小写 hex 7–40，且**同时**含数字与 a–f 字母（排除 1234567 / defaced 这类误伤）
+        const HEXLIKE = /(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])/g
+        // 时间样 token：带日期，或裸 hh:mm(:ss)
+        const TIMELIKE = /20\d\d[-\/]\d\d[-\/]\d\d[T ]\d\d:\d\d(?::\d\d)?|(?<![0-9])\d\d:\d\d(?::\d\d)?(?![0-9])/g
         const offenders = []
-        sections.forEach((line, li) => {
-          if (new RegExp(String.fromCharCode(94) + String.fromCharCode(92) + "s*" + BT3).test(line)) {
-            inFence2 = !inFence2
+        let inFence3 = false
+        let inIdx = false
+        proseOnly.split(String.fromCharCode(10)).forEach((line, li) => {
+          const BT3c = String.fromCharCode(96).repeat(3)
+          if (new RegExp("^" + String.fromCharCode(92) + "s*" + BT3c).test(line)) {
+            inFence3 = !inFence3
             return
           }
-          if (inFence2) return
+          if (inFence3) return
           if (line.startsWith("## ")) {
-            inIndex = line.slice(3).trim().startsWith("读数索引")
+            inIdx = line.slice(3).trim().startsWith("读数索引")
             return
           }
-          if (inIndex) return
-          if (/^\|\s*v\d+\s*\|/.test(line)) return
+          if (inIdx) return
+          if (/^\|\s*(?:v|R)\d+\s*\|/.test(line)) return
 
-          const isQuote = /不是本版读数|引述/.test(line)
-          const hasShaTag = /sha256/.test(line)
-          const dated = /20\d\d[-\/]\d\d[-\/]\d\d/.test(line)
-          const bareClock = /(?<!\d)\d\d:\d\d(?::\d\d)?(?!\d)/.test(line)
-          const lcHex = /(?<![0-9a-zA-Z])[0-9a-f]{7,40}(?![0-9a-zA-Z])/.test(line)
-
-          const bad = []
-          if ((dated || bareClock) && !isQuote) bad.push("时间戳")
-          if (lcHex && !hasShaTag && !isQuote) bad.push("小写 hex")
-          if (bad.length) {
-            offenders.push(`正文第 ${li + 1} 行出现${bad.join(" 与 ")}但没有任何出处标注：「${line.trim().slice(0, 60)}」`)
+          const times = [...line.matchAll(TIMELIKE)].map((m) => m[0].trim())
+          const hexes = [...line.matchAll(HEXLIKE)]
+            .map((m) => m[0])
+            .filter((x) => /\d/.test(x) && /[a-f]/.test(x))
+          if (times.length || hexes.length) {
+            const what = []
+            if (times.length) what.push("时间戳 " + times.slice(0, 2).join("/"))
+            if (hexes.length) what.push("hash " + hexes.slice(0, 2).join("/"))
+            offenders.push(`正文第 ${li + 1} 行出现${what.join(" 与 ")}：「${line.trim().slice(0, 50)}」`)
           }
         })
         for (const o of offenders) {
           CLAIM_INDEX_PROBLEMS.push(
-            o + " —— 本版读数的 as-of/提交只许写在读数索引里；文件 sha256 请带 `sha256` 标签；引述他人证据请显式写「不是本版读数」",
+            o +
+              " —— 本版读数的事实（as-of / 被测提交 / 文件哈希 / 引述的时刻）**只许**写在读数索引里；正文改成「见索引 <id>」。零例外：贴「引述」之类的标注不算豁免（那会把标注本身变成后门）",
           )
         }
       }
@@ -1020,34 +1038,45 @@ let CLAIM_INDEX_TOTAL = 0
       /*
        * ── 契约 5b：围栏代码块必须成对 ──
        *
-       * 剥代码块的逻辑依赖围栏成对。如果少一个 ```，后面的正文会被当成代码块吞掉 ——
-       * 那正是「该红的变绿」。实测：在表格前插一个未闭合围栏 → 表格被剥 → 契约 1b 条数对不上，红；
-       * 但如果刚好在某个位置闭合，就可能整段消失而不报。所以直接断言围栏数为偶数。
+       * 剥代码块的逻辑依赖围栏成对。少一个围栏，后面正文会被当成代码吞掉 ——
+       * 那正是「该红的变绿」。实测：表前插未闭合围栏 → 契约 1b 条数对不上，红；
+       * 但若刚好在别处闭合，就可能整段消失而不报。所以直接断言围栏数为偶数。
        */
       {
         const BT3b = String.fromCharCode(96).repeat(3)
         const fences = (text.match(new RegExp("^" + String.fromCharCode(92) + "s*" + BT3b, "gm")) || []).length
         if (fences % 2 !== 0) {
-          CLAIM_INDEX_PROBLEMS.push(`读数索引所在证据的围栏代码块有 ${fences} 个（奇数）—— 有块没闭合，后面的正文会被当成代码吞掉，本项检查范围因此不可靠`)
+          CLAIM_INDEX_PROBLEMS.push(
+            `证据的围栏代码块有 ${fences} 个（奇数）—— 有块没闭合，后面的正文会被当成代码吞掉，本项检查范围因此不可靠`,
+          )
         }
       }
       /*
-       * ── 契约 6：读数索引节里**只允许一个** json 代码块 ──
+       * ── 契约 6：读数索引必须**全文唯一** ──
        *
-       * 否则第二个块会被静默忽略：把第二段的 asOf 改错仍然 PASS。
-       * 「同一事实有两份副本、只检查其中一份」正是本闸门从头到尾在防的东西。
+       * 第 14 轮复核 A-2：索引解析用 `indexOf` 取**第一个**「## 读数索引」，
+       * 契约 6 又只数**那一个节内**的 json 块。于是「文末再放一个 ## 读数索引 节、
+       * 里面写错的 asOf」→ 完全不受检（实测 PASS「已核 7/7」）。
+       * 这正是契约 6 本来要防的「藏第二份真源」，只差一层。
+       *
+       * → 断言：全文「## 读数索引」标题**恰好 1 个**；
+       *   全文含 `"claims"` 的 json 代码块**恰好 1 个**。
        */
       {
-        const at2 = text.indexOf('\n## 读数索引')
-        const nextH = text.indexOf('\n## ', at2 + 5)
-        const section = text.slice(at2, nextH < 0 ? text.length : nextH)
-        const blocks = (section.match(/```json/g) || []).length
-        if (blocks !== 1) {
-          CLAIM_INDEX_PROBLEMS.push(`「## 读数索引」节里有 ${blocks} 个 json 代码块，必须恰好 1 个 —— 多余的那份不会被检查，等于藏了一份不受检的真源`)
+        const BT3d = String.fromCharCode(96).repeat(3)
+        const headings = (text.match(/^## 读数索引/gm) || []).length
+        if (headings !== 1) {
+          CLAIM_INDEX_PROBLEMS.push(`全文有 ${headings} 个「## 读数索引」标题，必须恰好 1 个 —— 多出来的那份不会被检查，等于藏了一份不受检的真源`)
+        }
+        const claimBlocks = (text.match(new RegExp(BT3d + "json[\\s\\S]*?\\" + BT3d, "g")) || []).filter((b) =>
+          b.includes(String.fromCharCode(34) + "claims" + String.fromCharCode(34)),
+        ).length
+        if (claimBlocks !== 1) {
+          CLAIM_INDEX_PROBLEMS.push(`全文含 "claims" 的 json 代码块有 ${claimBlocks} 个，必须恰好 1 个 —— 同契约 6`)
         }
       }
 
-      // ── 契约 2/3/4 ──
+      // ── 契约 2/3/4：逐条核对 asOf / commit / asOf >= commitTime ──
       for (const c of claims) {
         CLAIM_INDEX_TOTAL++
         const tag = String(c && c.case)
@@ -1083,7 +1112,7 @@ let CLAIM_INDEX_TOTAL = 0
             CLAIM_INDEX_PROBLEMS.push(tag + ': noCommitReason 太短（' + reason.length + ' 字符）—— 说清「为什么这条不锚定提交」',
             )
           }
-          CLAIM_INDEX_CHECKED++
+          CLAIM_INDEX_NO_COMMIT++
           continue
         }
         if (!/^[0-9a-f]{7,40}$/.test(String(c.commit))) {
@@ -1188,7 +1217,7 @@ if (CLAIM_INDEX_PROBLEMS.length) {
   results.push({
     ok: true,
     name: '读数索引：as-of 不早于它声称的那棵树',
-    why: `已核 ${CLAIM_INDEX_CHECKED} / ${CLAIM_INDEX_TOTAL} 条，全部成立`,
+    why: `时间序已核 ${CLAIM_INDEX_CHECKED} 条 / 无提交依据 ${CLAIM_INDEX_NO_COMMIT} 条（理由已按闭集校验）/ 共 ${CLAIM_INDEX_TOTAL} 条，全部成立`,
     hints: [],
     excused: [],
   })
