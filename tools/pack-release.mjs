@@ -91,11 +91,24 @@ const RELEASE_DIRS = [
   'core', 'cli', 'mcp', 'plugin', 'install', 'tools', '.claude-plugin',
 ]
 // 目录但只收特定扩展名
+//
+// `docs` 的 extSet 里放 `.json` 不是为了「顺便多收点」：
+//   docs/releases/evidence/<版本>/manifest.json 是**发布证据包**的一部分，
+//   而释放包不携带它，等于「Release 声称证据通过独立复核、证据却不在包里」。
+//   `docs` 下除 `.md` 之外被跟踪的文件只有这一个（以及 media 的 png/mp4，
+//   它们不在这个 extSet 里，仍被排除），所以这条不会带进 4 MB 视频。
+//
+// `deep` 是逐目录的递归开关（见 walkFiltered 的注释）：
+//   scripts/ 只收根层（子目录是 __pycache__/.patchwork 这类状态副本）；
+//   docs/ 必须递归，否则 docs/releases/、docs/cli/ 会被整棵跳过 —— 这正是
+//   「证据包不在发布包里」这个缺陷的根因。
 const DIR_EXT_FILTER = {
   scripts: new Set(['.js', '.mjs', '.ps1', '.py']),
-  docs: new Set(['.md']),
+  docs: new Set(['.md', '.json']),
   examples: null, // null = 全收
 }
+// 这些子目录需要递归；其余只扫根层。
+const DIR_RECURSE = new Set(['docs', 'examples'])
 const OPTIONAL_DIRS = ['.agents'] // 目前仓库里没有；出现就自动收录，不因缺失而失败
 // 运行必需文件：任何一条缺失都让打包失败，否则会产出一个「装得上、跑不了」的包
 const RUNTIME_FILES = [
@@ -159,14 +172,15 @@ function walk(dirAbs) {
   }
 }
 
-function walkFiltered(dirAbs, extSet) {
+function walkFiltered(dirAbs, extSet, recurse) {
   for (const dirent of readdirSync(dirAbs, { withFileTypes: true })) {
     const childAbs = join(dirAbs, dirent.name)
     const childRel = relative(ROOT, childAbs).split(sep).join('/')
     if (isExcluded(childRel)) continue
     if (dirent.isDirectory()) {
-      // 只对 examples 递归；scripts/docs 只看根层（子目录是 __pycache__/.patchwork/gs 这类）
-      if (extSet === null) walkFiltered(childAbs, extSet)
+      // scripts 只看根层（子目录是 __pycache__/.patchwork/gs 这类状态副本）；
+      // docs/examples 必须递归，否则 docs/releases/evidence/ 会被整棵跳过。
+      if (extSet === null || recurse) walkFiltered(childAbs, extSet, recurse)
       continue
     }
     if (!dirent.isFile()) continue
@@ -189,7 +203,7 @@ for (const rel of RELEASE_DIRS) {
 for (const [rel, extSet] of Object.entries(DIR_EXT_FILTER)) {
   const abs = join(ROOT, rel)
   if (!existsSync(abs)) fail(1, `missing required directory: ${rel}`)
-  walkFiltered(abs, extSet)
+  walkFiltered(abs, extSet, DIR_RECURSE.has(rel))
 }
 for (const rel of OPTIONAL_DIRS) {
   const abs = join(ROOT, rel)
@@ -210,6 +224,31 @@ for (const must of MUST_HAVE) {
 }
 if (files.has('dist') || entries.some((p) => p.startsWith('dist/'))) {
   fail(1, 'self-check failed: dist/ leaked into the package')
+}
+
+// ── 证据包必须随包发布 ──
+// 曾经的缺陷：`docs` 只扫根层，于是 `docs/releases/evidence/<版本>/` 被整棵跳过，
+// 而 Release 说明里声称「证据包通过独立复核」—— **证据却不在包里**。
+// 这不是「少收几个文件」，是发布声明与产物对不上。
+// 所以这里断言：本版证据目录的四个文件必须在包里，且 manifest 的结论是 pass。
+const evRel = `docs/releases/evidence/v${version}`
+const evMust = ['baseline.md', 'test-cases.md', 'test-report.md', 'manifest.json']
+for (const name of evMust) {
+  if (!files.has(`${evRel}/${name}`)) {
+    fail(1, `self-check failed: 发布证据包不完整，缺 ${evRel}/${name}（Release 声称证据通过复核，证据就必须在包里）`)
+  }
+}
+try {
+  const evManifest = JSON.parse(readFileSync(join(ROOT, evRel, 'manifest.json'), 'utf8'))
+  if (String(evManifest.result) !== 'pass') {
+    fail(1, `self-check failed: ${evRel}/manifest.json result=${evManifest.result}，不是 pass —— 不该打包发布`)
+  }
+  if (String(evManifest.independentReview) !== 'pass') {
+    fail(1, `self-check failed: ${evRel}/manifest.json independentReview=${evManifest.independentReview}，没有独立复核签署 —— 不该打包发布`)
+  }
+} catch (e) {
+  // fail() 直接 process.exit，不会走到这里；能进 catch 的只有「读不出/不是合法 JSON」。
+  fail(1, `self-check failed: 读不出 ${evRel}/manifest.json（${String(e && e.message).split('\n')[0]}）`)
 }
 
 // ── 版本一致性提醒（不阻断：根 package.json 是唯一权威，其余由发布负责人对齐）──
