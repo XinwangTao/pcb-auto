@@ -215,8 +215,25 @@ const CASES = [
     from: '## 复跑命令\n', to: '## 复跑命令\n\n第 2 点结论成立。\n', expect: 'green' },
   { id: 'L5', why: 'r16 Q3②：画幅比 9:16 不是时刻（本项目自己的竖版画幅，控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
     from: '## 复跑命令\n', to: '## 复跑命令\n\n输出 16:9 与 9:16 两版。\n', expect: 'green' },
-  { id: 'L6', why: 'r16 Q3③：裸 9:16（无画幅语境）仍按时刻算 —— 这是决策，不是疏忽', file: 'docs/releases/evidence/v1.3.0/test-report.md',
-    from: '## 复跑命令\n', to: '## 复跑命令\n\n于 9:16 完成。\n', expect: 'red' },
+  // r17 起画幅比改 **token 白名单**：'9:16' 字面量就是比例，与上下文无关，所以无条件放行。
+  // （r16 时是「无语境就判红」，r17 改成白名单后两者一致 —— 比例词不再需要语境证明自己。）
+  { id: 'L6', why: 'r17：裸 9:16 按比例白名单放行（与上下文无关）—— 决策记录，防被误改回行级判定', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n于 9:16 完成。\n', expect: 'green' },
+  // ── 第 17 轮：画幅比豁免必须是 token 级（行级会被「输出/比例」两字触发）──
+  { id: 'M1', why: 'r17 A-1：实测句旁写「输出」不能豁免 20:00', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n输出与索引一致，实测于 20:00。\n', expect: 'red' },
+  { id: 'M2', why: 'r17 A-1：实测句旁写「比例」不能豁免 20:00', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n比例正常，实测于 20:00。\n', expect: 'red' },
+  { id: 'M3', why: 'r17 A-1：同行既有比例 9:16 又有真时刻 20:00，时刻仍须红', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n输出画幅 9:16，实测于 20:00。\n', expect: 'red' },
+  { id: 'M4', why: 'r17 Q1：于 20点 实测（不带「分」）必须红 —— 上一版为避开序数把它漏了', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n于 20点 实测。\n', expect: 'red' },
+
+  // 控制组：比例 token 与序数必须绿
+  { id: 'M5', why: 'r17 控制组：出片 9:16 是比例不是时刻', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n出片覆盖 9:16。\n', expect: 'green' },
+  { id: 'M6', why: 'r17 控制组：两点建议是序数不是时刻', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n有两点建议。\n', expect: 'green' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',
