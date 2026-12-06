@@ -35,6 +35,7 @@
  * | v13 | 索引成了真源，但正文仍能复述 as-of/提交（改回事故值、换成别的树、斜杠日期、裸 sha 全 PASS）；且契约 1 可被「改写行形态 + 删条目」双向静默绕过 | 契约 5 扩到**整篇正文**并按 token 形状判（引用必须显式标注 `sha256` 或「不是本版读数」）；契约 1 改「编号从 T1 连续」+ 契约 1b「表行条数 == 索引条目数」；契约 5b 围栏必须成对 |
  * | v14 | 上一版给「引述/不是本版读数」开了豁免 → **贴两个字就能让任意错误事实通过**（同一注入在上一版是无条件红，属**净削弱**）；且索引解析只取第一个「## 读数索引」，文末再放一个就整段不受检 | 契约 5 改**零例外**（正文禁一切时间/hash token，E1 哈希与引述时刻移入索引的结构化字段）；契约 6 断言全文恰好 1 个索引节 / 1 个含 claims 的 json 块 |
  * | v15 | 「零例外」声明不成立：大写/混合大小写 hex、**全数字的真实提交缩写**（本仓库 230 个提交里 8 个 7 位缩写不含 a–f）、中文时刻「20点00分」、12 小时制「8:00 PM」全部绕过；且 `negativeSamples` 无任何校验、可静默删除 | 规则改大小写不敏感 + 全数字按 hash 算（除紧跟单位词的计数）+ 中文/12 小时时刻；新增契约 7 把 E1 三个哈希**现算**核对；产物 sha12 迁入索引 `artifacts` 结构 |
+ * | v16 | 把产物 sha12 搬进 `artifacts` 之后**没人验它**，于是我把 `scripts/preflight.mjs` 的哈希挂在了 `test/cli-contract.mjs` 名下（**值真名假**，读者现算必然对不上）；且收紧时刻规则时新引入三处误伤（「第 2 点」「9:16 画幅」「耗时 2:17」） | 新增契约 7b：`artifacts` 的 file 必须存在且 sha256_12 **现算核对**、id 从 A1 连续；`name` 拆成 `file`+`note`（可机械解析）；中文时刻要求带「分」并排除序数、画幅比按语境豁免 |
  * 一句话总结：**一个检查在没被攻击过之前，不要相信它。**
  *
  * ## 已知限制（明确记录，不当成已解决）
@@ -66,7 +67,12 @@
  *      不误伤计数（「1234567 个文件」）。如果有人把提交 sha 写成「5417953 个」，会漏 ——
  *      但那已经不是「引用提交」的写法了。
  *    - 纯字母 token（无数字，如 defaced）按英文词放行。
- *    - 大写十六进制**算** hash（大小写不敏感），所以产物 sha12（30CBAC29A8FC）也必须进索引。
+ *    - 大写十六进制**算** hash（大小写不敏感），所以产物 sha12 也必须进索引（见 `artifacts`）。
+ *    - 三类**已知假红**，都是为了不误伤而有意留下的口子，改之前先读这段：
+ *      ① 中文时刻要求带「分/点半/点整」且排除「第 N 点」（否则「第 2 点结论」会假红）；
+ *      ② 形如 `9:16` 的比例在同一行出现画幅语境词（画幅/比例/输出/竖版…）时豁免；
+ *      ③ 全数字 token 紧跟单位词时按计数放行 —— 反过来的漏点是「把 sha 写成 5417953 个」，
+ *         但那已经不是引用提交的写法。
  * * 结论：它能挡住「同一事实多个值」「结论被说反」「as-of 与数字不同源」
  * 「as-of 早于它声称的那棵树」这几类**机械可判**的错，
  * 挡不住刻意绕过文字规则的造假 —— 那种要靠人复核（`## 独立复核` 那一栏存在的理由）。
@@ -1023,7 +1029,17 @@ let CLAIM_INDEX_TOTAL = 0
          *   - 12 小时制（『8:00 PM』『下午 3:00』）
          * 第 15 轮复核实测：中文时刻与 12 小时制都能绕过只认 hh:mm 的旧规则。
          */
-        const TIMELIKE = /20\d\d[-\/]\d\d[-\/]\d\d[T ]\d\d:\d\d(?::\d\d)?|(?<![0-9])\d{1,2}:\d\d(?::\d\d)?(?![0-9])|\d{1,2}\s*[点时](?:\s*\d{1,2}\s*分)?|\d{1,2}:\d\d\s*(?:AM|PM|am|pm|上午|下午)/g
+        /*
+         * 第 16 轮复核抓了三个**新误伤**，都是本仓库高频写法：
+         *   ① ' + '第 2 点结论' + ' —— 序数被当成中文时刻；
+         *   ② ' + '9:16' + ' —— **本项目自己的竖版画幅比**，被 hh:mm 规则命中；
+         *   ③ ' + '耗时 2:17' + ' —— m:ss 时长。这条**保留判红**（它确实是一条测量事实，
+         *      应写「见索引」或写秒数），但错误提示要说清，别让人以为是 bug。
+         * 修法：中文时刻要求带「分/点整/点半」且排除「第 N 点」；画幅比按语境（画幅/比例/aspect 等）豁免。
+         */
+        const TIMELIKE = /20\d\d[-\/]\d\d[-\/]\d\d[T ]\d\d:\d\d(?::\d\d)?|(?<![0-9])\d{1,2}:\d\d(?::\d\d)?(?![0-9])|(?<!第\s*)\d{1,2}\s*点(?:\s*\d{1,2}\s*分|半|整)|\d{1,2}:\d\d\s*(?:AM|PM|am|pm|上午|下午)/g
+        // 画幅比豁免语境：这一行在说画面比例，不是时刻
+        const ASPECT_CTX = /画幅|比例|宽高比|aspect|出片|出图|输出|竖版|横版|横屏|竖屏|分辨率|两版|版式/
         const offenders = []
         let inFence3 = false
         let inIdx = false
@@ -1041,7 +1057,10 @@ let CLAIM_INDEX_TOTAL = 0
           if (inIdx) return
           if (/^\|\s*(?:v|R)\d+\s*\|/.test(line)) return
 
-          const times = [...line.matchAll(TIMELIKE)].map((m) => m[0].trim())
+          const times = [...line.matchAll(TIMELIKE)]
+            .map((m) => m[0].trim())
+            // 形如 9:16 / 4:3 且本行在讲画幅比 → 不是时刻
+            .filter((x) => !(/^\d{1,2}:\d{2}$/.test(x) && ASPECT_CTX.test(line)))
           const hexes = [...line.matchAll(HEXLIKE)]
             .map((m) => ({ s: m[0], after: line.slice(m.index + m[0].length) }))
             .filter((x) => {
@@ -1109,6 +1128,49 @@ let CLAIM_INDEX_TOTAL = 0
         ).length
         if (claimBlocks !== 1) {
           CLAIM_INDEX_PROBLEMS.push(`全文含 "claims" 的 json 代码块有 ${claimBlocks} 个，必须恰好 1 个 —— 同契约 6`)
+        }
+      }
+
+      /*
+       * ── 契约 7b：`artifacts` 里的哈希必须能现算，且 file 必须存在 ──
+       *
+       * 第 16 轮复核 A-1：上一版把 8 处产物 sha12 从散文搬进 `artifacts`，
+       * 然后**没有任何东西校验它** —— 于是我把 `scripts/preflight.mjs` 的哈希
+       * 挂在了 `test/cli-contract.mjs` 名下（值是真值、名字是假名），
+       * 读者照 A3 去现算必然对不上。**这正是 negativeSamples 上一轮的位置。**
+       *
+       * 修法：逐条现算 sha256_12 并与索引比对；`file` 必须存在（存在才能现算，
+       * 也就杜绝了「名字与值错配」）；`id` 必须是 A1..An 连续无断号。
+       */
+      {
+        const arts = Array.isArray(r.artifacts) ? r.artifacts : []
+        if (!arts.length) {
+          CLAIM_INDEX_PROBLEMS.push('读数索引缺 artifacts —— 证据正文里的产物 sha256_12（fabcheck / verify-delivery 等）必须有结构化出处')
+        } else {
+          const sha12 = (buf) => createHash('sha256').update(buf).digest('hex').slice(0, 12)
+          const ids = arts.map((a) => String(a && a.id)).sort()
+          const want = arts.map((_, i) => 'A' + (i + 1))
+          if (JSON.stringify(ids) !== JSON.stringify(want)) {
+            CLAIM_INDEX_PROBLEMS.push('artifacts 的 id 必须是从 A1 起连续的（现为 ' + ids.join(',') + '）—— 断了号说明有条被删了')
+          }
+          for (const a of arts) {
+            const tag = 'artifacts[' + String(a && a.id) + ']'
+            const file = String((a && a.file) || '')
+            if (!file) {
+              CLAIM_INDEX_PROBLEMS.push(tag + ' 缺 file 字段 —— 名称与哈希错配过一次，必须有可机械解析的文件名')
+              continue
+            }
+            const abs = join(ROOT, file)
+            if (!existsSync(abs)) {
+              CLAIM_INDEX_PROBLEMS.push(tag + ' 的 file「' + file + '」不存在 —— 无法现算，也就无法核对它的 sha256_12')
+              continue
+            }
+            const got = String((a && a.sha256_12) || '').trim()
+            const now = sha12(readFileSync(abs))
+            if (got.toLowerCase() !== now) {
+              CLAIM_INDEX_PROBLEMS.push(tag + ' 的 sha256_12 与现算不符（' + file + ' 现算 ' + now + '，索引写 ' + got + '）')
+            }
+          }
         }
       }
 

@@ -202,6 +202,21 @@ const CASES = [
     from: '## 复跑命令\n', to: '## 复跑命令\n\n共 1234567 个文件。\n', expect: 'green' },
   { id: 'K9', why: 'r15 控制组：defaced 是英文词不是 hash', file: 'docs/releases/evidence/v1.3.0/test-report.md',
     from: '## 复跑命令\n', to: '## 复跑命令\n\ndefaced 是个英文词。\n', expect: 'green' },
+  // ── 第 16 轮：artifacts 现算（A3 名称/值错配）+ 三处新误伤回归 ──
+  { id: 'L1', why: 'r16 A-1：artifacts 里 A3 的 file 指错（值真名假，现算必然对不上）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '"file": "scripts/preflight.mjs"', to: '"file": "test/cli-contract.mjs"', expect: 'red' },
+  { id: 'L2', why: 'r16 Q2：artifacts sha256_12 改全 0', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '"sha256_12": "30CBAC29A8FC"', to: '"sha256_12": "000000000000"', expect: 'red' },
+  { id: 'L3', why: 'r16 Q2：artifacts 加一条不存在的文件', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '"id": "A3"', to: '"id": "A3" }, { "id": "A9", "file": "no-such-file.js", "note": "x", "sha256_12": "000000000000"', expect: 'red' },
+
+  // 三处新误伤的回归（这些必须保持绿，否则闸门会把人逼疯）
+  { id: 'L4', why: 'r16 Q3①：中文序数「第 2 点」不是时刻（控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n第 2 点结论成立。\n', expect: 'green' },
+  { id: 'L5', why: 'r16 Q3②：画幅比 9:16 不是时刻（本项目自己的竖版画幅，控制组）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n输出 16:9 与 9:16 两版。\n', expect: 'green' },
+  { id: 'L6', why: 'r16 Q3③：裸 9:16（无画幅语境）仍按时刻算 —— 这是决策，不是疏忽', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '## 复跑命令\n', to: '## 复跑命令\n\n于 9:16 完成。\n', expect: 'red' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',

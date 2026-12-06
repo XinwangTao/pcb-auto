@@ -14,7 +14,7 @@
 |---|---|---|---|
 | T1 | pass | **内容定稿提交的干净树** `npm test` 本身即含本闸门，整套退出 0；单跑 `node test/syntax-gate.mjs` → `SYNTAX=PASS 381 个有可检语法的文件全部通过（3 个警告）`，另 **440** 个文件无可检语法未解析（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T1**；提交基准见「复跑命令」最后一行）| 分母 **381** = 真被解析的文件数；另有 **440** 个 `.md/.json/.csv` 未解析，**不算通过**。（这两个数是同一份清单的两半，必须互补：381 + 440 = 该树全部受跟踪文件） |
 | T2 | pass | **内容定稿提交的干净树** `node test/doc-links.mjs` → `DOC-LINKS=PASS`：全部本地链接都指向存在的文件（99 个已跟踪 md）；**链接条数不在此写死** —— 文档每次增删一个链接它就变，复跑以当时输出为准；`node test/doc-refs.mjs` → `DOCREFS=PASS 发布文档 121 处引用有效（16 处核对了内容锚点）`；`node test/doc-anchors.mjs` → `DOC-ANCHORS=PASS 26 个符号全部覆盖，409 处引用无一越界`；三条退出码均 0（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T2**） | 只覆盖已跟踪 md；三个分母都给了时刻 |
-| T3 | pass | **干净树** `node test/cli-contract.mjs` → `CONTRACT=PASS 25 项全过（0 跳过）`，退出 0（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T3**）。**兑现了一次真实修复**：第一版断言「无 EDA 时恰好 1 个阻塞项」，在干净树里红了 —— 没有 `npm install` 的 clone 缺 acorn/eslint-scope，doctor 正确地多报一条阻塞项，于是 `blockerCount=2`。断言改成「退出 1、EDA 在阻塞项里、每个阻塞项都给出做法」，并在主工作树注入回归（把 EDA 的 blocker 降级成 warn）证明它**仍然会红**：`CONTRACT=FAIL 23 过 / 2 失败`，还原后 byte 级一致（sha256_12 （见索引 A3） 前后相同）→ 复跑 PASS | 25 个 `check()`；负样本三类（大小写 / `__proto__`·`constructor`·`toString` / 注入回归）都在 |
+| T3 | pass | **干净树** `node test/cli-contract.mjs` → `CONTRACT=PASS 25 项全过（0 跳过）`，退出 0（内容定稿提交的干净 worktree 实测；**as-of 与被测提交见索引 T3**）。**兑现了一次真实修复**：第一版断言「无 EDA 时恰好 1 个阻塞项」，在干净树里红了 —— 没有 `npm install` 的 clone 缺 acorn/eslint-scope，doctor 正确地多报一条阻塞项，于是 `blockerCount=2`。断言改成「退出 1、EDA 在阻塞项里、每个阻塞项都给出做法」，并在主工作树注入回归（把 EDA 的 blocker 降级成 warn）证明它**仍然会红**：`CONTRACT=FAIL 23 过 / 2 失败`，还原后 byte 级一致（被改文件的 sha256_12 与还原值**见索引 A3**，前后相同）→ 复跑 PASS | 25 个 `check()`；负样本三类（大小写 / `__proto__`·`constructor`·`toString` / 注入回归）都在 |
 | T4 | pass | **干净树** `node test/plugin-harness.mjs` → `PLUGIN=PASS 10 项全过`（55 s 量级） | 用加载器钩子替换 DSH 专有 import；被测 `plugin/index.js` 未被测试改写 |
 | T5 | pass | **干净树** `node test/mutants.mjs` → `MUTANTS=PASS 16/16 命中 · 覆盖判据 15 / 共 72（20.8%）· 未命中 0`，`fabcheck` 的 sha256_12 **见索引 A1**（**as-of 见索引 T5**） | 20.8 % 的分母是 fabcheck 的 72 个注册判据；覆盖只统计真的在突变输出里出现的 id |
 | T6 | pass | **干净 worktree（当时 HEAD 与 as-of 见索引 T6；本文件随后只改了文字与 as-of，未改任何被测脚本）+ 真实语料**（`out/` 与 `video/out` 以 junction 挂入），脚本用**本版提交里的** `verify-delivery.ps1`（sha256_12 **见索引 A2**，全文无 `brief`）：`pwsh -NoProfile -File verify-delivery.ps1 -SkipCensus` → 退出 0，`VERDICT=PASS`，**PASS 18 / INFO 12 / WARN 3 / FAIL 0 / ERROR 0，另 1 项 SKIP**（SKIP 就是被跳过的普查），耗时 66 s（**as-of 见索引 T6**）。WARN 3 条是「同名键不同义」，不是证据矛盾 | **必须带 `-SkipCensus`**：不带它脚本会重跑普查并**重写入库的 `out/_probe/fab-census.json`**，等于验证动作改掉被测证据；带上它则读磁盘上「上一次」的 JSON —— 而作者语料是**活的**（并行构建在跑），所以本行 INFO 里的普查口径（163 目录 / 116 可打样，来自磁盘上另一会话写下的 JSON —— **不是本版读数**，它的时刻见索引 T6 的引述说明）是**那份 JSON 的读数**，与发布冻结快照 159/114/45 是两个不同时刻的测量，后者 as-of 见索引 T7，各自带 as-of，不可混引。裸 clone 缺这两类语料 → 同一命令给 `VERDICT=NOSAMPLE` + 退出 2（没法判定，不是通过）。不带 `-SkipCensus` 时同一树给 PASS 19（普查那项从 SKIP 变 PASS），差 1 项可解释 |
@@ -117,9 +117,9 @@ T7 的读数取自**随本版入库的** `out/_probe/fab-census.json`，它自�
   "schemaVersion": 3,
   "_note": "artifacts = 被测产物的 sha256_12。正文里不直接写这些哈希（零例外规则），只写『见索引 A<n>』。",
   "artifacts": [
-    { "id": "A1", "name": "scripts/fabcheck.js", "sha256_12": "30CBAC29A8FC" },
-    { "id": "A2", "name": "verify-delivery.ps1", "sha256_12": "0FB4D195F6EF" },
-    { "id": "A3", "name": "test/cli-contract.mjs（注入还原后核对的字节一致）", "sha256_12": "7DED5C692119" }
+    { "id": "A1", "file": "scripts/fabcheck.js", "note": "fabcheck 本体", "sha256_12": "30CBAC29A8FC" },
+    { "id": "A2", "file": "verify-delivery.ps1", "note": "交付一致性脚本", "sha256_12": "0FB4D195F6EF" },
+    { "id": "A3", "file": "scripts/preflight.mjs", "note": "T3 注入回归时被改的那个文件（把 EDA 的 blocker 降级成 warn），还原后字节一致", "sha256_12": "7DED5C692119" }
   ],
   "negativeSamples": [
     {
