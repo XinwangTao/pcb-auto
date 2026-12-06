@@ -29,7 +29,14 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
+      # `fetch-depth: 0` 是**必要的，不是顺手加的**。
+      # `numbers-consistency` 有一条判据要核对「证据里的 as-of 是否晚于它声称实测的那个提交」，
+      # 这需要能解析历史提交的时刻。默认 `fetch-depth: 1` 只取一个提交，
+      # 那条判据在 CI 上就**只能核 0 条**（会如实打印「N 条未核」而不是假绿，但等于没检查）。
+      # 取全历史让这条判据在 CI 上真正生效。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:

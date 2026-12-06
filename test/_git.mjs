@@ -179,3 +179,79 @@ export function untrackedFileLines(args, opts = {}) {
   }
   return []
 }
+
+/* ───────────────────── 可选探测：允许失败的 git 查询 ───────────────────── */
+
+/**
+ * 跑一条 **允许失败** 的 git 查询，返回 `{ok, out}` 而不是退出。
+ *
+ * ## 为什么不直接用 `gitLines`
+ *
+ * `gitLines` 的约定是「查不出来 = 环境问题 = 退 2」。这对 `ls-files` 是对的：
+ * 枚举不出文件就不可能给出任何有意义的结论。
+ *
+ * 但有一类查询**失败是正常结果**，最典型的是「解析某个提交是否存在」：
+ *   - 在**浅克隆**里（`actions/checkout` 默认 `fetch-depth: 1`），只有一个提交，
+ *     `git log -1 <别的sha>` 必然失败 —— 这是 runner 的正常状态，不是环境坏了；
+ *   - 引用了一个**不存在或被改写**的 sha —— 这才是真问题，但也要由调用方
+ *     带着上下文去报，而不是在这里统一退 2。
+ *
+ * 所以这里把结果交回调用方。**约定：`ok:false` 绝不允许被静默当成「通过」** ——
+ * 调用方必须显式决定「这算问题」还是「这算没法测并说出来」。
+ *
+ * @param {string[]} args
+ * @param {object}   [opts] 透传 `root` / `maxBuffer`
+ * @returns {{ok: boolean, out: string, err: string}}
+ */
+export function gitProbe(args, opts = {}) {
+  const { root, maxBuffer = 16 << 20 } = opts
+  try {
+    const out = execFileSync(GIT, args, {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    return { ok: true, out, err: '' }
+  } catch (e) {
+    if (e && e.code === 'ENOENT') {
+      bail('找不到 git 可执行文件（spawnSync git ENOENT）。')
+    }
+    const err = e && e.stderr ? String(e.stderr).trim().split('\n')[0] : ''
+    return { ok: false, out: '', err: err || String(e && e.message).split('\n')[0] || '' }
+  }
+}
+
+/**
+ * 这个仓库是不是**浅克隆**。
+ *
+ * 用来区分两件完全不同的事：
+ *   「查不到提交 X」是因为浅克隆（正常，只能说没法测）
+ *   「查不到提交 X」是因为那个 sha 根本不存在（真问题）
+ *
+ * 不区分的话，要么在 CI 上必假红（`actions/checkout` 默认 depth=1），
+ * 要么只能干脆不检查 —— 前者训练人忽略 CI，后者等于没这道闸门。
+ *
+ * @returns {boolean|null} null = 问不出来
+ */
+export function gitIsShallow() {
+  const r = gitProbe(['rev-parse', '--is-shallow-repository'])
+  if (!r.ok) return null
+  const v = r.out.trim()
+  if (v === 'true') return true
+  if (v === 'false') return false
+  return null
+}
+
+/**
+ * 某个提交的提交时刻（毫秒）。取不到返回 `null`，由调用方决定怎么处置。
+ *
+ * @param {string} sha
+ * @returns {number|null}
+ */
+export function gitCommitTimeMs(sha) {
+  const r = gitProbe(['log', '-1', '--format=%cI', sha])
+  if (!r.ok) return null
+  const t = Date.parse(r.out.trim())
+  return Number.isNaN(t) ? null : t
+}

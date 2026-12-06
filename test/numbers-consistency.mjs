@@ -24,7 +24,13 @@
  * | v2 | 漏百分比。README `71.7`→`73.1` 仍 PASS | 占比也钉，且必须 = 该入口写的 分子÷分母 |
  * | v3 | 「同行」不够：不要求紧邻，任何带数字的散文都能替主表背书 | 中文/表格 **strict**（关键词紧贴数字）；英文长句 **line**（整行，否则正确写法被判红）；权威总表 **frozen 逐字冻结** |
  * | v4 | 只「要求现值在场」，**不禁止同入口同时写冲突旧值**；`need` 漏 blocked/占比/sha；`AGENTS.md` 不在范围内 | 新增 **forbid**：旧值出现在「当期语境」里就红（历史语境豁免）；补齐 `need`；加上 `AGENTS.md` |
- *
+ * | v5 | 整行豁免可被「往后追加现值」绕过 | 豁免改为「显式 allowlist **且** 行内有过去时/引述证据」 |
+ * | v6 | 发布证据本身不受检；`blocker_ids` 无逐项断言；未来 as-of 能混过 | 三个洞各补一条检查 |
+ * | v7 | 否定语境（把结论说反）与「N 组判据」无人核对 | 加否定语境检查、加判据组数检查 |
+ * | v8 | 引述他人证据与「把旧值当现值」无法区分 | 必须显式写成「不是本版读数」才放行 |
+ * | v9 | 文件行数手抄（93 vs 97 / 151 vs 153） | 行数纳入闸门（可机械核对） |
+ * | v10 | 用例数、链接数手抄（26 vs 28 / 245 vs 246） | 手抄计数纳入闸门；证据里改为「以复跑输出为准」 |
+ * | v11 | ① 点名不存在的文件写行数 → `null` 静默跳过；② as-of 早于它声称实测的那棵树（物理不可能但完全在过去，「不许未来时间」拦不住） | ① 读不到文件本身变成问题；② 新增「as-of 必须 ≥ 该提交时刻」，浅克隆下如实打印「N 条未核」而不是假绿 | *
  * 一句话总结：**一个检查在没被攻击过之前，不要相信它。**
  *
  * ## 已知限制（明确记录，不当成已解决）
@@ -38,8 +44,13 @@
  * 3. **不校验散文里数字之外的语义**（例如「环比上升」其实是下降）。
  * 4. 它信任 `package.json` 的 `scripts.test` 是闸门的真源；若有人把闸门挂在别处，
  *    这里的「闸门条数」检查就失去意义。
+ * 5. **「as-of 晚于所声称的提交」在浅克隆里只能核一部分**。`git log -1 <sha>` 需要历史；
+ *    `actions/checkout` 默认 `fetch-depth: 1`。所以那一项在浅克隆上会打印
+ *    「另有 N 条未核」——**那是「没法核」，不是「核过了」**。CI 已改成 `fetch-depth: 0`
+ *    让它真正生效；但在任何浅克隆里跑本闸门，这一项都是部分覆盖的。
  *
- * 结论：它能挡住「同一事实多个值」「结论被说反」「as-of 与数字不同源」这三类**机械可判**的错，
+ * 结论：它能挡住「同一事实多个值」「结论被说反」「as-of 与数字不同源」
+ * 「as-of 早于它声称的那棵树」这几类**机械可判**的错，
  * 挡不住刻意绕过文字规则的造假 —— 那种要靠人复核（`## 独立复核` 那一栏存在的理由）。
  *
  * ## 退出码
@@ -55,7 +66,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { gitLines } from './_git.mjs'
+import { gitLines, gitCommitTimeMs, gitIsShallow } from './_git.mjs'
 
 const ROOT = resolve(join(dirname(fileURLToPath(import.meta.url)), '..'))
 
@@ -635,12 +646,22 @@ if (actualGateCount) {
  * 所以规则是「体积不在文档里写死，只链接 docs/MEASUREMENTS.md」。
  * ──────────────────────────────────────────────────────────────── */
 const FILE_LINE_PROBLEMS = []
-const lineCountOf = (rel) => {
+/*
+ * 行数解析：**文件读不到就报问题，不许返回 null 静默跳过。**
+ *
+ * 这条是被自己打穿出来的（v1.3.0 第 10 轮复核的 B 类）：原先 `catch { return null }`，
+ * 于是文档里写「`does-not-exist.md` 42 行」时，`real === null` → 不比较 → PASS。
+ * 换句话说，**只要点名一个不存在的文件，这条检查就形同不存在**。
+ * 这和「读不到输入时保持沉默的检查不是检查」是同一条规矩。
+ *
+ * 所以这里把「读不到」本身变成一个**问题**返回，而不是 null。
+ */
+const lineCountOrProblem = (rel) => {
   try {
-    // 「行数」按 wc -l 语义：末尾那个换行不算额外一行。
-    return readFileSync(join(ROOT, rel), 'utf8').replace(/\n$/, '').split('\n').length
-  } catch {
-    return null
+    return { lines: readFileSync(join(ROOT, rel), 'utf8').replace(/\n$/, '').split('\n').length }
+  } catch (e) {
+    const reason = e && e.code === 'ENOENT' ? '文件不存在' : String(e && e.message).split('\n')[0]
+    return { problem: `文档声称行数的文件 \`${rel}\` 读不到（${reason}）—— 写了行数就必须是真实存在的文件` }
   }
 }
 // 注意两件事，都踩过：
@@ -649,6 +670,33 @@ const lineCountOf = (rel) => {
 //      如果外面再包一个 catch 吞掉，这项检查就会**静默变成空转** —— 那正是本闸门要防的病。
 //      所以这里不做 try/catch 兜底：枚举不出文件就让 _git.mjs 按它自己的约定退 2。
 const trackedForLines = gitLines(['ls-files'])
+
+/*
+ * 文件名解析：文档里常写**裸文件名**（`SKILL.md`）而不是全路径
+ * （`.agents/skills/pcb-auto/SKILL.md`）。直接 `join(ROOT, 'SKILL.md')` 会读不到，
+ * 于是被判成「文件不存在」—— 这是我修上一个洞（null 静默跳过）时立刻引入的**误报**。
+ *
+ * 所以：先按原样找；找不到就按**文件名**在已跟踪文件里找。
+ *   - 恰好 1 个候选 → 用那个全路径；
+ *   - 0 个 或 ≥2 个 → 报问题（歧义必须说出来，不能随手挑一个）。
+ */
+const byBasename = new Map()
+for (const f of trackedForLines) {
+  const base = f.split('/').pop()
+  if (!byBasename.has(base)) byBasename.set(base, [])
+  byBasename.get(base).push(f)
+}
+const resolveDocPath = (rel) => {
+  const asIs = String(rel).replace(/^\.\//, '')
+  if (existsSync(join(ROOT, asIs))) return { path: asIs }
+  const cands = byBasename.get(asIs.split('/').pop()) || []
+  if (cands.length === 1) return { path: cands[0] }
+  if (cands.length === 0) return { problem: `文档点名的文件 \`${rel}\` 在仓库里找不到（既不按路径、也不按文件名匹配）` }
+  return {
+    problem: `文档只写了 \`${rel}\`，但仓库里有 ${cands.length} 个同名文件（${cands.slice(0, 3).join('、')}…）—— 指代不明，无法核对行数`,
+  }
+}
+
 {
   for (const s of SURFACES) {
     const absLine = join(ROOT, s.rel)
@@ -658,25 +706,42 @@ const trackedForLines = gitLines(['ls-files'])
       //   `SKILL.md` 97 行      → 核 97
       //   153 行 `AGENTS.md`    → 核 153
       //
-      // 距离必须**很近**（≤4 个字符，即只允许「（」「~」「 」这类间隔）。
-      // 放宽到 12 时踩过一次误报：AGENTS.md 写
+      // 距离必须**很近**。放宽到 12 时踩过一次误报：AGENTS.md 写
       //   在 `plugin/` 旁边加一个 ~100 行的薄壳，从 `core/ops.mjs` 转发
       // 其中 100 指的是「薄壳」，`core/ops.mjs` 只是同一行里提到的转发来源，
       // 却被判成「ops.mjs 有 100 行，实测 1242 行」。**闸门误报比漏报更快让人关掉它。**
+      //
+      // 正向允许「实为 / 是 / 有 / ~ / （」这几种间隔（≤4 字符）；
+      // 反向只允许空白或「（」「~」—— **不能允许「、」**：
+      //   「`SKILL.md` 实为 97 行、`AGENTS.md` 实为 153 行」
+      // 里的 `、` 表示换到下一个条目，若允许它，97 会被算到 AGENTS.md 头上（误报）。
       for (const m of l.matchAll(/`([^`]+?\.(?:md|mjs|js|ps1|json))`[^\n]{0,4}?(\d+)\s*行/g)) {
         const rel = m[1]
         const claimed = Number(m[2])
-        const real = lineCountOf(rel)
-        if (real !== null && real !== claimed) {
-          FILE_LINE_PROBLEMS.push(`${s.name} 写「${rel} 有 ${claimed} 行」，实测 ${real} 行`)
+        const res = resolveDocPath(rel)
+        if (res.problem) {
+          FILE_LINE_PROBLEMS.push(`${s.name}: ${res.problem}`)
+          continue
+        }
+        const r = lineCountOrProblem(res.path)
+        if (r.problem) FILE_LINE_PROBLEMS.push(`${s.name}: ${r.problem}`)
+        else if (r.lines !== claimed) {
+          FILE_LINE_PROBLEMS.push(`${s.name} 写「${rel} 有 ${claimed} 行」，实测 ${r.lines} 行`)
         }
       }
-      for (const m of l.matchAll(/(\d+)\s*行[^\n]{0,2}?`([^`]+?\.(?:md|mjs|js|ps1|json))`/g)) {
+      // 反向：N 行 + 文件名。间隔只许空白/「（」「~」「_」这类，不许列表分隔符。
+      for (const m of l.matchAll(/(\d+)\s*行[\s（(~]{0,2}`([^`]+?\.(?:md|mjs|js|ps1|json))`/g)) {
         const claimed = Number(m[1])
         const rel = m[2]
-        const real = lineCountOf(rel)
-        if (real !== null && real !== claimed) {
-          FILE_LINE_PROBLEMS.push(`${s.name} 写「${rel} 有 ${claimed} 行」，实测 ${real} 行`)
+        const res = resolveDocPath(rel)
+        if (res.problem) {
+          FILE_LINE_PROBLEMS.push(`${s.name}: ${res.problem}`)
+          continue
+        }
+        const r = lineCountOrProblem(res.path)
+        if (r.problem) FILE_LINE_PROBLEMS.push(`${s.name}: ${r.problem}`)
+        else if (r.lines !== claimed) {
+          FILE_LINE_PROBLEMS.push(`${s.name} 写「${rel} 有 ${claimed} 行」，实测 ${r.lines} 行`)
         }
       }
     }
@@ -710,6 +775,73 @@ if (asOfProblems.length) {
   })
 } else {
   results.push({ ok: true, name: 'as-of 合理性（不许未来时间）', why: '一致', hints: [], excused: [] })
+}
+
+/* ────────────────────────────────────────────────────────────────
+ * ⑦ **as-of 必须晚于它所声称的那个提交**。
+ *
+ * 这是我自己在 v1.3.0 里犯过**两次**的错，而且两次都通过了当时所有的闸门：
+ *
+ *   - 证据写「2026-12-06T01:58:56（`4ea9708` 的干净 worktree 实测）」，
+ *     而 `4ea9708` 的提交时刻是 02:01:45 —— 那棵树在 01:58:56 还不存在。
+ *   - 更早一次：T6 的 as-of 挂在「写入了入库快照」上，而那份快照的时间戳在 T6 结束之后。
+ *
+ * 共同点：**数字对、时间错**。而「不许未来时间」那条只拦「晚于现在」，
+ * 拦不住「早于它所声称的那棵树」——后者在物理上同样不可能，却完全在「过去」。
+ *
+ * 这条判据是机械可算的：文档里同时出现「`<sha>`」和 as-of 时，只要那行在声称
+ * 「在这棵树上实测」，就必须有 `asOf >= commitTime(sha)`。
+ *
+ * ## 浅克隆怎么办
+ *
+ * `actions/checkout` 默认 `fetch-depth: 1`，runner 上只有一个提交，
+ * 拿不到历史提交的时刻。若把「取不到」当成「不通过」，CI 会**必假红**；
+ * 若静默跳过，在这条判据上等于没检查。所以：
+ *   - 浅克隆 → **打印被跳过的问题数**，不判红（明确说「没法核」而不是「核过了」）；
+ *   - 非浅克隆却取不到某个 sha → **红**：那个提交要么不存在，要么被改写过。
+ * ──────────────────────────────────────────────────────────────── */
+const ASOF_COMMIT_PROBLEMS = []
+const ASOF_COMMIT_SKIPPED = []
+{
+  const shallow = gitIsShallow()
+  // 「这一行在声称在某棵树上实测」的措辞。放宽会误伤（散文里随便提到一个 sha），
+  // 收紧会漏 —— 所以只认这几个明确的、我自己真实用过的说法。
+  const CLAIMS_ON_TREE = /实测|测于|量于|当时 HEAD/
+  for (const s of SURFACES) {
+    const absA = join(ROOT, s.rel)
+    if (!existsSync(absA)) continue
+    const lines = readFileSync(absA, 'utf8').split('\n')
+    lines.forEach((l, i) => {
+      if (!CLAIMS_ON_TREE.test(l)) return
+      const shas = [...l.matchAll(/`([0-9a-f]{7,40})`/g)].map((m) => m[1])
+      const stamps = [...l.matchAll(/20\d\d-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:[+-]\d\d:\d\d|Z)/g)].map((m) => m[0])
+      if (!shas.length || !stamps.length) return
+      for (const sha of new Set(shas)) {
+        const ct = gitCommitTimeMs(sha)
+        if (ct === null) {
+          if (shallow === true) {
+            ASOF_COMMIT_SKIPPED.push(`${s.name}:${i + 1} 提交 ${sha}（浅克隆里取不到时刻，本项无法核）`)
+          } else {
+            ASOF_COMMIT_PROBLEMS.push(
+              `${s.name}:${i + 1} 引用了提交 ${sha}，但 ${shallow === null ? 'git 查不出它是否存在' : '本仓库里找不到这个提交'} —— 要么 sha 写错，要么历史被改写`,
+            )
+          }
+          continue
+        }
+        for (const st of new Set(stamps)) {
+          const ms = Date.parse(st) // 这里的 stamps 正则已强制带时区，可安全 parse
+          if (Number.isNaN(ms)) continue
+          // 允许 2 秒的时钟/精度误差；再早就是物理上不可能
+          if (ms + 2000 < ct) {
+            const delta = Math.round((ct - ms) / 1000)
+            ASOF_COMMIT_PROBLEMS.push(
+              `${s.name}:${i + 1} as-of ${st} 早于它声称的提交 ${sha}（该提交时刻 ${new Date(ct).toISOString()}，早了 ${delta}s）—— 那棵树当时还不存在`,
+            )
+          }
+        }
+      }
+    })
+  }
 }
 
 /* ────────────────────────────────────────────────────────────────
@@ -758,6 +890,28 @@ if (advSrc) {
       }
     }
   }
+}
+
+if (ASOF_COMMIT_PROBLEMS.length) {
+  results.push({
+    ok: false,
+    name: 'as-of 晚于所声称的提交',
+    why: `${ASOF_COMMIT_PROBLEMS.length} 处 as-of 早于它声称实测的那棵树`,
+    hints: ASOF_COMMIT_PROBLEMS.slice(0, 6),
+    excused: ASOF_COMMIT_SKIPPED,
+  })
+} else if (ASOF_COMMIT_SKIPPED.length) {
+  // **没法核 ≠ 核过了**：必须把「有几条没核到」打在输出里，否则读者会以为全核了。
+  results.push({
+    ok: true,
+    name: 'as-of 晚于所声称的提交',
+    why: `已核的通过；另有 ${ASOF_COMMIT_SKIPPED.length} 条**未核**（浅克隆取不到提交时刻，不当作通过）`,
+    hints: [],
+    excused: [],
+    notes: ASOF_COMMIT_SKIPPED,
+  })
+} else {
+  results.push({ ok: true, name: 'as-of 晚于所声称的提交', why: '一致', hints: [], excused: [] })
 }
 
 if (MANUAL_COUNT_PROBLEMS.length) {
@@ -823,11 +977,20 @@ process.stdout.write(
 )
 for (const r of results) {
   process.stdout.write(`  ${r.ok ? 'PASS' : 'FAIL'}  ${r.name}\n`)
+  // **`why` 在 PASS 时也要打**（只要不是「一致」）。
+  // 这条是被自己的闸门教训出来的：新加的「as-of 晚于所声称的提交」在浅克隆上
+  // 只能核一部分，`why` 写「另有 3 条未核」，但旧打印逻辑只在 FAIL 时打 why ——
+  // 于是输出只有一个光秃秃的 PASS，读者完全看不出它有 3 条根本没核。
+  // **「没法核」必须出现在输出里，否则它和「核过了」长得一模一样。**
+  if (r.why && r.why !== '一致') process.stdout.write(`        ${r.why}\n`)
   if (r.excused && r.excused.length) {
     process.stdout.write(`        （放行 ${r.excused.length} 行历史语句 —— 已显式声明为「记录过去」）\n`)
   }
+  if (r.notes && r.notes.length) {
+    for (const n of r.notes.slice(0, 4)) process.stdout.write(`        ⚠ ${n}\n`)
+    if (r.notes.length > 4) process.stdout.write(`        ⚠ … 另有 ${r.notes.length - 4} 条同样的未核项\n`)
+  }
   if (!r.ok) {
-    process.stdout.write(`        ${r.why}\n`)
     for (const h of r.hints.slice(0, 4)) process.stdout.write(`        → ${h}\n`)
   }
 }

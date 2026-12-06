@@ -127,6 +127,11 @@ const CASES = [
   // ── 第 10 轮 B：斜杠形态带时区后缀时会被截断 ──
   { id: 'E5', why: 'r10：斜杠形态 + Z 后缀曾按 +08:00 误解释', file: 'README.md',
     from: '\n## 已知限制', to: '\n另外截至 ' + futureLoose.replace(/-/g, '/') + 'Z 有 159 个产物目录。\n\n## 已知限制', expect: 'red' },
+  // ── v11 打穿点：两种「让检查自己失效」的攻击（不是改数字，是改它能不能比较） ──
+  { id: 'F1', why: 'r11：点名一个不存在的文件写行数 —— 原先 real=null 静默跳过', file: 'CHANGELOG.md',
+    from: '- **Agent Skill 包**', to: '- **幽灵**：`does-not-exist.md` 42 行。\n- **Agent Skill 包**', expect: 'red' },
+  { id: 'F2', why: 'r11：as-of 早于它声称实测的那棵树（复刻我真实犯过的错）', file: 'docs/releases/evidence/v1.3.0/test-report.md',
+    from: '2026-12-06T02:24:51+08:00', to: '2026-12-06T01:58:56+08:00', expect: 'red' },
   // ── 必须仍绿：不许误伤正确写法 ──
   { id: 'B1', why: '阳性对照：英文长句（关键词距数字 47 字符）不该被判红', file: 'README.en.md',
     from: '**159 settled product directories → 114 orderable (71.7 %)**',
