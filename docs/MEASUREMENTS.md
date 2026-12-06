@@ -32,6 +32,18 @@
 **文件数会随文档增长，打包体积基本不变** —— 引用时带上 as-of；
 判据是「买包的人拿到它能不能跑这 6 个操作」，不是「文不文档齐全」。
 
+> **⚠ 上表那行 `npm pack` 不是 GitHub Release 的发布物。**
+> Release 资产由 `tools/pack-release.mjs` 构建（**另一套白名单**；它在 v1.3.0 是 306 文件 / 972,728 B，会随文档变 —— **具体数不在此写死，用下面的复算命令现量**），
+> 两者内容不同，**不要互相引用**：
+> - `npm pack` = npm 安装包：`package.json` 的 `files` 白名单，**不含** `out/_probe/`（census 量具）、
+>   也不含 `INSTALL-NOTE.md`，所以装完跑不了 `census`；
+> - `pack-release` = Release 资产：额外带 `out/_probe/` 与 `INSTALL-NOTE.md`，**明确不含** `test/`
+>   与 `tools/`（`release-check` / `pack-release` 自身被排除）。
+>
+> v1.3.0 曾一度让 `release.yml` 跑 `npm pack`，导致真实资产缺 census 量具而文档说走
+> `pack-release` —— **两套包共存时，必须写清哪一行说的是哪一个**。
+> 复算：`node tools/pack-release.mjs --out dist` 后数 `tar -tzf`。
+
 ## 分母为什么会变
 
 同一份 `out/`，几个数**都成立**，差值全部来自「什么时候扫」与「哪个 `fabcheck` 版本在跑」。
