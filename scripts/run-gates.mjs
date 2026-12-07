@@ -107,6 +107,11 @@ const GATES = [
   ['test/catalog-verify-selftest.mjs'],
   ['test/mounting-holes.test.mjs'],
   ['test/enclosure-verify-selftest.mjs'],
+  // build-board 的参数/路径解析。这是唯一覆盖「绝对路径 vs 相对路径」的闸门：
+  // 同一函数里 join 与 resolve 并存过，导致 core/ops.mjs 的 build-board op
+  // （传绝对路径）必然红在「设计文件不存在」，而人手敲相对路径却是好的。
+  // 该闸门已被反向证明会红（把 resolve 改回 join 即红）。
+  ['test/build-board-args.mjs'],
 ];
 
 const argv = process.argv.slice(2);

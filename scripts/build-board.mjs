@@ -86,6 +86,36 @@ const stage = (name, ok, detail) => {
 let outDir = outDirArg;
 let design = null;
 
+// ── 设计 JSON 解析（与「跑不跑流水线」无关）─────────────────────────
+//
+// 为什么这段必须在 `if (!skipPipeline)` **外面**：
+//   只要**点了名给设计 JSON**，它就必须存在 —— 这与跳过流水线没半点关系。
+//   原先它在 skipPipeline 分支里，于是 `--skip-pipeline --out <dir> <abs.json>`
+//   完全不校验设计路径。这个是**反向证明时抓到的**：把 resolve 改回 join
+//   （就是那个真 bug）之后，test/build-board-args.mjs 仍然全绿，因为那个
+//   分支根本没走到这行。一个不触发被测路径的测试不是守卫。
+//   提到外面之后，两种模式校验的是同一行代码。
+//
+// ⚠ 必须用 resolve，不能用 join。
+//   join(ROOT, '/abs/x.json') 会拼成 ROOT + '/abs/x.json'（第二参的绝对性被丢掉），
+//   于是**绝对路径一律被判「不存在」**。实测（2026-12-07）：core/ops.mjs 的
+//   build-board op 传的是 resolve 之后的绝对路径，直接红在
+//   「设计文件不存在: …\pcb-auto\designs\esp32-usbc.json」—— 而那个文件
+//   当时就在磁盘上（5299 B）。同一函数下面调 run-all 时用的就是 resolve，
+//   两种写法并存正是这个 bug 的来源。
+let designAbs = null;
+if (designArg) {
+  designAbs = resolve(ROOT, designArg);
+  if (!existsSync(designAbs)) {
+    console.error('✗ 设计文件不存在: ' + designAbs);
+    process.exit(2);
+  }
+  design = JSON.parse(readFileSync(designAbs, 'utf8'));
+} else if (!skipPipeline) {
+  console.error('✗ 没给设计 JSON 路径（不带 --skip-pipeline 时必须给）');
+  process.exit(2);
+}
+
 // ── 阶段 1：流水线 ────────────────────────────────────────────────
 if (!skipPipeline) {
   console.log('[1/3] 流水线…');
@@ -93,11 +123,6 @@ if (!skipPipeline) {
     console.error('✗ .pipeline.lock 等待超过 900 秒，放弃（别的会话在跑同一仓库）');
     process.exit(2);
   }
-  if (!designArg || !existsSync(join(ROOT, designArg))) {
-    console.error('✗ 设计文件不存在: ' + designArg);
-    process.exit(2);
-  }
-  design = JSON.parse(readFileSync(join(ROOT, designArg), 'utf8'));
   // ★ 必须用 pwsh（PowerShell 7），不是 powershell（5.1）。
   //   `run-all.ps1` 里的内嵌 JS here-string 在 5.1 下解析失败，报的还是一堆
   //   行号错位的 ParserError（实测：说第 84 行有错，实际那段在第 138 行）——
