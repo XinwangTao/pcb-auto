@@ -47,6 +47,22 @@ let src;
 try { src = fs.readFileSync(file, 'utf8'); }
 catch (e) { console.error(`读不到文件: ${file}: ${e.message}`); process.exit(2); }
 
+// ★ 剥掉 shebang（2026-12-06 修）
+// 本工具把文件当**函数体**解析，而 `#!/usr/bin/env node` 不是合法 JS 起始语句：
+//   vm.Script 会报 `Invalid or unexpected token`
+//   acorn（下面的作用域分析）会报 `Unexpected character '!' (1:1)`
+// 结果任何带 shebang 的普通 CLI 脚本都会被判语法错误 —— 实测
+// `scripts/idea2design.js`、`scripts/fabcheck.js` 都中招，而它们
+// `node --check` 和 `node test/syntax-gate.mjs` 都是通过的。
+// 这正是本文件顶部自己警告过的「噪声闸门比没有闸门更糟」：
+// 一个对两个正常文件永久报红的闸门，只会教人忽略它。
+// shebang 只是给 shell 看的，剥掉不影响任何语义分析。
+if (src.startsWith('#!')) {
+  const nl = src.indexOf('\n');
+  src = nl >= 0 ? ' '.repeat(nl) + src.slice(nl) : '';
+  // 用等长空格替换而不是直接删行：保持行号不变，报错位置才对得上原文件
+}
+
 const problems = [];
 function report() {
   if (!problems.length) {

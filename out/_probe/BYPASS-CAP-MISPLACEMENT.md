@@ -156,7 +156,7 @@ if (ics.length < 2) { excluded.oneIc.push(`${net}(${ics.length})`); continue; }
 ## 八、复核命令
 
 ```powershell
-cd D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto
+cd <仓库根>
 node scripts\audit-placement.mjs designs\mic-esp32s3-v5.json   # 期望 12 条全过、exit 0
 node test\placement-rules.mjs                                  # 期望 17/17、exit 0
 py -X utf8 F:\cache\temp\prove-red-bypass.py all               # 期望 4 方向全红后复绿、exit 0

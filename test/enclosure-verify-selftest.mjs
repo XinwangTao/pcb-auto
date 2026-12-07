@@ -165,7 +165,15 @@ function makeOutDir(parts, opts = {}) {
       };
     });
     const header = 'Designator,Device,Footprint,Mid X,Mid Y,Ref X,Ref Y,Pad X,Pad Y,Pins,Layer,Rotation,SMD,Comment,Value,Type,Supplier,Datasheet';
-    const body = rows.map((r) => `${r.des},DEV,FP,${r.x.toFixed(3)},${r.y.toFixed(3)},0,0,0,0,4,T,0,Yes,,,LCSC,`);
+    const body = rows.map((r) => {
+      // 行里允许带 device / footprint / rot。天线条目要按**封装名**查模组几何表，
+      // 如果一律写成 'DEV,FP,rot=0'，「天线朝外」那三条用例就测了空气：
+      // 判不出模组 ⇒ 判不出天线 ⇒ 用例无论怎么造都是同一个结果。
+      const dev = r.device || 'DEV';
+      const fp = r.footprint || 'FP';
+      const rot = Number.isFinite(r.rot) ? r.rot : 0;
+      return `${r.des},${dev},${fp},${r.x.toFixed(3)},${r.y.toFixed(3)},0,0,0,0,4,T,${rot},Yes,,,LCSC,`;
+    });
     writeFileSync(join(dir, 'PnP.csv'), '\uFEFF' + [header, ...body].join('\r\n') + '\r\n', 'utf8');
   }
   return dir;
@@ -473,10 +481,59 @@ function runGate(dir) {
   rmSync(d2, { recursive: true, force: true });
 }
 
+// ── 天线朝外（用户 2026-12-07 硬规则）────────────────────────────────
+//
+// 这一组要证明三件事，缺一条就等于没检：
+//   1. 天线端贴在板边 ⇒ 绿（不能因为新判据把好板判红）
+//   2. 天线埋在板中间 ⇒ 红（这正是实测两块 ESP32 板的状态：13.6 / 14.37mm）
+//   3. 板上明明有模组、却判不出天线位置 ⇒ 红（不许沉默放过）
+//
+// 模组几何按封装查表：ESP32-C3-WROOM-02，焊盘中心→天线端 13.10mm（EDA OBJ 实测）。
+// 天线朝向：rot=0 时朝 +Y（即 pcbY=0 那条板边）。
+{
+  const W = PLAN.boardMm.w, H = PLAN.boardMm.h;
+  const FP = 'BULETM-SMD_ESPRESSIF_ESP32-C3-WROOM-02-N4-4MB';
+  const DEV = 'ESP32-C3-WROOM-02-N4';
+  // dPad = -y（到 +Y 边的距离）；tipToEdge = dPad − 13.10
+
+  // ① 天线齐边：dPad = 12.60 ⇒ tipToEdge = −0.5（悬出 0.5mm，Espressif 推荐）
+  {
+    const rows = [{ des: 'U1', device: DEV, footprint: FP, rot: 0, x: W / 2, y: -12.60 }];
+    const d = makeOutDir(goodParts(), { pnpRows: rows, cutouts: [] });
+    const r = runGate(d);
+    check('天线端悬出板边 → exit 0', r.code === 0,
+      `exit=${r.code} ${r.out.trim().split('\n').filter((l) => /天线/.test(l)).join(' ')}`);
+    rmSync(d, { recursive: true, force: true });
+  }
+
+  // ② 天线埋在板内 13.6mm：dPad = 26.70 ⇒ tipToEdge = +13.6（实测板A 的真实数值）
+  {
+    const rows = [{ des: 'U1', device: DEV, footprint: FP, rot: 0, x: W / 2, y: -26.70 }];
+    const d = makeOutDir(goodParts(), { pnpRows: rows, cutouts: [] });
+    const r = runGate(d);
+    check('★ 天线埋在板内 13.6mm → exit 1', r.code === 1, `exit=${r.code}`);
+    check('★ 埋天线 → 指出埋深', /天线 U1 朝外/.test(r.out) && /13\.6/.test(r.out),
+      r.out.split('\n').find((l) => /天线/.test(l)) || '(无相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
+
+  // ③ 有模组但封装不在几何表里 ⇒ 必须红（「判不出」不许当「通过」）
+  {
+    const rows = [{ des: 'U1', device: 'ESP32-SOMETHING', footprint: 'ESP32-WROOM-NEW', rot: 0, x: W / 2, y: -12.6 }];
+    const d = makeOutDir(goodParts(), { pnpRows: rows, cutouts: [] });
+    const r = runGate(d);
+    check('★ 模组封装不在几何表 → exit 1（不许沉默）', r.code === 1, `exit=${r.code}`);
+    check('★ 说来由', /无法判定|几何表/.test(r.out),
+      r.out.split('\n').find((l) => /天线/.test(l)) || '(无相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
+}
+
 console.log('');
 if (fails) {
   console.error(`✗ 自证失败 ${fails} 项 —— 这个闸门分辨不出好坏`);
   process.exit(1);
 }
-console.log('外壳自证闸门自测：全部符合预期（好样本通过，15 组坏样本全部被抓）');
+console.log('外壳自证闸门自测：全部符合预期（好样本通过，17 组坏样本全部被抓，'
+  + '含天线埋入 / 极性未知两类新增反例）');
 process.exit(0);

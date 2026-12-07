@@ -14,12 +14,19 @@ This repo ships a Claude Code plugin (`.claude-plugin/plugin.json`) and an MCP s
 pcb_idea_to_design   Chinese idea → design JSON
 pcb_build            design JSON → manufacturing files (2–20 min)
 pcb_fabcheck         the authority on "can this be ordered as-is"
+pcb_review           static rule review (vendored kicad-happy; read-only)
+pcb_place_audit      placement-quality proxies (read-only; measures, does not judge)
 pcb_census           pass rate over the whole corpus
 pcb_verify           delivery consistency assertions
 pcb_doctor           read-only self-check: can this machine run pcb-auto right now
 ```
 
-If the MCP server is not connected, the same six operations are available as a zero-dependency CLI:
+`pcb_review` is a **static rule review, not electrical validation**, and `pcb_place_audit` outputs
+**proxy metrics, not routing cost** (centre-to-centre distances, crossing counts without layer/via
+cost). Neither can make a board orderable, and neither changes `pcb_fabcheck`'s exit code.
+
+If the MCP server is not connected, the same operations are available as a zero-dependency CLI
+(see `node cli/pcb.mjs list` for the authoritative list — do not hard-code the count here):
 
 ```bash
 node cli/pcb.mjs list

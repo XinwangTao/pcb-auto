@@ -1,0 +1,169 @@
+{
+  "schema": "pcb-auto.modeling-video/1",
+  "source": {
+    "file": "sw-ai-modeling/out/shell-video/modeling-v2.mp4",
+    "sha256": "0e573862f6ebc227c7e420464c0cf25edef8b0a099ccd40fbc6dc0305dbb9706",
+    "duration": 1500
+  },
+  "analysis": {
+    "fps": 4,
+    "threshold": 0.35,
+    "mergeGapSec": 8,
+    "windowSec": 3.5,
+    "runs": 27,
+    "longRuns": [
+      {
+        "from": 190,
+        "to": 279,
+        "sec": 90
+      },
+      {
+        "from": 111,
+        "to": 178,
+        "sec": 68
+      },
+      {
+        "from": 79,
+        "to": 95,
+        "sec": 17
+      },
+      {
+        "from": 18,
+        "to": 25,
+        "sec": 8
+      },
+      {
+        "from": 318,
+        "to": 325,
+        "sec": 8
+      }
+    ]
+  },
+  "speed": 2,
+  "totalSrcSeconds": 28,
+  "segments": [
+    {
+      "i": 1,
+      "index": 1,
+      "srcStartSec": 79,
+      "srcFromSec": 79,
+      "srcToSec": 82.5,
+      "srcDurSec": 3.5,
+      "activity": 5.81,
+      "fromFrame": 0,
+      "frames": 53,
+      "speed": 2
+    },
+    {
+      "i": 2,
+      "index": 2,
+      "srcStartSec": 86,
+      "srcFromSec": 86,
+      "srcToSec": 89.5,
+      "srcDurSec": 3.5,
+      "activity": 2.987,
+      "fromFrame": 53,
+      "frames": 53,
+      "speed": 2
+    },
+    {
+      "i": 3,
+      "index": 3,
+      "srcStartSec": 111,
+      "srcFromSec": 111,
+      "srcToSec": 114.5,
+      "srcDurSec": 3.5,
+      "activity": 3.148,
+      "fromFrame": 106,
+      "frames": 53,
+      "speed": 2
+    },
+    {
+      "i": 4,
+      "index": 4,
+      "srcStartSec": 118,
+      "srcFromSec": 118,
+      "srcToSec": 121.5,
+      "srcDurSec": 3.5,
+      "activity": 2.812,
+      "fromFrame": 159,
+      "frames": 53,
+      "speed": 2
+    },
+    {
+      "i": 5,
+      "index": 5,
+      "srcStartSec": 153,
+      "srcFromSec": 153,
+      "srcToSec": 156.5,
+      "srcDurSec": 3.5,
+      "activity": 2.82,
+      "fromFrame": 212,
+      "frames": 53,
+      "speed": 2
+    },
+    {
+      "i": 6,
+      "index": 6,
+      "srcStartSec": 167,
+      "srcFromSec": 167,
+      "srcToSec": 170.5,
+      "srcDurSec": 3.5,
+      "activity": 5.853,
+      "fromFrame": 265,
+      "frames": 53,
+      "speed": 2
+    },
+    {
+      "i": 7,
+      "index": 7,
+      "srcStartSec": 197,
+      "srcFromSec": 197,
+      "srcToSec": 200.5,
+      "srcDurSec": 3.5,
+      "activity": 5.479,
+      "fromFrame": 318,
+      "frames": 53,
+      "speed": 2
+    },
+    {
+      "i": 8,
+      "index": 8,
+      "srcStartSec": 318,
+      "srcFromSec": 318,
+      "srcToSec": 321.5,
+      "srcDurSec": 3.5,
+      "activity": 14.173,
+      "fromFrame": 371,
+      "frames": 52,
+      "speed": 2
+    }
+  ],
+  "videoFrames": 423,
+  "orbitFrames": 48,
+  "totalFrames": 471,
+  "chapter": {
+    "stepHold": 6,
+    "dissolve": 4,
+    "liveHold": 45,
+    "orbitPerImg": 2,
+    "liveInserts": 2,
+    "frames": 324,
+    "totalFrames": 324,
+    "source": "--chapter-frames",
+    "computedFrom": "7×6 + 2×45 + 24×2 = 180"
+  },
+  "seconds": 15.7,
+  "derivative": {
+    "file": "public/showcase/modeling-real.mp4",
+    "bytes": 704696,
+    "sha256": "343ce363bc619f1182244c39aa681272a68813c1f4461081a12f94971a201355",
+    "width": 1440,
+    "height": 900,
+    "frames": 423,
+    "fps": "30/1",
+    "pixFmt": "yuv420p",
+    "colorRange": "tv"
+  },
+  "generatedAt": "2026-11-30T11:54:52.327Z"
+}

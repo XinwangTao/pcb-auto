@@ -72,7 +72,7 @@ const fail = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, me
 
 const INSTRUCTIONS = `pcb-auto 把「一句中文想法」变成「一块能下单的 PCB」。
 
-六个工具的正确用法，以及三个**必须**知道的约束：
+八个工具的正确用法，以及三个**必须**知道的约束：
 
 1. 顺序是 idea → build → fabcheck。不要跳过 fabcheck。
 2. **判断能不能下单只能用 pcb_fabcheck 的退出码，不能用 build 返回的 ok。**
@@ -80,6 +80,11 @@ const INSTRUCTIONS = `pcb-auto 把「一句中文想法」变成「一块能下�
    一块板可以流水线全绿但 Gerber 里铜几乎为零 —— 两者不一致是正常的，不是 bug。
 3. 一块板最多试 4 次，每次换更大的板框。实测更大的板框**经常更差**，
    所以第 3、4 次失败后应当停止并如实报告，不要无限重试。
+
+两个只读工具都**不产生「能不能下单」的结论**：
+- \`pcb_review\`：对目录跑 vendored kicad-happy 的**静态规则评审**（不是电气验证；退 0 不等于能下单）。
+- \`pcb_place_audit\`：布板质量**代理指标**（MST 长度 / 交叉数 + 随机打乱基线 / 去耦距离 / 填充率）。
+  「交叉数」不是布线成本；0 条交叉也要看分母（可分析信号网为 0 时是 0/0，不是「完美布局」）。
 
 没有 EDA 的机器上 \`pcb_build\` 不可用（工具描述里 needsEda 就是它）；
 \`pcb_doctor\` 是只读自检，能一条命令说清这台机器缺什么（退出码 0 就绪 / 1 有阻塞项 / 2 没能测）。
@@ -94,12 +99,13 @@ BAD_ARGS / UNKNOWN_OP / MISSING_INPUT / ENV_MISSING / NOT_A_DIR，
 同一个语料用不同 settle 窗口会得到三个**都成立**的目录数，
 所以引用时必须说明分母和时刻，否则这个数字没有意义。
 
-已知事实（截至 2026-12-05T17:04:17+08:00 = 09:04:17Z，\`settle=180\`，\`source=live\`，产出这组数的是本版提交里的 \`scripts/fabcheck.js\` sha12 \`30CBAC29A8FC\`，可自行用 pcb_census 复核）：
-- 159 个产物目录（settle 180 s）：114 可打样（71.7 %），45 有阻断（28.3 %），0 解析错。
-- 自评 ok=true 的 106 个里，**危险方向分歧 0 个 / 106**（自评通过但其实不可下单）。
+已知事实（as-of 2026-12-07T18:50:05+08:00，\`census --settle 180\`，\`source=live\`，产出这组数的是本版提交里的 \`scripts/fabcheck.js\` sha12 \`FA5D001397BD\`，可自行用 pcb_census 复核）：
+- 237 个产物目录（settle 180 s）：174 可打样（73.4 %），63 有阻断（26.6 %），0 解析错。
+- 自评 ok=true 的 150 个里，**危险方向分歧 0 个 / 150**（自评通过但其实不可下单）。
 - **没有任何一块板被真正制造过。** 全部结论都是「文件层面可打样」。
 - 从零画板（pcb_build）只有 Windows + 嘉立创 EDA 一条技术路线；pcb_idea_to_design /
-  pcb_fabcheck / pcb_census 不依赖 Windows（Node ≥ 18.17；census 另需 Python 3）。
+  pcb_fabcheck / pcb_census / review / place-audit 不依赖 Windows（Node ≥ 18.17；
+  census 另需 Python 3，review 另需 Python ≥ 3.10）。
 
 数字的唯一权威页是仓库的 docs/MEASUREMENTS.md —— 这里只给一组带时刻的读数，
 不要把它当成常数：重跑 pcb_census 会得到新的一组。`

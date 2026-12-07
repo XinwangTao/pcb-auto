@@ -1,0 +1,39 @@
+{
+  "kind": "independent-gates",
+  "writer": "run-all.ps1",
+  "generatedAt": "2026-12-06T14:58:09.0020368+08:00",
+  "finalOk": true,
+  "exitCode": 0,
+  "exitWhy": "六道独立闸门都测过且通过",
+  "reachedFinal": true,
+  "pipelineRev": {
+    "file": "pipeline3.js",
+    "sha": "d2d415385b12",
+    "bytes": 514014,
+    "mtime": "2026-12-06 14:39:22",
+    "fallback": false
+  },
+  "boardAreaMil2": 2578125.0,
+  "strategy": "expand-1.25x",
+  "healPlans": {
+    "skipped": 0,
+    "plannedCount": 4,
+    "triedCount": 2,
+    "tried": [
+      "1500 x 1100",
+      "1875 x 1375"
+    ],
+    "healPlanSkipped": [],
+    "note": "skipped = 同一生效尺寸的重复档位（仅 _placement 钉死时生效）；triedCount = 真正开始跑过的不同板尺寸数",
+    "guardApplies": "only-when-_placement-pinned"
+  },
+  "gates": {
+    "pipelineSelfOk": true,
+    "verifyArtifacts": true,
+    "drcIndependent": true,
+    "drcIndependentNote": null,
+    "fabcheck": true,
+    "artifactsFormat": true,
+    "deliverableDocs": true
+  }
+}

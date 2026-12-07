@@ -1,0 +1,1128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ESP32-S3 无线麦克风 · 外壳装配章（确定性帧序列）</title>
+<!--
+  ════════════════════════════════════════════════════════════════════════
+  外壳 + 装配章的确定性 3D 场景源（逐帧抓帧用，不用于实时播放）。
+
+  来源：本文件是 esp32s3-mic-sim 里**已验证过**的
+        boards/mic-v5/assembly.html（SHA256 6F6FE149…A43660）的拷贝改造版。
+        那份页面已经证明了两件事：
+          1. 板（/vendor/board/board.obj，57,413 三角面）和外壳
+             （/video-material/assembly/mic-shell.stl，5,346 面）能按真实
+             CAD 坐标装到一起 —— window.__asmProbe() 6/6 开孔射线对位；
+          2. 逐帧 setTime(t) → screenshot() 拍出来的时间轴是确定的
+             （实时录屏会时间轴错位，见 esp32s3-mic-sim/video-material/
+              assembly/assembly-report.md §6）。
+        原文件一个字节都没改；改动的只有：
+          - 时间轴从「秒」换成**帧号**（window.setEditTime(f)），纯函数；
+          - 由静态分解改成绕 Y 轴的连续转台（E1 340° / E3 270°）；
+          - 相机关键帧按帧号重排（E4 抬到俯视 35.5°）；
+          - 去掉页面里所有文字层（标题/参数条/部位标签/阶段角标）——
+            字幕由总片端叠加，页面写字会和总片字体不一致；
+          - 加 window.__lastFrameDone 就绪标志（抓帧不许赌 wait_for_timeout）；
+          - 加 window.__editPose(f) / window.__editKeypoints() / window.__editMeta()
+            供 manifest 落盘。
+
+  时间轴（帧号，30 fps，共 390 帧 = 13.0 s）：
+      E1   0– 89   三件竖直爆开（前壳上 / PCB 中 / 后壳下，间隙 ≥ 8 mm），
+                   整体绕 Y 轴匀速转 340°
+      E2  90–149   合拢：三段 cubic easing，后壳先起（u 0.00→0.80）、
+                   前壳稍慢（u 0.10→0.95），PCB 居中不动
+      E3 150–239   装配态整体再转 270°（同样匀速）
+      E4 240–329   前壳 opacity 1→0.15（X-ray），机位抬到俯视 35.5°，
+                   透过 3 个按键孔 / 声孔 / LED 导光孔看板
+      E5 330–389   透明度回 1.0，回到 3/4 机位轻微 push-in 收尾
+
+  渲染：本机 WebGL 是 SwiftShader 软件光栅化，缓冲尺寸由 ?buf=WxH 给
+        （默认取视口），CSS 铺满视口，antialias:false。
+  ════════════════════════════════════════════════════════════════════════
+-->
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; background:#04060a; }
+  body { width:100vw; height:100vh; overflow:hidden; position:relative; }
+
+  #stage { position:absolute; inset:0; overflow:hidden;
+    background: radial-gradient(120% 70% at 50% 44%, #141a24 0%, #0a0d13 46%, #04060a 78%, #030407 100%); }
+  /* 棚感：极淡的顶光 + 上下压暗，不含任何文字/图形元素 */
+  #stage::after { content:""; position:absolute; inset:0; pointer-events:none;
+    background:
+      radial-gradient(65% 42% at 50% 40%, rgba(120,160,220,.09), transparent 70%),
+      linear-gradient(#04060a 0%, transparent 13%, transparent 86%, #04060a 100%); }
+
+  #gl { position:absolute; inset:0; }
+  #gl canvas { display:block; width:100% !important; height:100% !important; }
+
+  /* 加载遮罩：纯色，无文字；ready 后淡出并从抓帧里消失。 */
+  #boot { position:absolute; inset:0; z-index:40; background:#04060a; transition:opacity .15s linear; }
+  #boot.hide { opacity:0; pointer-events:none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="gl"></div>
+  <div id="boot"></div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+    "three": "/vendor/three/lib/build/three.module.js",
+    "three/addons/": "/vendor/three/lib/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+/* ═══════════════════════════════════════════════════════════════
+   0. 配置
+   ═══════════════════════════════════════════════════════════════ */
+
+// 渲染缓冲：默认取视口；?buf=WxH 可覆盖（与来源页同名参数）。
+const BUF = (() => {
+  const q = new URLSearchParams(location.search).get('buf');
+  if (q && /^\d+x\d+$/.test(q)) {
+    const [w, h] = q.split('x').map(Number);
+    return { w, h };
+  }
+  return { w: window.innerWidth || 720, h: window.innerHeight || 1280 };
+})();
+
+const BOARD = {
+  dir: '/vendor/board/',
+  obj: 'board.obj',
+  mtl: 'board.mtl',
+  // OBJ 实测包围盒（mm）：X 0.0127..33.0074 · Y -100.627..-0.0127 · Z -1.750..3.247
+  // 装配世界里线路板的位置（与外壳同坐标系，单位 mm）：
+  //   x_w = x_obj - 16.51      （外壳 37.22 宽、内腔 34.02，板宽 33.02 居中）
+  //   y_w = y_obj + 50.305     （板长 100.61 居中）
+  //   z_w = z_obj - 1.07       （板底 -1.75 → -2.82）
+  // 外壳规格是「板内坐标 + 2.1 = 外壳坐标」，6 个开孔中心逐一对上
+  // （见 assembly-report.md §3）；z 的 -1.07 来自支撑筋顶 3.4 - 0.12 下沉。
+  off: new THREE.Vector3(-16.51, 50.305, -1.07),
+};
+
+const Q = new URLSearchParams(location.search);
+const SHELL = {
+  url: Q.get('shell') || '/video-material/assembly/mic-shell.stl',
+  outer: [37.22, 104.81, 12.20],
+  splitZ: -1.80,
+  signs: [1, 1, 1],
+  mirrorY: Q.get('mirror') !== '0',
+  pick: Q.has('cand') ? Number(Q.get('cand')) : null,
+  debugView: Q.get('view') || null,
+  debugGhost: Q.has('ghost') ? Number(Q.get('ghost')) : null,
+};
+
+/* ── 时间轴（帧号）──────────────────────────────────────────────
+   全部是整数帧号区间 [from, to)。setEditTime(f) 只依赖 f，无时钟无随机。
+   E1(90) + E2(60) + E3(90) + E4(90) + E5(60) = 390 帧 = 13.0 s @ 30fps */
+const FPS = 30;
+const FRAMES = 390;
+const PHASE = {
+  E1: [0, 90],      // 分解转圈
+  E2: [90, 150],    // 合拢
+  E3: [150, 240],   // 装配态转圈
+  E4: [240, 330],   // 前壳透明 X-ray
+  E5: [330, 390],   // 恢复实体 + 成品
+};
+const ROT = { e1: 340, e3: 270, swing: 110, e5: 8 };  // 各段绕 Y 轴转过的角度（度）
+const SEP = { y: 22, z: 36 };                  // 爆开位移（mm）：前壳 +Y/+Z、后壳 -Y/-Z
+const SEP_DIST = Math.hypot(SEP.y, SEP.z);     // = 42.2 mm，远大于 8 mm 下限
+const XRAY = 0.15;                             // E4 前壳目标不透明度
+const E4_MID = 285;                            // E4 中段帧（封面/tease 取这一帧）
+// E4 开头把转台从 610° 减速停到 720°（= 正面朝相机），f 240→278；
+// 否则 E1(340°)+E3(270°)=610° 会停在背面，透不开前壳上的按键/声孔/LED 孔。
+const E4_SWING_END = 278;
+const FRONT_ROT_DEG = ROT.e1 + ROT.e3 + ROT.swing;   // 720
+
+/* ═══════════════════════════════════════════════════════════════
+   1. 渲染器 / 场景 / 相机
+   ═══════════════════════════════════════════════════════════════ */
+
+const elGL = document.getElementById('gl');
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(30, BUF.w / BUF.h, 1, 4000);
+const renderer = new THREE.WebGLRenderer({
+  antialias: false, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(1);
+renderer.setSize(BUF.w, BUF.h, false);
+renderer.setClearColor(0x000000, 0);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.14;
+elGL.appendChild(renderer.domElement);
+
+// 灯光：暖主光（右上前）+ 冷补光（左侧）+ 背后轮廓光 + 半球环境。
+// 软件渲染下没有环境贴图，靠这几盏把塑料壳的曲面和板子的铜/丝印分开。
+const hemi = new THREE.HemisphereLight(0x9fb6d6, 0x1c1f26, 0.72);
+scene.add(hemi);
+
+const key = new THREE.DirectionalLight(0xfff2e2, 1.92);
+key.position.set(265, -175, 150);
+scene.add(key);
+
+const fill = new THREE.DirectionalLight(0x9dbfe8, 0.55);
+fill.position.set(-255, -95, 120);
+scene.add(fill);
+
+const rim = new THREE.DirectionalLight(0xffffff, 1.35);
+rim.position.set(-50, 235, -250);
+scene.add(rim);
+
+const rim2 = new THREE.DirectionalLight(0xbfe0ff, 0.6);
+rim2.position.set(215, 130, -190);
+const bounce = new THREE.DirectionalLight(0xffd9b0, 0.32);
+bounce.position.set(-60, -260, 90);
+const frontFill = new THREE.DirectionalLight(0xf0e6d6, 0.78);
+frontFill.position.set(30, -120, 300);
+scene.add(frontFill);
+scene.add(bounce);
+scene.add(rim2);
+
+/* ═══════════════════════════════════════════════════════════════
+   2. 外壳材质 / 占位盒
+   ═══════════════════════════════════════════════════════════════ */
+
+// 外壳：前壳象牙白哑光塑料、后壳深石墨（两色是视觉设计，几何来自真实 STL）。
+function shellMaterial(color = 0xd6d0c3) {
+  return new THREE.MeshPhongMaterial({
+    color,
+    specular: 0x35322c,
+    shininess: 26,
+    transparent: false,
+    opacity: 1,
+    side: THREE.FrontSide,
+  });
+}
+const SHELL_COLORS = { front: 0xd9d2c4, back: 0x565b64 };
+
+const root = new THREE.Group();          // 装配世界根（绕 Y 轴整体转的容器）
+scene.add(root);
+
+const boardGroup = new THREE.Group();
+const shellFront = new THREE.Group();
+const shellBack = new THREE.Group();
+root.add(boardGroup, shellBack, shellFront);
+
+const state = {
+  ready: false, error: null,
+  fps: 0, frames: 0,
+  board: { tris: 0, meshes: 0, bbox: null },
+  shell: { tris: 0, parts: 0, bbox: null, source: 'placeholder' },
+  fit: null,
+  t: 0, frame: 0, rotDeg: 0, ghostOpacity: 1,
+};
+
+// [PLACEHOLDER] —— 真实 STL 到位后由 loadShell() 替换；成片不使用占位盒。
+function buildPlaceholderShell() {
+  const [ox, oy, oz] = SHELL.outer;
+  const split = SHELL.splitZ;
+  const backH = split - (-oz / 2);
+  const frontH = oz / 2 - split;
+  const mk = (h, zc, mat) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(ox, oy, h), mat);
+    m.position.set(0, 0, zc);
+    return m;
+  };
+  const back = mk(backH, -oz / 2 + backH / 2, shellMaterial(SHELL_COLORS.back));
+  const front = mk(frontH, split + frontH / 2, shellMaterial(SHELL_COLORS.front));
+  shellMaterials.push(front.material);   // 只有前壳参与剖视半透明
+  shellBack.add(back);
+  shellFront.add(front);
+  state.shell = { tris: 24, parts: 2, bbox: null, source: 'placeholder' };
+  rebaseShellParts();
+}
+
+/** 把两个壳体的"装配位姿"记下来（分解动画只叠加位移，不改基础位置）。 */
+function rebaseShellParts() {
+  for (const g of [shellBack, shellFront]) {
+    if (!g.userData.base) g.userData.base = g.position.clone();
+  }
+}
+
+function bboxOf(obj) { return new THREE.Box3().setFromObject(obj); }
+
+/* ═══════════════════════════════════════════════════════════════
+   3. 载入 PCB（JLCEDA 导出的 OBJ + MTL）
+   ═══════════════════════════════════════════════════════════════ */
+
+async function loadBoard() {
+  const mtlLoader = new MTLLoader();
+  mtlLoader.setPath(BOARD.dir);
+  const mats = await mtlLoader.loadAsync(BOARD.mtl);
+  mats.preload();
+
+  const objLoader = new OBJLoader();
+  objLoader.setMaterials(mats);
+  objLoader.setPath(BOARD.dir);
+  const obj = await objLoader.loadAsync(BOARD.obj);
+
+  let tris = 0, meshes = 0;
+  obj.traverse((o) => {
+    if (!o.isMesh) return;
+    meshes++;
+    const geo = o.geometry;
+    tris += (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
+    const m = o.material;
+    if (m && m.isMeshPhongMaterial) {
+      m.side = THREE.FrontSide;                       // 省一半光栅化
+      if (m.specular) m.specular.multiplyScalar(0.42); // MTL 的 Ks 偏大，暗场里会过曝
+      if (m.shininess > 90) m.shininess = 90;
+      m.dithering = false;
+    }
+  });
+  if (obj.material) obj.material.side = THREE.FrontSide;
+
+  obj.position.copy(BOARD.off);
+  boardGroup.add(obj);
+
+  const b = bboxOf(boardGroup);
+  const size = b.getSize(new THREE.Vector3());
+  state.board = {
+    tris: Math.round(tris), meshes,
+    bbox: { min: b.min.toArray().map(v => +v.toFixed(2)), max: b.max.toArray().map(v => +v.toFixed(2)), size: size.toArray().map(v => +v.toFixed(2)) },
+  };
+  return obj;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   4. 载入外壳 STL（真实 CAD）并摆进装配世界
+   （与来源页同一套定向/分型/镜像逻辑，未改动）
+   ═══════════════════════════════════════════════════════════════ */
+
+let shellMaterials = [];     // 参与剖视（前壳）的材质
+let frontEdges = [];         // 前壳棱线（剖视时一起变淡）
+let shellRaw = null;
+let shellFit = null;
+let shellPick = null;
+
+/** 棱线：软件渲染下没有环境光遮蔽，棱线是唯一能把曲面/孔口勾出来的东西。 */
+function addEdges(mesh, color = 0x34383f, opacity = 0.55) {
+  const eg = new THREE.EdgesGeometry(mesh.geometry, 34);
+  const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+  const line = new THREE.LineSegments(eg, mat);
+  line.renderOrder = 2;
+  mesh.add(line);
+  return line;
+}
+
+function unitScale(rawSize) {
+  const longest = Math.max(rawSize.x, rawSize.y, rawSize.z);
+  for (const k of [1, 1000, 10, 100, 0.1, 0.001]) {
+    const m = longest * k;
+    if (m > 30 && m < 400) return k;
+  }
+  return 1;
+}
+
+function fitCandidates(rawSize) {
+  const want = SHELL.outer;
+  const used = [false, false, false];
+  const perm = [0, 0, 0];
+  for (let w = 0; w < 3; w++) {
+    let best = -1, bestErr = Infinity;
+    for (let g = 0; g < 3; g++) {
+      if (used[g]) continue;
+      const err = Math.abs(rawSize.getComponent(g) - want[w]) / want[w];
+      if (err < bestErr) { bestErr = err; best = g; }
+    }
+    used[best] = true;
+    perm[w] = best;
+  }
+  const permSign = ((perm[0] === 0 && perm[1] === 1) || (perm[0] === 1 && perm[1] === 2) ||
+                    (perm[0] === 2 && perm[1] === 0)) ? 1 : -1;
+  const cands = [];
+  for (const sx of [1, -1]) for (const sy of [1, -1]) for (const sz of [1, -1]) {
+    if (sx * sy * sz !== permSign) continue;
+    const e = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    const s = [sx, sy, sz];
+    for (let w = 0; w < 3; w++) e[w * 4 + perm[w]] = s[w];
+    const m = new THREE.Matrix4().set(
+      e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7],
+      e[8], e[9], e[10], e[11], e[12], e[13], e[14], e[15]);
+    cands.push({ matrix: m, perm: perm.slice(), signs: s });
+  }
+  return { perm, cands };
+}
+
+async function loadShellSTL(url) {
+  const buf = await (await fetch(url, { cache: 'no-store' })).arrayBuffer();
+  const geo = new STLLoader().parse(buf);
+  const src = geo.attributes.position.array;
+  const tris = src.length / 9;
+  const raw = new THREE.Box3().setFromBufferAttribute(geo.attributes.position).getSize(new THREE.Vector3());
+  const scale = unitScale(raw);
+  const pos = new Float32Array(src);
+  if (scale !== 1) for (let i = 0; i < pos.length; i++) pos[i] *= scale;
+  const rawSize = raw.clone().multiplyScalar(scale);
+  state.shell = {
+    tris, parts: 0, source: url,
+    rawSize: rawSize.toArray().map(v => +v.toFixed(3)),
+  };
+  return { pos, tris, scale, rawSize };
+}
+
+function detectSplitZ(p, zmin, zmax) {
+  const bin = 0.05;
+  const nb = Math.max(2, Math.ceil((zmax - zmin) / bin) + 1);
+  const up = new Float32Array(nb);
+  const dn = new Float32Array(nb);
+  const n = p.length / 9;
+  for (let t = 0; t < n; t++) {
+    const o = t * 9;
+    const ux = p[o + 3] - p[o], uy = p[o + 4] - p[o + 1], uz = p[o + 5] - p[o + 2];
+    const vx = p[o + 6] - p[o], vy = p[o + 7] - p[o + 1], vz = p[o + 8] - p[o + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz);
+    if (len < 1e-9) continue;
+    if (Math.abs(nz / len) < 0.94) continue;
+    const zc = (p[o + 2] + p[o + 5] + p[o + 8]) / 3;
+    const b = Math.round((zc - zmin) / bin);
+    if (b < 0 || b >= nb) continue;
+    const w = 0.5 * len;
+    if (nz > 0) up[b] += w; else dn[b] += w;
+  }
+  const margin = Math.max(2, Math.round(0.06 * nb));
+  let best = -1, bestV = 0;
+  for (let b = margin; b < nb - margin; b++) {
+    const v = Math.min(up[b], dn[b]);
+    if (v > bestV) { bestV = v; best = b; }
+  }
+  return {
+    split: best >= 0 ? zmin + best * bin : null,
+    score: bestV, up, dn, nb, bin,
+    hasMatingFaces: bestV > 0,
+  };
+}
+
+function splitByZPlane(p, split) {
+  const n = p.length / 9;
+  const back = [], front = [];
+  const eps = 0.02;
+  for (let t = 0; t < n; t++) {
+    const o = t * 9;
+    const zc = (p[o + 2] + p[o + 5] + p[o + 8]) / 3;
+    let isBack;
+    if (zc < split - eps) isBack = true;
+    else if (zc > split + eps) isBack = false;
+    else {
+      const ux = p[o + 3] - p[o], uy = p[o + 4] - p[o + 1];
+      const vx = p[o + 6] - p[o], vy = p[o + 7] - p[o + 1];
+      isBack = (ux * vy - uy * vx) >= 0;
+    }
+    (isBack ? back : front).push(t);
+  }
+  return { back, front };
+}
+
+function geometryFromTris(p, idx, flip = false) {
+  const out = new Float32Array(idx.length * 9);
+  for (let i = 0; i < idx.length; i++) {
+    const o = idx[i] * 9;
+    if (!flip) out.set(p.subarray(o, o + 9), i * 9);
+    else {
+      out.set(p.subarray(o, o + 3), i * 9);
+      out.set(p.subarray(o + 6, o + 9), i * 9 + 3);
+      out.set(p.subarray(o + 3, o + 6), i * 9 + 6);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(out, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** 板内坐标 → 装配世界坐标。 */
+function boardToWorld(xObj, yObj, zObj) {
+  return new THREE.Vector3(xObj + BOARD.off.x, yObj + BOARD.off.y, zObj + BOARD.off.z);
+}
+
+/**
+ * 开孔对位探针：从外壳外面沿板法线打射线，看第一个撞到的是"板"还是"外壳"。
+ * 打穿开孔 → 先撞板 = 对上了；撞到外壳 → 开孔没对上。
+ * 注意：射线用的是装配位姿，所以探针期间必须把 root 的转台旋转与爆开位移复位，
+ * 否则 setEditTime 之后打出来的会是被转走的旧坐标。
+ */
+window.__asmProbe = function probe() {
+  const savedRotY = root.rotation.y;
+  const savedFront = shellFront.position.clone();
+  const savedBack = shellBack.position.clone();
+  root.rotation.set(0, 0, 0);
+  shellFront.position.set(0, 0, 0);
+  shellBack.position.set(0, 0, 0);
+  root.updateMatrixWorld(true);
+
+  const rc = new THREE.Raycaster();
+  const targets = [shellFront, shellBack, boardGroup];
+  const nameOf = (obj) => {
+    for (let o = obj; o; o = o.parent) {
+      if (o === shellFront) return 'shell.front';
+      if (o === shellBack) return 'shell.back';
+      if (o === boardGroup) return 'board';
+    }
+    return obj.type;
+  };
+  const out = [];
+  const cast = (name, expect, from, dir, far = 200) => {
+    rc.set(from, dir.clone().normalize());
+    rc.far = far;
+    // 棱线（LineSegments）不能参与开孔判定：Line 的 raycast 有 1mm 阈值。
+    const hits = rc.intersectObjects(targets, true).filter((h) => h.object.visible && !h.object.isLine);
+    const h = hits[0];
+    out.push({
+      name, expect,
+      hit: h ? nameOf(h.object) : 'none',
+      dist: h ? +h.distance.toFixed(2) : null,
+      point: h ? h.point.toArray().map((v) => +v.toFixed(2)) : null,
+    });
+  };
+  const UP = new THREE.Vector3(0, 0, 1);
+  const DOWN = new THREE.Vector3(0, 0, -1);
+  const XPLUS = new THREE.Vector3(1, 0, 0);
+
+  // 3 个按键：正面 +Z 面，孔在 SW1/SW2/SW3 正上方
+  for (const [des, xObj] of [['SW1', 7.595], ['SW2', 16.51], ['SW3', 25.425]]) {
+    const p = boardToWorld(xObj, -22.555, 3.0);
+    cast(`${des} 按键孔`, 'board', p.clone().setZ(40), DOWN);
+  }
+  // 麦克风声孔（嘴端，正对 U4）
+  {
+    const p = boardToWorld(16.51, -5.08, 2.0);
+    cast('U4 麦克风孔', 'board', p.clone().setZ(40), DOWN);
+  }
+  // LED 导光孔
+  {
+    const p = boardToWorld(25.4, -5.08, 1.5);
+    cast('D1 LED 孔', 'board', p.clone().setZ(40), DOWN);
+  }
+  // USB-C：−X 侧面
+  {
+    const p = boardToWorld(5.08, -5.588, 1.0);
+    cast('USB-C 开口', 'board', p.clone().setX(-50), XPLUS);
+  }
+  const total = out.length;
+  const ok = out.filter((r) => r.expect === r.hit).length;
+
+  root.rotation.y = savedRotY;
+  shellFront.position.copy(savedFront);
+  shellBack.position.copy(savedBack);
+  root.updateMatrixWorld(true);
+
+  return { ok, total, rows: out, at: 'assembled pose (E3/E5 静止姿态)' };
+};
+
+function fitShell(raw) {
+  const { cands } = fitCandidates(raw.rawSize);
+  const results = [];
+  for (const cand of cands) {
+    const M0 = new THREE.Matrix4().copy(cand.matrix);
+    const e = M0.elements;
+    const p = new Float32Array(raw.pos.length);
+    for (let i = 0; i < raw.pos.length; i += 3) {
+      const x = raw.pos[i], y = raw.pos[i + 1], z = raw.pos[i + 2];
+      p[i] = e[0] * x + e[4] * y + e[8] * z;
+      p[i + 1] = e[1] * x + e[5] * y + e[9] * z;
+      p[i + 2] = e[2] * x + e[6] * y + e[10] * z;
+    }
+    let zmin = Infinity, zmax = -Infinity;
+    for (let i = 2; i < p.length; i += 3) { const z = p[i]; if (z < zmin) zmin = z; if (z > zmax) zmax = z; }
+    const det = detectSplitZ(p, zmin, zmax);
+    if (det.split == null) continue;
+    const upper = zmax - det.split, lower = det.split - zmin;
+    if (!(upper > lower + 1)) continue;                // 前壳（更厚）必须在上方
+    let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+    for (let i = 0; i < p.length; i += 3) {
+      const x = p[i], y = p[i + 1];
+      if (x < xmin) xmin = x; if (x > xmax) xmax = x;
+      if (y < ymin) ymin = y; if (y > ymax) ymax = y;
+    }
+    const tx = -(xmin + xmax) / 2;
+    const ty = -(ymin + ymax) / 2;
+    const tz = SHELL.splitZ - det.split;
+    const s = SHELL.mirrorY ? -1 : 1;
+    const T = new THREE.Matrix4().makeTranslation(tx, ty * s, tz);
+    if (s < 0) T.multiply(new THREE.Matrix4().makeScale(1, -1, 1));
+    const M = T.multiply(M0);
+    const q = new Float32Array(p.length);
+    for (let i = 0; i < p.length; i += 3) {
+      q[i] = p[i] + tx;
+      q[i + 1] = p[i + 1] * s + ty * s;
+      q[i + 2] = p[i + 2] + tz;
+    }
+    results.push({
+      cand, M, pos: q, split: SHELL.splitZ,
+      size: [xmax - xmin, ymax - ymin, zmax - zmin].map(v => +v.toFixed(2)),
+      splitScore: +det.score.toFixed(1),
+      candidateUpper: +upper.toFixed(2), candidateLower: +lower.toFixed(2),
+    });
+  }
+  return { cands, results };
+}
+
+async function buildScene() {
+  await loadBoard();
+  if (SHELL.url) {
+    try {
+      await buildRealShell(SHELL.url, SHELL.pick);
+    } catch (e) {
+      console.warn('shell load failed, fallback to placeholder:', e);
+      state.shell = { ...state.shell, source: 'placeholder(fallback)', error: String(e) };
+      buildPlaceholderShell();
+    }
+  } else {
+    buildPlaceholderShell();
+  }
+  rebaseShellParts();
+  frameCamera();
+  state.ready = true;
+  document.getElementById('boot').classList.add('hide');
+}
+
+async function buildRealShell(url, pick = null) {
+  if (!shellRaw || shellRaw.url !== url) {
+    const raw = await loadShellSTL(url);
+    shellRaw = { ...raw, url };
+    shellFit = fitShell(raw);
+    if (!shellFit.results.length) {
+      throw new Error('STL 找不到分型面/朝向不合法（期望 37.22×104.81×12.20，分型面以上更厚）');
+    }
+  }
+  const { pos } = shellRaw;
+  const wantSigns = (SHELL.signs ?? [1, 1, 1]).join();
+  let chosen;
+  if (pick === null || pick === undefined) {
+    chosen = shellFit.results.find(r => r.cand.signs.join() === wantSigns) ?? shellFit.results[0];
+  } else {
+    chosen = shellFit.results[Math.max(0, Math.min(shellFit.results.length - 1, pick))];
+  }
+
+  for (const g of [shellBack, shellFront]) {
+    for (const ch of [...g.children]) {
+      g.remove(ch);
+      if (ch.geometry) ch.geometry.dispose();
+    }
+  }
+  shellMaterials.length = 0;
+  frontEdges.length = 0;
+  shellFront.position.set(0, 0, 0);
+  shellBack.position.set(0, 0, 0);
+
+  const { back, front } = splitByZPlane(chosen.pos, SHELL.splitZ);
+  const flip = !!SHELL.mirrorY;
+  const frontMesh = new THREE.Mesh(geometryFromTris(chosen.pos, front, flip), shellMaterial(SHELL_COLORS.front));
+  const backMesh = new THREE.Mesh(geometryFromTris(chosen.pos, back, flip), shellMaterial(SHELL_COLORS.back));
+  frontEdges.push(addEdges(frontMesh));
+  addEdges(backMesh);
+  shellFront.add(frontMesh);
+  shellBack.add(backMesh);
+  shellMaterials.push(frontMesh.material);
+
+  const total = new THREE.Box3();
+  for (const g of [shellBack, shellFront]) total.union(bboxOf(g));
+  const size = total.getSize(new THREE.Vector3());
+
+  state.shell = {
+    tris: state.shell.tris,
+    parts: 2,
+    triangles: { back: back.length, front: front.length },
+    source: url,
+    bbox: { size: size.toArray().map(v => +v.toFixed(2)), splitZ: SHELL.splitZ },
+    signs: chosen.cand.signs,
+    perm: shellFit.cands[0].perm,
+    candidateUpper: chosen.candidateUpper,
+    candidateLower: chosen.candidateLower,
+    splitScore: chosen.splitScore,
+    mirrorY: !!SHELL.mirrorY,
+    candidates: shellFit.results.map(r => ({
+      signs: r.cand.signs, size: r.size, upper: r.candidateUpper, lower: r.candidateLower, score: r.splitScore,
+    })),
+  };
+  state.fit = { signs: chosen.cand.signs, perm: shellFit.cands[0].perm, mirrorY: !!SHELL.mirrorY };
+  return chosen;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   5. 相机
+   ═══════════════════════════════════════════════════════════════ */
+
+const CAM = { target: new THREE.Vector3(0, 0, 0), R: 340, az: -0.45, el: 0.22 };
+function applyCamera(az, el, R, ty = 0) {
+  CAM.az = az; CAM.el = el; CAM.R = R;
+  CAM.target.set(0, ty, 0);
+  camera.position.set(
+    Math.sin(az) * Math.cos(el) * R,
+    Math.sin(el) * R + ty,
+    Math.cos(az) * Math.cos(el) * R,
+  );
+  camera.lookAt(CAM.target);
+}
+function frameCamera() {
+  camera.near = 2;
+  camera.far = 4000;
+  camera.updateProjectionMatrix();
+  applyCamera(-0.60, 0.21, 402, 4);
+}
+
+// 相机关键帧 [帧号, az(rad), el(rad), R(mm), ty(mm)]；段内用 smooth() 插值。
+const CAMK = [
+  [0,   -0.62, 0.205, 402, 4],
+  [90,  -0.50, 0.225, 386, 4],
+  [150, -0.34, 0.205, 344, 3],
+  [240, -0.10, 0.185, 312, 2],
+  [268, -0.24, 0.520, 300, 2],
+  [300,  0.02, 0.620, 292, 1],
+  [330,  0.10, 0.620, 292, 1],   // E4 整段保持在 35.5° 俯视（降下来放到 E5）
+  [360, -0.48, 0.240, 282, 2],
+  [390, -0.55, 0.215, 268, 3],
+];
+
+/* ═══════════════════════════════════════════════════════════════
+   6. 确定性时间轴（全部是帧号的纯函数）
+   ═══════════════════════════════════════════════════════════════ */
+
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const smooth = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const lerp = (a, b, t) => a + (b - a) * t;
+
+/**
+ * 三段 cubic easing：0→0.30（cubicIn，起步）→ 0.75（cubicInOut，中段）→ 1.0（cubicOut，收尾）。
+ * 段首尾连续且单调，用来做「后壳先起、前壳稍慢」的合拢曲线。
+ */
+function cubic3(x) {
+  x = clamp01(x);
+  if (x < 0.25) return 0.30 * Math.pow(x / 0.25, 3);
+  if (x < 0.75) {
+    const t = (x - 0.25) / 0.5;
+    const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    return 0.30 + 0.45 * e;
+  }
+  const t = (x - 0.75) / 0.25;
+  return 0.75 + 0.25 * (1 - Math.pow(1 - t, 3));
+}
+
+/** 绕 Y 轴累计转角（度）：E1 匀速 340° → E2 静止 → E3 匀速 270°（到 610°）
+ *  → E4 减速摆到 720°（正面朝相机）→ E5 缓转 8°。全部按帧号算，无时钟。 */
+function rotDegAt(f) {
+  const f0 = Math.max(0, Math.min(FRAMES - 1, Math.round(f)));
+  if (f0 < PHASE.E2[0]) return ROT.e1 * (f0 / (PHASE.E1[1] - PHASE.E1[0]));
+  if (f0 < PHASE.E3[0]) return ROT.e1;
+  if (f0 < PHASE.E4[0]) return ROT.e1 + ROT.e3 * ((f0 - PHASE.E3[0]) / (PHASE.E3[1] - PHASE.E3[0]));
+  const base = ROT.e1 + ROT.e3;
+  if (f0 < E4_SWING_END) return base + ROT.swing * smooth((f0 - PHASE.E4[0]) / (E4_SWING_END - PHASE.E4[0]));
+  if (f0 < PHASE.E5[0]) return FRONT_ROT_DEG;
+  return FRONT_ROT_DEG + ROT.e5 * ((f0 - PHASE.E5[0]) / (FRAMES - PHASE.E5[0]));
+}
+
+/** 爆开比例：1 = 完全爆开，0 = 合拢。PCB 恒为 0（居中不动）。 */
+function sepAt(f) {
+  const f0 = Math.max(0, Math.min(FRAMES - 1, Math.round(f)));
+  if (f0 < PHASE.E2[0]) return { front: 1, back: 1 };
+  if (f0 >= PHASE.E3[0]) return { front: 0, back: 0 };
+  const u = (f0 - PHASE.E2[0]) / (PHASE.E2[1] - PHASE.E2[0]);
+  const back = 1 - cubic3((u - 0.00) / 0.80);      // 后壳先起
+  const front = 1 - cubic3((u - 0.10) / 0.85);     // 前壳稍慢
+  return { front: Math.max(0, front), back: Math.max(0, back) };
+}
+
+/** 前壳不透明度：1.0（实体）→ 0.15（X-ray）→ 1.0。 */
+function opacityAt(f) {
+  const f0 = Math.max(0, Math.min(FRAMES - 1, Math.round(f)));
+  if (f0 < PHASE.E4[0]) return 1;
+  if (f0 < PHASE.E4[0] + 30) return lerp(1, XRAY, smooth((f0 - PHASE.E4[0]) / 30));
+  if (f0 < PHASE.E5[0]) return XRAY;
+  if (f0 < PHASE.E5[0] + 30) return lerp(XRAY, 1, smooth((f0 - PHASE.E5[0]) / 30));
+  return 1;
+}
+
+function camAt(f) {
+  const f0 = Math.max(0, Math.min(FRAMES, f));
+  let i = 0;
+  while (i < CAMK.length - 2 && f0 > CAMK[i + 1][0]) i++;
+  const a = CAMK[i], b = CAMK[i + 1];
+  const p = smooth((f0 - a[0]) / (b[0] - a[0]));
+  return {
+    az: lerp(a[1], b[1], p), el: lerp(a[2], b[2], p),
+    R: lerp(a[3], b[3], p), ty: lerp(a[4], b[4], p),
+  };
+}
+
+function phaseOf(f) {
+  const f0 = Math.round(f);
+  if (f0 < PHASE.E2[0]) return 'E1';
+  if (f0 < PHASE.E3[0]) return 'E2';
+  if (f0 < PHASE.E4[0]) return 'E3';
+  if (f0 < PHASE.E5[0]) return 'E4';
+  return 'E5';
+}
+
+/** 前壳 ghost：op = 实际不透明度（1 = 实体，XRAY = 全透明）。 */
+function applyGhost(op) {
+  const g = clamp01((1 - op) / (1 - XRAY));
+  for (const m of shellMaterials) {
+    if (!m.userData.opaque) {
+      m.userData.opaque = {
+        color: m.color.clone(),
+        specular: m.specular ? m.specular.clone() : null,
+        shininess: m.shininess,
+        emissive: m.emissive ? m.emissive.clone() : null,
+      };
+    }
+    const o = m.userData.opaque;
+    m.transparent = g > 0.002;
+    m.opacity = op;
+    m.depthWrite = g < 0.35;
+    m.color.copy(o.color).lerp(new THREE.Color(0x2f5468), g * 0.8);
+    if (m.specular && o.specular) m.specular.copy(o.specular).multiplyScalar(lerp(1, 0.6, g));
+    if (m.emissive) m.emissive.copy(o.emissive ?? new THREE.Color(0x000000)).lerp(new THREE.Color(0x0d2b3d), g);
+    m.side = g > 0.35 ? THREE.DoubleSide : THREE.FrontSide;
+  }
+  for (const line of frontEdges) {
+    line.material.color.setRGB(lerp(0.20, 0.55, g), lerp(0.22, 0.72, g), lerp(0.25, 0.85, g));
+    line.material.opacity = lerp(0.55, 0.85, g);
+  }
+}
+
+let ghostOverride = null;   // 调试/A-B：setGhost(g)，0 = 强制实体，1 = 强制 X-ray
+let camOverride = null;     // 调试：固定机位
+let captureMode = false;    // 抓帧模式：主循环不再自动 draw（只由 setEditTime 驱动）
+let paused = true;
+
+/** 把第 f 帧画出来；纯函数（输入 f，输出几何/材质/相机），返回该帧读数。 */
+function drawFrame(f) {
+  f = Math.max(0, Math.min(FRAMES - 1, Math.round(f)));
+  const rt = rotDegAt(f);
+  const sp = sepAt(f);
+  const opTL = opacityAt(f);
+  const opEff = ghostOverride == null ? opTL : lerp(1, XRAY, clamp01(ghostOverride));
+  const cam = camAt(f);
+
+  // 转台：整组绕 Y 轴转
+  root.rotation.set(0, rt * Math.PI / 180, 0);
+
+  // 爆开：前壳 +Y/+Z，后壳 -Y/-Z，PCB 不动
+  const bf = shellFront.userData.base || new THREE.Vector3();
+  const bb = shellBack.userData.base || new THREE.Vector3();
+  shellFront.position.set(bf.x, bf.y + SEP.y * sp.front, bf.z + SEP.z * sp.front);
+  shellBack.position.set(bb.x, bb.y - SEP.y * sp.back, bb.z - SEP.z * sp.back);
+  boardGroup.position.set(0, 0, 0);
+
+  applyGhost(opEff);
+
+  if (camOverride) applyCamera(camOverride.az, camOverride.el, camOverride.R, camOverride.ty ?? 0);
+  else applyCamera(cam.az, cam.el, cam.R, cam.ty);
+  camera.updateMatrixWorld(true);
+
+  renderer.render(scene, camera);
+
+  state.frame = f;
+  state.t = f / FPS;
+  state.rotDeg = rt;
+  state.ghostOpacity = opEff;
+
+  return {
+    f,
+    phase: phaseOf(f),
+    rotDeg: +rt.toFixed(3),
+    sepFront: +(SEP.y * sp.front).toFixed(3),
+    sepBack: +(SEP.y * sp.back).toFixed(3),
+    sepDist: +(SEP_DIST * sp.front).toFixed(3),
+    sepFrontZ: +(SEP.z * sp.front).toFixed(3),
+    sepBackZ: +(SEP.z * sp.back).toFixed(3),
+    ghostOpacity: +opEff.toFixed(4),
+    boardPos: [boardGroup.position.x, boardGroup.position.y, boardGroup.position.z].map(v => +v.toFixed(6)),
+    camera: {
+      az: +cam.az.toFixed(5), el: +cam.el.toFixed(5), elDeg: +(cam.el * 180 / Math.PI).toFixed(2),
+      R: +cam.R.toFixed(2), ty: +cam.ty.toFixed(2),
+    },
+  };
+}
+
+/* ── 抓帧就绪标志 & 对外 API ─────────────────────────────────── */
+
+window.__lastFrameDone = false;
+window.__frameId = -1;
+
+/**
+ * 跳到第 f 帧（0..FRAMES-1）。同步完成渲染；再等两帧 rAF 让 canvas 真正合成到
+ * 页面（SwiftShader + screenshot 需要），然后置 __lastFrameDone = true。
+ * 抓帧脚本等这个标志，不用 wait_for_timeout 赌时间。
+ */
+window.setEditTime = function setEditTime(f) {
+  captureMode = true;
+  paused = true;
+  window.__lastFrameDone = false;
+  const pose = drawFrame(f);
+  window.__frameId = pose.f;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    window.__lastFrameDone = true;
+  }));
+  return pose;
+};
+
+window.__editFrameCount = () => FRAMES;
+window.__editFps = () => FPS;
+
+/** 该帧的机位/透明度参数（抓帧与闸门都读它）。 */
+window.__editPose = (f) => drawFrame(f);
+
+/** 时间轴元数据（写进 manifest，总片端按 marks 切字幕）。 */
+window.__editMeta = () => ({
+  fps: FPS,
+  frames: FRAMES,
+  durationSec: +(FRAMES / FPS).toFixed(3),
+  width: BUF.w,
+  height: BUF.h,
+  phases: {
+    E1: PHASE.E1.slice(), E2: PHASE.E2.slice(), E3: PHASE.E3.slice(),
+    E4: PHASE.E4.slice(), E5: PHASE.E5.slice(),
+  },
+  marks: {
+    e1From: PHASE.E1[0], e2From: PHASE.E2[0], e3From: PHASE.E3[0],
+    e4From: PHASE.E4[0], e5From: PHASE.E5[0], teaseFrom: E4_MID,
+  },
+  rotationDeg: { e1: ROT.e1, e3: ROT.e3, e4Swing: ROT.swing, e5: ROT.e5, frontRotDeg: FRONT_ROT_DEG, e4SwingEnd: E4_SWING_END },
+  explode: { y: SEP.y, z: SEP.z, dist: SEP_DIST, gapNote: '前壳/后壳各外移 SEP.y+SEP.z，PCB 居中不动' },
+  xray: { targetOpacity: XRAY, e4MidFrame: E4_MID },
+  cameraKeys: CAMK.map(k => k.slice()),
+  ghostCurve: { e4: [PHASE.E4[0], PHASE.E4[0] + 30], e5: [PHASE.E5[0], PHASE.E5[0] + 30] },
+});
+
+/* ── E4 开孔/对照点：屏幕坐标 + 半径（px）──────────────────────
+   只在 drawFrame(f) 之后调用（用的是当帧相机）。坐标 = 视口 CSS px，
+   与截图/成片同比例（720×1280 缓冲 → 成片 1080×1920 时乘 1.5）。
+   开孔中心取**前壳外表面**（z=6.05）而不是板面：E4 是 35.5° 俯视，
+   两者在屏幕上差约 4 mm×sin(35.5°)，不取表面会偏出孔口。 */
+const FRONT_FACE_Z = 6.05;
+const OPENINGS = [
+  { name: 'SW1 按键孔', xObj: 7.595, yObj: -22.555, rmm: 1.5 },
+  { name: 'SW2 按键孔', xObj: 16.51, yObj: -22.555, rmm: 1.5 },
+  { name: 'SW3 按键孔', xObj: 25.425, yObj: -22.555, rmm: 1.5 },
+  { name: 'U4 麦克风孔', xObj: 16.51, yObj: -5.08, rmm: 1.6 },
+  { name: 'D1 LED 孔', xObj: 25.4, yObj: -5.08, rmm: 1.1 },
+];
+// 对照点：同一块前壳实体面上、远离所有开孔的位置（装配世界坐标，外面 z=6.1）
+const CONTROLS = [
+  { name: 'C1', x: -12, y: -30, z: 6.05 },
+  { name: 'C2', x: 12, y: -30, z: 6.05 },
+  { name: 'C3', x: -12, y: -10, z: 6.05 },
+  { name: 'C4', x: 12, y: -10, z: 6.05 },
+  { name: 'C5', x: -12, y: 10, z: 6.05 },
+  { name: 'C6', x: 12, y: 10, z: 6.05 },
+];
+const USB_LANDMARK = { name: 'USB1 座', xObj: 5.08, yObj: -5.588, zObj: 0.6 };
+
+window.__editKeypoints = () => {
+  camera.updateMatrixWorld(true);
+  root.updateMatrixWorld(true);
+  const W = window.innerWidth, H = window.innerHeight;
+  // 注意：开孔/对照点给的是**装配局部坐标**，必须先过 root 的转台矩阵再投影，
+  // 否则 E4 之前转台转过的角度会让屏幕坐标落在别处。
+  const proj = (v) => {
+    const p = v.clone().applyMatrix4(root.matrixWorld).project(camera);
+    return { x: (p.x * 0.5 + 0.5) * W, y: (-p.y * 0.5 + 0.5) * H, z: +p.z.toFixed(4) };
+  };
+  const dist = camera.position.distanceTo(CAM.target);
+  const pxPerMM = H / (2 * dist * Math.tan((camera.fov * Math.PI / 180) / 2));
+  const holes = OPENINGS.map(o => {
+    const p = proj(new THREE.Vector3(o.xObj + BOARD.off.x, o.yObj + BOARD.off.y, FRONT_FACE_Z));
+    return { name: o.name, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: p.z, rmm: o.rmm, r: +(o.rmm * pxPerMM).toFixed(2) };
+  });
+  const controls = CONTROLS.map(c => {
+    const p = proj(new THREE.Vector3(c.x, c.y, c.z));
+    return { name: c.name, x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: p.z, rmm: 1.5, r: +(1.5 * pxPerMM).toFixed(2) };
+  });
+  const usb = proj(boardToWorld(USB_LANDMARK.xObj, USB_LANDMARK.yObj, USB_LANDMARK.zObj));
+  return {
+    frame: state.frame, phase: phaseOf(state.frame), viewport: [W, H],
+    pxPerMM: +pxPerMM.toFixed(3), cameraDistMM: +dist.toFixed(2),
+    holes, controls,
+    usb: { name: USB_LANDMARK.name, x: +usb.x.toFixed(2), y: +usb.y.toFixed(2), z: usb.z },
+  };
+};
+
+/** 爆开间隙实测（装配局部坐标，先临时把转台转回 0 再量）：
+ *  返回前壳/PCB/后壳的局部包围盒与「相邻两件的最小间隙」——
+ *  E1 要求相邻件间隙 ≥ 8 mm，这里给的是量出来的，不是标称的。 */
+window.__editGaps = (f) => {
+  if (typeof f === 'number') drawFrame(f);      // 先摆到该帧（爆开量由帧号决定）
+  const savedRot = root.rotation.y;
+  root.rotation.set(0, 0, 0);
+  root.updateMatrixWorld(true);
+  const meshBox = (g) => {
+    const b = new THREE.Box3();
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      o.geometry.computeBoundingBox();
+      const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+      b.union(bb);
+    });
+    return b;
+  };
+  const fb = meshBox(shellFront), bb2 = meshBox(shellBack), pb = meshBox(boardGroup);
+  // 两盒之间的最小间隙：三个轴上各取「分离距离」的最大值
+  const gap = (a, b) => {
+    const gx = Math.max(a.min.x - b.max.x, b.min.x - a.max.x);
+    const gy = Math.max(a.min.y - b.max.y, b.min.y - a.max.y);
+    const gz = Math.max(a.min.z - b.max.z, b.min.z - a.max.z);
+    return { x: +gx.toFixed(3), y: +gy.toFixed(3), z: +gz.toFixed(3), min: +Math.max(gx, gy, gz).toFixed(3) };
+  };
+  const out = {
+    f: Math.round(f), rotDeg: +state.rotDeg.toFixed(3),
+    boxes: {
+      front: { min: fb.min.toArray().map(v => +v.toFixed(3)), max: fb.max.toArray().map(v => +v.toFixed(3)) },
+      board: { min: pb.min.toArray().map(v => +v.toFixed(3)), max: pb.max.toArray().map(v => +v.toFixed(3)) },
+      back: { min: bb2.min.toArray().map(v => +v.toFixed(3)), max: bb2.max.toArray().map(v => +v.toFixed(3)) },
+    },
+    gaps: { frontBoard: gap(fb, pb), boardBack: gap(pb, bb2) },
+  };
+  out.minGap = +Math.min(out.gaps.frontBoard.min, out.gaps.boardBack.min).toFixed(3);
+  root.rotation.y = savedRot;
+  root.updateMatrixWorld(true);
+  return out;
+};
+
+window.__asm = {
+  /** 装配局部坐标 → 屏幕（会过当前转台矩阵）。 */
+  projectPoint(x, y, z) {
+    camera.updateMatrixWorld(true);
+    root.updateMatrixWorld(true);
+    const v = new THREE.Vector3(x, y, z).applyMatrix4(root.matrixWorld).project(camera);
+    return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight, z: v.z };
+  },
+  landmarks() {
+    const board = (xObj, yObj, zObj) => {
+      const v = new THREE.Vector3(xObj, yObj, zObj).add(BOARD.off);
+      return [v.x, v.y, v.z];
+    };
+    const L = {
+      SW1: board(7.595, -22.555, 1.6),
+      SW2: board(16.51, -22.555, 1.6),
+      SW3: board(25.425, -22.555, 1.6),
+      U4: board(16.51, -5.08, 1.2),
+      D1: board(25.4, -5.08, 0.8),
+      USB1: board(5.08, -5.588, 0.6),
+    };
+    const out = {};
+    for (const [k, v] of Object.entries(L)) out[k] = window.__asm.projectPoint(...v);
+    return out;
+  },
+
+  get ready() { return state.ready; },
+  get error() { return state.error; },
+  duration: FRAMES / FPS,
+  state,
+  engine: 'three.js r169 / WebGL (SwiftShader)',
+  async init() { return state.ready; },
+  /** 抓帧模式：停主循环的自动 draw，之后只由 setEditTime 驱动。 */
+  startCapture() { captureMode = true; paused = true; return true; },
+  setEditTime: (f) => window.setEditTime(f),
+  editMeta: () => window.__editMeta(),
+  editKeypoints: () => window.__editKeypoints(),
+  /** 兼容来源页 API：秒 → 帧。 */
+  setTime(t) { return window.setEditTime(Math.round(t * FPS)); },
+  play() { paused = false; captureMode = false; },
+  pause() { paused = true; },
+  draw() { drawFrame(state.frame); },
+  renderNow() { drawFrame(state.frame); },
+  probe() { return window.__asmProbe(); },
+  pose(f) {
+    const p = drawFrame(f);
+    return { sep: +Math.max(p.sepFront, p.sepBack).toFixed(2), ghost: +((1 - p.ghostOpacity) / (1 - XRAY)).toFixed(3), frontZ: +shellFront.position.z.toFixed(3), backZ: +shellBack.position.z.toFixed(3) };
+  },
+  setCamera(az, el, R, ty = 0) { camOverride = { az, el, R, ty }; drawFrame(state.frame); },
+  clearCamera() { camOverride = null; drawFrame(state.frame); },
+  /** g: 0 = 强制实体前壳，1 = 强制全 X-ray（A/B 证据用）。 */
+  setGhost(g) { ghostOverride = g; drawFrame(state.frame); },
+  clearGhost() { ghostOverride = null; drawFrame(state.frame); },
+  meshDiag() {
+    const vol = (mesh) => {
+      const a = mesh.geometry.attributes.position.array;
+      let v = 0;
+      for (let i = 0; i < a.length; i += 9) {
+        v += a[i] * (a[i + 4] * a[i + 8] - a[i + 5] * a[i + 7])
+          - a[i + 1] * (a[i + 3] * a[i + 8] - a[i + 5] * a[i + 6])
+          + a[i + 2] * (a[i + 3] * a[i + 7] - a[i + 4] * a[i + 6]);
+      }
+      return +(v / 6).toFixed(1);
+    };
+    const collect = (r) => {
+      const out = [];
+      r.traverse((o) => { if (o.isMesh) out.push({ tris: o.geometry.attributes.position.count / 3, vol: vol(o) }); });
+      return out;
+    };
+    return { front: collect(shellFront), back: collect(shellBack) };
+  },
+  scene,
+  bboxWorld() {
+    const b = new THREE.Box3().setFromObject(root);
+    return { min: b.min.toArray().map(v => +v.toFixed(2)), max: b.max.toArray().map(v => +v.toFixed(2)) };
+  },
+  info() {
+    return {
+      board: state.board, shell: state.shell, fit: state.fit,
+      edit: window.__editMeta(),
+      camera: { az: CAM.az, el: CAM.el, R: CAM.R },
+      buffer: { w: BUF.w, h: BUF.h }, viewport: [window.innerWidth, window.innerHeight],
+    };
+  },
+};
+
+/* 调试视角：?view=front|top|left|right|back|iso（对位检查截图用）。 */
+const DEBUG_VIEWS = {
+  front: { az: 0, el: 0.02, R: 336 },
+  top: { az: 0, el: 1.552, R: 336 },
+  left: { az: -1.5708, el: 0.04, R: 336 },
+  right: { az: 1.5708, el: 0.04, R: 336 },
+  back: { az: Math.PI, el: 0.04, R: 336 },
+  iso: { az: -0.62, el: 0.30, R: 360 },
+};
+function applyDebug() {
+  if (SHELL.debugGhost != null) ghostOverride = SHELL.debugGhost;
+  const v = DEBUG_VIEWS[SHELL.debugView];
+  if (v) camOverride = { ...v, ty: 0 };
+  if (camOverride || ghostOverride != null) drawFrame(state.frame);
+}
+
+/* ── 主循环：抓帧模式下只维持 rAF，不自动 draw ───────────────── */
+let lastNow = 0;
+let fpsAcc = 0, fpsFrames = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (!state.ready || captureMode || paused) return;
+  drawFrame(dateToFrame());
+  state.frames++;
+  if (lastNow) {
+    const dt = now - lastNow;
+    if (dt > 0) fpsAcc += 1000 / dt, fpsFrames++;
+    if (fpsFrames >= 12) { state.fps = Math.round(fpsAcc / fpsFrames * 10) / 10; fpsAcc = 0; fpsFrames = 0; }
+  }
+  lastNow = now;
+}
+let clock0 = 0;
+function dateToFrame() { return Math.floor((performance.now() - clock0) / 1000 * FPS) % FRAMES; }
+
+/* 启动 */
+(function start() {
+  buildScene().then(() => {
+    state.ready = true;
+    clock0 = performance.now();
+    applyDebug();
+    if (!captureMode) requestAnimationFrame(loop);
+  }).catch((e) => {
+    console.error(e);
+    state.error = String(e && e.message || e);
+    window.__lastFrameDone = false;
+  });
+})();
+</script>
+</body>
+</html>

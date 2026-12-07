@@ -1,0 +1,632 @@
+{
+  "board": {
+    "name": "ESP32S3_Wireless_Mic_V6a",
+    "outline_mm": [
+      33.02,
+      93.98
+    ],
+    "thickness_mm": 1.6,
+    "overall_length_mm": 100.61,
+    "obj_bbox_mm": {
+      "x": [
+        0.012699,
+        33.007366
+      ],
+      "y": [
+        -100.627056,
+        -0.0127
+      ],
+      "z": [
+        -1.750028,
+        3.247032
+      ]
+    },
+    "obj_counts": {
+      "faces": 44307,
+      "vertices": 27647,
+      "normals": 12678,
+      "materials": 29
+    },
+    "texture": {
+      "width": 1705,
+      "height": 4940,
+      "calibration": {
+        "x0": 74.0,
+        "y0": 69.0,
+        "sx": 47.21,
+        "sy": 47.24,
+        "note": "px = origin + mm * scale; Board.pdf p4 board-outline stroke centres at 1200 dpi"
+      }
+    }
+  },
+  "materials": [
+    {
+      "index": 1,
+      "mtl": "mtl1",
+      "kd": [
+        0.59,
+        0.46,
+        0.0
+      ],
+      "role": "gold_pad",
+      "three": {
+        "color": "#c9a24a",
+        "metal": 1.0,
+        "rough": 0.3,
+        "env": 1.0
+      },
+      "note": "ENIG gold pads / pin plating (Kd 0.59 0.46 0.00)",
+      "faces": 2522
+    },
+    {
+      "index": 2,
+      "mtl": "mtl2",
+      "kd": [
+        0.85,
+        0.85,
+        0.85
+      ],
+      "role": "tin_lead",
+      "three": {
+        "color": "#b3ab9a",
+        "metal": 0.55,
+        "rough": 0.42,
+        "env": 0.65
+      },
+      "note": "solder-plated lead frame / ceramic body, mid grey (Kd 0.85)",
+      "faces": 3168
+    },
+    {
+      "index": 3,
+      "mtl": "mtl3",
+      "kd": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "role": "ceramic_light",
+      "three": {
+        "color": "#bdb6a6",
+        "metal": 0.05,
+        "rough": 0.58,
+        "env": 0.5
+      },
+      "note": "light ceramic / white plastic used by caps, SOT and ESP module",
+      "faces": 1829
+    },
+    {
+      "index": 4,
+      "mtl": "mtl4",
+      "kd": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "role": "white_plastic",
+      "three": {
+        "color": "#cbc8be",
+        "metal": 0.02,
+        "rough": 0.56,
+        "env": 0.5
+      },
+      "note": "white moulding (switch parts, 0402 leads)",
+      "faces": 2862
+    },
+    {
+      "index": 5,
+      "mtl": "mtl5",
+      "kd": [
+        1.0,
+        1.0,
+        0.0
+      ],
+      "role": "led_body",
+      "three": {
+        "color": "#57a35c",
+        "metal": 0.0,
+        "rough": 0.18,
+        "env": 1.2
+      },
+      "note": "0805 LED epoxy body (green LED, KT-0805G, BOM line D1); emissive in scene",
+      "faces": 299
+    },
+    {
+      "index": 6,
+      "mtl": "mtl6",
+      "kd": [
+        0.75,
+        1.0,
+        0.75
+      ],
+      "role": "led_lens",
+      "three": {
+        "color": "#8fe0a4",
+        "metal": 0.0,
+        "rough": 0.14,
+        "env": 1.4
+      },
+      "note": "LED emitting face (tiny top facet) - emissive green",
+      "faces": 2
+    },
+    {
+      "index": 7,
+      "mtl": "mtl7",
+      "kd": [
+        0.5,
+        0.5,
+        0.5
+      ],
+      "role": "metal_small",
+      "three": {
+        "color": "#9aa0a4",
+        "metal": 1.0,
+        "rough": 0.3,
+        "env": 0.9
+      },
+      "note": "small metal detail on the LED",
+      "faces": 10
+    },
+    {
+      "index": 8,
+      "mtl": "mtl8",
+      "kd": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "role": "black_epoxy",
+      "three": {
+        "color": "#141518",
+        "metal": 0.05,
+        "rough": 0.55,
+        "env": 0.6
+      },
+      "note": "black epoxy / plastic IC + switch bodies (Kd 0.00)",
+      "faces": 1778
+    },
+    {
+      "index": 9,
+      "mtl": "mtl9",
+      "kd": [
+        0.25,
+        0.25,
+        0.25
+      ],
+      "role": "dark_plastic",
+      "three": {
+        "color": "#3a3d41",
+        "metal": 0.2,
+        "rough": 0.48,
+        "env": 0.8
+      },
+      "note": "dark grey plastic / plated contact (Kd 0.25)",
+      "faces": 1281
+    },
+    {
+      "index": 10,
+      "mtl": "mtl10",
+      "kd": [
+        0.5,
+        0.25,
+        0.0
+      ],
+      "role": "chip_body_tan",
+      "three": {
+        "color": "#8a5f2c",
+        "metal": 0.05,
+        "rough": 0.55,
+        "env": 0.6
+      },
+      "note": "tan resistor body / terminal (Kd 0.50 0.25 0.00)",
+      "faces": 20
+    },
+    {
+      "index": 11,
+      "mtl": "mtl11",
+      "kd": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "role": "metal_grey",
+      "three": {
+        "color": "#b9bcbe",
+        "metal": 0.85,
+        "rough": 0.35,
+        "env": 0.9
+      },
+      "note": "light grey metal (Kd 0.75)",
+      "faces": 1434
+    },
+    {
+      "index": 12,
+      "mtl": "mtl12",
+      "kd": [
+        0.75,
+        0.75,
+        0.75
+      ],
+      "role": "switch_body",
+      "three": {
+        "color": "#a6a6a2",
+        "metal": 0.1,
+        "rough": 0.58,
+        "env": 0.55
+      },
+      "note": "switch housing grey moulding (Kd 0.75)",
+      "faces": 1710
+    },
+    {
+      "index": 13,
+      "mtl": "mtl13",
+      "kd": [
+        0.53,
+        0.53,
+        0.53
+      ],
+      "role": "metal_dome",
+      "three": {
+        "color": "#8f9498",
+        "metal": 0.9,
+        "rough": 0.38,
+        "env": 0.9
+      },
+      "note": "switch inner dome / shield (Kd 0.53)",
+      "faces": 875
+    },
+    {
+      "index": 14,
+      "mtl": "mtl14",
+      "kd": [
+        1.0,
+        1.0,
+        0.75
+      ],
+      "role": "solder",
+      "three": {
+        "color": "#c9c7b4",
+        "metal": 0.92,
+        "rough": 0.34,
+        "env": 0.9
+      },
+      "note": "solder paste / fillet (pale flat plates, Kd 1.00 1.00 0.75)",
+      "faces": 40
+    },
+    {
+      "index": 15,
+      "mtl": "mtl15",
+      "kd": [
+        0.0,
+        0.0,
+        0.75
+      ],
+      "role": "switch_actuator",
+      "three": {
+        "color": "#1d1e20",
+        "metal": 0.05,
+        "rough": 0.46,
+        "env": 0.5
+      },
+      "note": "tactile-switch actuator: dark plastic nub (Kd 0.00 0.00 0.75)",
+      "faces": 915
+    },
+    {
+      "index": 16,
+      "mtl": "mtl16",
+      "kd": [
+        0.21,
+        0.21,
+        0.21
+      ],
+      "role": "module_pcb",
+      "three": {
+        "color": "#10160f",
+        "metal": 0.05,
+        "rough": 0.62,
+        "env": 0.4
+      },
+      "note": "ESP32-S3-WROOM-1 module PCB (Kd 0.21 dark)",
+      "faces": 734
+    },
+    {
+      "index": 17,
+      "mtl": "mtl17",
+      "kd": [
+        0.67,
+        0.67,
+        0.67
+      ],
+      "role": "shield_can",
+      "three": {
+        "color": "#4a4f53",
+        "metal": 0.68,
+        "rough": 0.58,
+        "env": 0.24
+      },
+      "note": "ESP32-S3 module metal shield can (Kd 0.67), brushed stainless in render",
+      "faces": 42
+    },
+    {
+      "index": 18,
+      "mtl": "mtl18",
+      "kd": [
+        0.83,
+        0.67,
+        0.13
+      ],
+      "role": "gold_pad",
+      "three": {
+        "color": "#c7a04d",
+        "metal": 1.0,
+        "rough": 0.28,
+        "env": 1.0
+      },
+      "note": "module castellated gold pads (Kd 0.83 0.67 0.13)",
+      "faces": 742
+    },
+    {
+      "index": 19,
+      "mtl": "mtl19",
+      "kd": [
+        0.25,
+        0.25,
+        0.25
+      ],
+      "role": "black_plastic",
+      "three": {
+        "color": "#26282a",
+        "metal": 0.08,
+        "rough": 0.52,
+        "env": 0.6
+      },
+      "note": "SOT-223 / SOT-23-6 black moulding (Kd 0.25)",
+      "faces": 660
+    },
+    {
+      "index": 20,
+      "mtl": "mtl20",
+      "kd": [
+        0.45,
+        0.43,
+        0.42
+      ],
+      "role": "part_marking",
+      "three": {
+        "color": "#cfcabc",
+        "metal": 0.0,
+        "rough": 0.62,
+        "env": 0.4
+      },
+      "note": "laser/ink part markings on top of ICs and switches (Kd 0.64->0.45, thin z 1.59..1.75 plates). Geometry reassigned to mtl4 white plastic in the derived OBJ so all 30 identities stay in use",
+      "faces": 0
+    },
+    {
+      "index": 21,
+      "mtl": "mtl21",
+      "kd": [
+        0.77,
+        0.77,
+        0.77
+      ],
+      "role": "metal_pin",
+      "three": {
+        "color": "#b3b6b8",
+        "metal": 1.0,
+        "rough": 0.3,
+        "env": 1.0
+      },
+      "note": "SOT lead pins / THT pin metal (Kd 0.77)",
+      "faces": 144
+    },
+    {
+      "index": 22,
+      "mtl": "mtl22",
+      "kd": [
+        0.54,
+        0.35,
+        0.34
+      ],
+      "role": "qfn_body",
+      "three": {
+        "color": "#5c3c38",
+        "metal": 0.05,
+        "rough": 0.5,
+        "env": 0.6
+      },
+      "note": "TQFN exposed pad / moulding (Kd 0.54 0.35 0.34)",
+      "faces": 32
+    },
+    {
+      "index": 23,
+      "mtl": "mtl23",
+      "kd": [
+        0.22,
+        0.22,
+        0.22
+      ],
+      "role": "black_plastic",
+      "three": {
+        "color": "#17181a",
+        "metal": 0.04,
+        "rough": 0.52,
+        "env": 0.6
+      },
+      "note": "USB-C / QFN black insulator (Kd 0.22)",
+      "faces": 1036
+    },
+    {
+      "index": 24,
+      "mtl": "mtl24",
+      "kd": [
+        0.65,
+        0.62,
+        0.59
+      ],
+      "role": "metal_light",
+      "three": {
+        "color": "#b8b6b2",
+        "metal": 0.95,
+        "rough": 0.32,
+        "env": 1.0
+      },
+      "note": "USB-C / QFN metal contacts (Kd 0.65 0.62 0.59)",
+      "faces": 99
+    },
+    {
+      "index": 25,
+      "mtl": "mtl25",
+      "kd": [
+        0.97,
+        0.88,
+        0.6
+      ],
+      "role": "gold_pad",
+      "three": {
+        "color": "#d3b872",
+        "metal": 1.0,
+        "rough": 0.26,
+        "env": 1.0
+      },
+      "note": "gold-plated QFN pads (Kd 0.97 0.88 0.60)",
+      "faces": 555
+    },
+    {
+      "index": 26,
+      "mtl": "mtl26",
+      "kd": [
+        0.85,
+        0.85,
+        0.85
+      ],
+      "role": "usb_shell",
+      "three": {
+        "color": "#6d7276",
+        "metal": 1.0,
+        "rough": 0.4,
+        "env": 0.42
+      },
+      "note": "USB-C stainless shell (Kd 0.85)",
+      "faces": 1169
+    },
+    {
+      "index": 27,
+      "mtl": "mtl27",
+      "kd": [
+        0.18,
+        0.18,
+        0.18
+      ],
+      "role": "black_plastic",
+      "three": {
+        "color": "#1b1c1e",
+        "metal": 0.05,
+        "rough": 0.55,
+        "env": 0.6
+      },
+      "note": "USB-C black insulator (Kd 0.18)",
+      "faces": 618
+    },
+    {
+      "index": 28,
+      "mtl": "mtl28",
+      "kd": [
+        0.95,
+        0.76,
+        0.18
+      ],
+      "role": "gold_pad",
+      "three": {
+        "color": "#d6ae55",
+        "metal": 1.0,
+        "rough": 0.27,
+        "env": 1.0
+      },
+      "note": "USB-C gold contacts (Kd 0.95 0.76 0.18)",
+      "faces": 200
+    },
+    {
+      "index": 29,
+      "mtl": "mtl29",
+      "kd": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "role": "soldermask",
+      "three": {
+        "color": "#0f4a2f",
+        "metal": 0.0,
+        "rough": 0.74,
+        "env": 0.2
+      },
+      "note": "board TOP surface (soldermask). Kd white in the export; carries the colourised Board.pdf page-4 artwork (traces + silkscreen)",
+      "faces": 8332
+    },
+    {
+      "index": 30,
+      "mtl": "mtl30",
+      "kd": [
+        0.62,
+        0.62,
+        0.36
+      ],
+      "role": "fr4_edge",
+      "three": {
+        "color": "#153b28",
+        "metal": 0.0,
+        "rough": 0.68,
+        "env": 0.5
+      },
+      "note": "FR4 substrate: board sides + bottom, dark green (Kd white in export)",
+      "faces": 11199
+    }
+  ],
+  "role_counts": {
+    "gold_pad": 4,
+    "tin_lead": 1,
+    "ceramic_light": 1,
+    "white_plastic": 1,
+    "led_body": 1,
+    "led_lens": 1,
+    "metal_small": 1,
+    "black_epoxy": 1,
+    "dark_plastic": 1,
+    "chip_body_tan": 1,
+    "metal_grey": 1,
+    "switch_body": 1,
+    "metal_dome": 1,
+    "solder": 1,
+    "switch_actuator": 1,
+    "module_pcb": 1,
+    "shield_can": 1,
+    "black_plastic": 3,
+    "part_marking": 1,
+    "metal_pin": 1,
+    "qfn_body": 1,
+    "metal_light": 1,
+    "usb_shell": 1,
+    "soldermask": 1,
+    "fr4_edge": 1
+  },
+  "component_overrides": [
+    {
+      "des": "D1",
+      "mtl": "mtl4",
+      "to": "mtl5",
+      "faces": 245
+    },
+    {
+      "des": "U1",
+      "mtl": "mtl17",
+      "to": "mtl18",
+      "faces": 30
+    },
+    {
+      "des": "U2",
+      "mtl": "mtl20",
+      "to": "mtl4",
+      "faces": 473
+    }
+  ],
+  "classification_note": "Every one of the 30 exported materials is re-assigned a role; none is left as the export's white default. Materials are classified by their measured geometry (bbox / z-range / usage) and the original MTL Kd colour, not uniformly. The derived board-classified.obj rewrites `usemtl` for the component-level cases listed in component_overrides; vertices/faces are the EDA export unchanged."
+}

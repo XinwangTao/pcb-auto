@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "version": "v1.4.0",
+  "result": "pass",
+  "independentReview": "pending",
+  "acceptanceScope": "review-and-placement-audit",
+  "deferredScope": "live-eda-build-regression",
+  "deferredUntil": "follow-up",
+  "sha256": {
+    "baseline.md": "e6a1b36412d31b97f8764c507f6c9af981ba0e7f2581e21586f280e36a982e83",
+    "test-cases.md": "e1f4a221265097d632f1a43a66753bed59765cf01849ed46d52a28ca06b2334d",
+    "test-report.md": "6147cc579a52f50c5e6d63b417c5e003c10208ca7e87ffa4d440457c06662ac5"
+  }
+}

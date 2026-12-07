@@ -1,0 +1,7 @@
+# 3D 中间物：都能用同目录的脚本重跑，不入库。
+# 例外（要入库）：assets/board.obj + assets/board.mtl —— 嘉立创 EDA 导出的**原始几何**
+# （44,307 面 / 30 材质），重跑需要 EDA 在线并先激活 PCB 页，所以它是这条链路的源头事实。
+/board.obj
+/board-classified.obj
+/still-hero.png
+/textures/

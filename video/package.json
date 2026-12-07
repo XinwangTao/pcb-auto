@@ -3,7 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "render": "remotion render PcbAuto out/ai-pcb-demo.mp4 --codec=h264"
+    "render": "remotion render PcbAuto out/ai-pcb-demo.mp4 --codec=h264",
+
+    "reel:extract": "node reel/extract-board.mjs",
+    "reel:check": "node reel/check-reel.mjs",
+    "reel:compositions": "remotion compositions reel/src/entry.js",
+    "reel:render:9x16": "remotion render reel/src/entry.js PcbReel-9x16 reel/out/PcbReel-9x16.mp4 --codec=h264 --props=public/reel/esp32s3-wireless-mic-v5.json",
+    "reel:render:16x9": "remotion render reel/src/entry.js PcbReel-16x9 reel/out/PcbReel-16x9.mp4 --codec=h264 --props=public/reel/esp32s3-wireless-mic-v5.json",
+    "reel:render:1x1": "remotion render reel/src/entry.js PcbReel-1x1 reel/out/PcbReel-1x1.mp4 --codec=h264 --props=public/reel/esp32s3-wireless-mic-v5.json",
+    "reel:render:4x5": "remotion render reel/src/entry.js PcbReel-4x5 reel/out/PcbReel-4x5.mp4 --codec=h264 --props=public/reel/esp32s3-wireless-mic-v5.json",
+    "reel:poster": "remotion still reel/src/entry.js PcbReel-9x16 reel/out/poster-9x16.png --frame=383 --props=public/reel/esp32s3-wireless-mic-v5.json"
   },
   "dependencies": {
     "@esbuild/win32-x64": "^0.25.0",

@@ -1,0 +1,72 @@
+{
+  "generatedAt": "2026-12-06T07:19:23.354Z",
+  "design": "AI_有源振荡器板_4psyuq",
+  "page": "A4",
+  "sheet": {
+    "x0": 40,
+    "y0": 40,
+    "x1": 1101,
+    "y1": 756,
+    "titleBlock": {
+      "x0": 661,
+      "y1": 210
+    }
+  },
+  "components": 4,
+  "connections": 16,
+  "wires": 1,
+  "netflags": 2,
+  "powerSymbols": 14,
+  "netMismatches": [],
+  "netMismatchCount": 0,
+  "pinSnapErrors": 0,
+  "overlapCount": 0,
+  "counts": {
+    "wireSegments": 2,
+    "flagPins": 14,
+    "powerFlagPins": 14,
+    "netLabelPins": 0,
+    "netsTotal": 3,
+    "netsWired": 1,
+    "netsPowered": 2,
+    "netsLabeled": 0
+  },
+  "R": {
+    "R1_wireRate": 1,
+    "R1_numerator": 1,
+    "R1_denominator": 1,
+    "R3_blockGap": 120,
+    "R3_met": true,
+    "R4_flowOrder": null,
+    "R4_met": false,
+    "R4_blocks": [
+      {
+        "role": "pwr",
+        "x0": 40,
+        "x1": 140
+      },
+      {
+        "role": "pwr",
+        "x0": 40,
+        "x1": 140
+      },
+      {
+        "role": "pwr",
+        "x0": 48,
+        "x1": 272
+      },
+      {
+        "role": "pwr",
+        "x0": 420,
+        "x1": 520
+      }
+    ],
+    "R5_netMismatchCount": 0,
+    "R6_pinSnapErrors": 0,
+    "R9_hubCentered": true,
+    "R11_overlapCount": 0,
+    "R12_titleBlockFields": 6,
+    "schDrcErrors": 0,
+    "schDrcWarns": 11
+  }
+}

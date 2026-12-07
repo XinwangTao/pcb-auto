@@ -1,0 +1,72 @@
+{
+ "kind": "pipeline",
+ "ok": true,
+ "boardWidthMil": 1180,
+ "boardHeightMil": 750,
+ "designName": "AI_有源振荡器板_4psyuq",
+ "idea": "做一个有源晶振的时钟源板",
+ "components": 4,
+ "connections": 16,
+ "elapsedMs": 104482,
+ "projectUuid": "59c3f8eb8c233bd5c10d741e39438439d271c43a8f7825b2b1c1d6d42dd5f069",
+ "generatedAt": "2026-12-06T07:20:47.536Z",
+ "gates": {
+  "errors": 0,
+  "errorList": [],
+  "envFaults": 0,
+  "envFaultList": [],
+  "warns": 1,
+  "warnList": [
+   "low-trust part C9900192758 for H1 (社区上传件，无原厂/datasheet，下单前建议人工复核)"
+  ],
+  "mismatches": 0,
+  "netlistFinal": {
+   "source": "pcb_Net.getNetlist",
+   "measurable": true,
+   "components": 4,
+   "mismatches": 0,
+   "list": [],
+   "listSample": []
+  },
+  "outlineOk": true,
+  "routeState": "completed",
+  "routeRecovered": false,
+  "layoutState": "completed",
+  "imported": true,
+  "placementMode": "auto",
+  "placementOk": true,
+  "placements": null,
+  "antennaKeepout": null,
+  "copperVoids": {
+   "declared": 0,
+   "built": 0,
+   "skipped": 0,
+   "list": []
+  },
+  "drcPassed": true,
+  "drcLeafCount": 0,
+  "drcTotalCount": 0,
+  "schDrcErrors": 0,
+  "exportsOk": 6,
+  "exportsTotal": 6,
+  "addExportsTotal": 2,
+  "addExportsOk": 2,
+  "addExports": [
+   {
+    "name": "Schematic.zip",
+    "ok": true,
+    "size": 136486
+   },
+   {
+    "name": "Board.step",
+    "ok": true,
+    "size": 4239088
+   }
+  ],
+  "artifacts": 8,
+  "pourRebuildOk": true,
+  "pouredCount": 2,
+  "clearanceRevertOk": null,
+  "clearanceRevertDangling": []
+ }
+}

@@ -1,0 +1,2 @@
+
+{"ok":true,"value":{"tries":[{"label":"string","ok":true,"ret":"true"}],"boards":[{"name":"Board1","pcb":"8a907e42b3a960df"}],"saved":[{"name":"Board.obj","size":570736,"ok":true},{"name":"Board.step","size":13030826,"ok":true}],"openedVia":"string"},"logs":[],"durationMs":43935}

@@ -1,0 +1,96 @@
+{
+  "cuts": [
+    60,
+    150,
+    300,
+    324,
+    383,
+    444,
+    489,
+    526,
+    558,
+    588,
+    654,
+    804,
+    1128,
+    1518,
+    1722,
+    2232
+  ],
+  "chapterCuts": [
+    60,
+    150,
+    300,
+    804,
+    1128,
+    1518,
+    1722,
+    2232
+  ],
+  "innerCuts": [
+    324,
+    383,
+    444,
+    489,
+    526,
+    558,
+    588,
+    654
+  ],
+  "chapters": [
+    {
+      "id": "teaser",
+      "from": 0,
+      "to": 60,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "title",
+      "from": 60,
+      "to": 150,
+      "static": true
+    },
+    {
+      "id": "input",
+      "from": 150,
+      "to": 300,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "board",
+      "from": 300,
+      "to": 804,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "modeling",
+      "from": 804,
+      "to": 1128,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "assembly",
+      "from": 1128,
+      "to": 1518,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "sim",
+      "from": 1518,
+      "to": 1722,
+      "maxStillFrames": 48
+    },
+    {
+      "id": "replay",
+      "from": 1722,
+      "to": 2232,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "end",
+      "from": 2232,
+      "to": 2352,
+      "static": true
+    }
+  ]
+}

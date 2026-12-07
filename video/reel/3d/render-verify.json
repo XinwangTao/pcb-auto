@@ -1,0 +1,373 @@
+{
+  "generated_at": "2026-11-30T14:33:42+0800",
+  "obj": {
+    "vertices": 27647,
+    "normals": 12678,
+    "faces": 44307,
+    "materials": 29,
+    "bbox_min": [
+      0.0127,
+      -100.627056,
+      -1.750028
+    ],
+    "bbox_max": [
+      33.007366,
+      -0.0127,
+      3.247032
+    ],
+    "bbox_size": [
+      32.994666,
+      100.614356,
+      4.99706
+    ],
+    "material_faces": {
+      "mtl1": 2522,
+      "mtl2": 3168,
+      "mtl3": 1829,
+      "mtl5": 299,
+      "mtl6": 2,
+      "mtl7": 10,
+      "mtl8": 1778,
+      "mtl4": 2862,
+      "mtl9": 1281,
+      "mtl10": 20,
+      "mtl11": 1434,
+      "mtl12": 1710,
+      "mtl13": 875,
+      "mtl14": 40,
+      "mtl15": 915,
+      "mtl16": 734,
+      "mtl17": 42,
+      "mtl18": 742,
+      "mtl19": 660,
+      "mtl21": 144,
+      "mtl22": 32,
+      "mtl23": 1036,
+      "mtl24": 99,
+      "mtl25": 555,
+      "mtl26": 1169,
+      "mtl27": 618,
+      "mtl28": 200,
+      "mtl29": 8332,
+      "mtl30": 11199
+    }
+  },
+  "texture_coverage": {
+    "plain": 4888497.0,
+    "copper": 1761721.0,
+    "silk": 170048.0,
+    "inside": 6820266.0,
+    "bottom": {
+      "plain_pct": 91.21,
+      "copper_pct": 8.79,
+      "silk_pct": 0.0
+    },
+    "plain_pct": 71.68,
+    "copper_pct": 25.83,
+    "silk_pct": 2.49
+  },
+  "materials": {
+    "count": 30,
+    "roles": {
+      "gold_pad": 4,
+      "tin_lead": 1,
+      "ceramic_light": 1,
+      "white_plastic": 1,
+      "led_body": 1,
+      "led_lens": 1,
+      "metal_small": 1,
+      "black_epoxy": 1,
+      "dark_plastic": 1,
+      "chip_body_tan": 1,
+      "metal_grey": 1,
+      "switch_body": 1,
+      "metal_dome": 1,
+      "solder": 1,
+      "switch_actuator": 1,
+      "module_pcb": 1,
+      "shield_can": 1,
+      "black_plastic": 3,
+      "part_marking": 1,
+      "metal_pin": 1,
+      "qfn_body": 1,
+      "metal_light": 1,
+      "usb_shell": 1,
+      "soldermask": 1,
+      "fr4_edge": 1
+    },
+    "non_white": 30
+  },
+  "material_coverage": {
+    "raster": [
+      198,
+      604
+    ],
+    "px_per_mm": 6.0,
+    "total_pixels": 115786,
+    "visible_materials": 22,
+    "coverage": [
+      {
+        "mtl": "mtl29",
+        "pixels": 66462,
+        "pct": 57.401
+      },
+      {
+        "mtl": "mtl30",
+        "pixels": 25377,
+        "pct": 21.917
+      },
+      {
+        "mtl": "mtl17",
+        "pixels": 9964,
+        "pct": 8.606
+      },
+      {
+        "mtl": "mtl16",
+        "pixels": 5287,
+        "pct": 4.566
+      },
+      {
+        "mtl": "mtl26",
+        "pixels": 2237,
+        "pct": 1.932
+      },
+      {
+        "mtl": "mtl4",
+        "pixels": 1818,
+        "pct": 1.57
+      },
+      {
+        "mtl": "mtl18",
+        "pixels": 1145,
+        "pct": 0.989
+      },
+      {
+        "mtl": "mtl19",
+        "pixels": 774,
+        "pct": 0.668
+      },
+      {
+        "mtl": "mtl23",
+        "pixels": 570,
+        "pct": 0.492
+      },
+      {
+        "mtl": "mtl9",
+        "pixels": 438,
+        "pct": 0.378
+      },
+      {
+        "mtl": "mtl15",
+        "pixels": 403,
+        "pct": 0.348
+      },
+      {
+        "mtl": "mtl21",
+        "pixels": 320,
+        "pct": 0.276
+      },
+      {
+        "mtl": "mtl1",
+        "pixels": 319,
+        "pct": 0.276
+      },
+      {
+        "mtl": "mtl2",
+        "pixels": 226,
+        "pct": 0.195
+      },
+      {
+        "mtl": "mtl12",
+        "pixels": 146,
+        "pct": 0.126
+      },
+      {
+        "mtl": "mtl28",
+        "pixels": 96,
+        "pct": 0.083
+      },
+      {
+        "mtl": "mtl5",
+        "pixels": 82,
+        "pct": 0.071
+      },
+      {
+        "mtl": "mtl27",
+        "pixels": 74,
+        "pct": 0.064
+      },
+      {
+        "mtl": "mtl8",
+        "pixels": 21,
+        "pct": 0.018
+      },
+      {
+        "mtl": "mtl11",
+        "pixels": 19,
+        "pct": 0.016
+      },
+      {
+        "mtl": "mtl25",
+        "pixels": 6,
+        "pct": 0.005
+      },
+      {
+        "mtl": "mtl6",
+        "pixels": 2,
+        "pct": 0.002
+      },
+      {
+        "mtl": "mtl3",
+        "pixels": 0,
+        "pct": 0.0
+      },
+      {
+        "mtl": "mtl7",
+        "pixels": 0,
+        "pct": 0.0
+      },
+      {
+        "mtl": "mtl10",
+        "pixels": 0,
+        "pct": 0.0
+      },
+      {
+        "mtl": "mtl13",
+        "pixels": 0,
+        "pct": 0.0
+      },
+      {
+        "mtl": "mtl14",
+        "pixels": 0,
+        "pct": 0.0
+      },
+      {
+        "mtl": "mtl22",
+        "pixels": 0,
+        "pct": 0.0
+      },
+      {
+        "mtl": "mtl24",
+        "pixels": 0,
+        "pct": 0.0
+      }
+    ]
+  },
+  "scene": {
+    "three": "169",
+    "objFaces": 44307,
+    "objMaterialCount": 30,
+    "objMeshes": 1,
+    "expectedComponents": 28,
+    "exported3DBodies": 26,
+    "reconstructed": [
+      {
+        "des": "U4",
+        "kind": "MEMS microphone can",
+        "approx": true,
+        "size_mm": [
+          3.1,
+          4.1,
+          1.11
+        ]
+      },
+      {
+        "des": "H1",
+        "kind": "2.54 mm 2-pin connector (reconstruction)",
+        "approx": true,
+        "size_mm": [
+          6.8,
+          4.2,
+          4.4
+        ]
+      }
+    ],
+    "bbox": {
+      "min": [
+        0.0127,
+        -100.6271,
+        -1.75
+      ],
+      "max": [
+        33.0074,
+        -0.0127,
+        3.247
+      ],
+      "size": [
+        32.9947,
+        100.6144,
+        4.9971
+      ]
+    },
+    "materialNonWhite": 30,
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+  },
+  "bbox_expected": [
+    32.995,
+    100.614,
+    4.997
+  ],
+  "bbox_matches": true,
+  "views": {
+    "load_seconds": 1.41,
+    "scene": {
+      "three": "169",
+      "objFaces": 44307,
+      "objMaterialCount": 30,
+      "objMeshes": 1,
+      "expectedComponents": 28,
+      "exported3DBodies": 26,
+      "reconstructed": [
+        {
+          "des": "U4",
+          "kind": "MEMS microphone can",
+          "approx": true,
+          "size_mm": [
+            3.1,
+            4.1,
+            1.11
+          ]
+        },
+        {
+          "des": "H1",
+          "kind": "2.54 mm 2-pin connector (reconstruction)",
+          "approx": true,
+          "size_mm": [
+            6.8,
+            4.2,
+            4.4
+          ]
+        }
+      ],
+      "bbox": {
+        "min": [
+          0.0127,
+          -100.6271,
+          -1.75
+        ],
+        "max": [
+          33.0074,
+          -0.0127,
+          3.247
+        ],
+        "size": [
+          32.9947,
+          100.6144,
+          4.9971
+        ]
+      },
+      "materialNonWhite": 30,
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+    },
+    "still-hero": {
+      "file": "still-hero.png",
+      "view": "hero",
+      "width": 1440,
+      "height": 1440,
+      "bytes": 529249,
+      "seconds": 5.92
+    },
+    "console": []
+  },
+  "total_seconds": 18.0
+}

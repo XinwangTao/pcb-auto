@@ -1,0 +1,214 @@
+#!/usr/bin/env node
+// run-gates.mjs —— 把整条闸门链**全部跑完**再下结论。
+//
+// ── 这个文件解决什么问题（真实的、严重的）──────────────────────────
+// 闸门原来是串在 package.json 里的一条 `&&` 链：
+//
+//     node test/syntax-gate.mjs && node test/dev-path-scan.mjs && node test/doc-refs.mjs && …
+//
+// `&&` 的语义是「前一条成功才跑下一条」。而 `dev-path-scan` 排在**第 2 位**并且是红的
+// （986 处功能级开发者路径，集中在 video/ 与 d7d8-args-*.json）。于是：
+//
+//   **第 3 到第 43 条闸门，一共 41 条，从来没有被 `npm test` 执行过。**
+//
+// 这比「有一条闸门红」严重得多。红至少是一个信号；而 41 条闸门长期不跑，
+// 是**看上去有 43 道防线、实际只有 2 道**。任何一份写着「闸门全绿」的结论
+// 都是假的 —— 不是因为绿灯说谎，而是因为根本没走到。
+//
+// 判据本身没问题（`&&` 就是那个语义）；**用 `&&` 当闸门编排器**才是问题。
+// 闸门编排需要的是「全跑 + 汇总」，不是「短路」。
+//
+// ── 退出码契约（与仓库其它闸门一致）────────────────────────────────
+//   0 = 全部通过
+//   1 = **发现了失败**（至少一条闸门判 1）
+//   2 = 环境问题（至少一条闸门判 2，且没有判 1 的）
+// 这个区分必须保住：CI 上看到红，要能立刻分清「代码坏了」还是「这台机器缺东西」。
+//
+// 用法：
+//   node scripts/run-gates.mjs               # 全跑
+//   node scripts/run-gates.mjs --fail-fast   # 遇错即停（调试用，会截断，别用来下结论）
+//   node scripts/run-gates.mjs --only doc-   # 只跑名字含 doc- 的
+//   node scripts/run-gates.mjs --list        # 只列清单
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, '..');
+const NODE = process.execPath;
+
+/**
+ * 闸门清单。每条是完整 argv（不含 node）。
+ *
+ * ⚠ 加新闸门就加在这里，**不要**再往 package.json 里塞 `&&` 链 ——
+ *   那正是本文件要修的那个问题。`test` 与 `gates` 都指向本文件，
+ *   所以「加了一条闸门」和「它真的会被执行」是同一件事。
+ */
+const GATES = [
+  // ── 静态与文档 ────────────────────────────────────────────────
+  ['test/syntax-gate.mjs'],
+  ['test/dev-path-scan.mjs'],
+  ['test/doc-refs.mjs'],
+  ['test/doc-anchors.mjs'],
+  ['test/doc-links.mjs'],
+  ['test/brief-check.mjs'],
+  ['test/capability-gate.mjs'],
+  // vendor 漂移与 review 契约：vendor/ 是**看得见的上游代码**（不是黑盒依赖），
+  // 所以它必须有闸门钉住「清单 sha256 变了」与「review 的退出码/确定性/只读承诺」。
+  // 这两道是 v1.4.0 加的，加在这里 = 「加了一条闸门」和「它真的会被执行」是同一件事。
+  ['test/vendor-drift.mjs'],
+  ['test/review-gate.mjs'],
+  // 布板质量代理量具（Near Field Notes Note 74 的读数）：不带它，`place-audit` 就是
+  // 一个没人验过的手算脚本 —— 而它的全部价值在于「别人能复算同一个数」。
+  ['test/place-audit-gate.mjs'],
+  ['test/numbers-consistency.mjs'],
+  ['test/numbers-consistency-adversarial.mjs'],
+  ['test/tz-consistency.mjs'],
+  // ── 布局 / 原理图 ────────────────────────────────────────────
+  ['test/placement-rules.mjs'],
+  ['test/acoustic-voids-gate.mjs'],
+  ['test/log-timeline-gate.mjs'],
+  ['test/console-encoding-gate.mjs'],
+  ['test/relayout-formfactor-gate.mjs'],
+  ['test/sch-layout-gate.mjs'],
+  ['test/sch-corpus-gate.mjs'],
+  ['test/sch-wire-route-gate.mjs'],
+  ['test/sch-flag-anchor-gate.mjs'],
+  ['test/sch-gap-gate.mjs'],
+  ['test/sch-paper-gate.mjs'],
+  ['test/sch-accept.mjs', '--selftest'],
+  ['test/sch-nc-audit.mjs', '--selftest'],
+  ['test/sch-quality-gate.mjs'],
+  // ── 布线 / DRC ───────────────────────────────────────────────
+  ['test/route-order-gate.mjs'],
+  ['test/sizes-accuracy-gate.mjs'],
+  ['test/drc-verdict-gate.mjs'],
+  ['test/fabcheck-drc-scope-gate.mjs'],
+  ['test/fabcheck-selftest.mjs'],
+  ['test/via-restore-accounting.mjs'],
+  ['test/epvia-size-gate.mjs'],
+  ['test/stitch-crossnet-accounting.mjs'],
+  ['test/runall-exitcode-gate.mjs'],
+  ['test/runall-fabcheck-on-fail.mjs'],
+  ['test/rundir-space-gate.mjs'],
+  // ── 交付 / 接口 ──────────────────────────────────────────────
+  ['test/smoke.mjs'],
+  ['test/plugin-harness.mjs'],
+  ['test/cli-contract.mjs'],
+  ['test/mutants.mjs'],
+  // ── 本轮新增能力（器件库 / 安装孔 / 外壳）────────────────────
+  ['scripts/_catalog-verify.mjs'],
+  ['test/catalog-index.test.mjs'],
+  ['test/catalog-verify-selftest.mjs'],
+  ['test/mounting-holes.test.mjs'],
+  ['test/enclosure-verify-selftest.mjs'],
+];
+
+const argv = process.argv.slice(2);
+const only = argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : null;
+const failFast = argv.includes('--fail-fast');
+
+const selected = only ? GATES.filter((g) => g.join(' ').includes(only)) : GATES;
+
+if (argv.includes('--list')) {
+  for (const [i, g] of selected.entries()) console.log(`${String(i + 1).padStart(2)}. node ${g.join(' ')}`);
+  console.log(`\n共 ${selected.length} 条`);
+  process.exit(0);
+}
+if (!selected.length) {
+  console.error(`--only ${only} 没有匹配到任何闸门（清单共 ${GATES.length} 条）`);
+  process.exit(2);
+}
+
+const t0 = Date.now();
+const results = [];
+
+console.log(`闸门链：${selected.length} 条${only ? `（--only ${only}）` : ''}`);
+console.log('='.repeat(78));
+
+for (const [i, g] of selected.entries()) {
+  const label = g.join(' ');
+  const scriptPath = join(ROOT, g[0]);
+  // 脚本不存在 ⇒ 环境问题（2），不是「发现失败」（1）。
+  // 不这样的话 node 会报 Cannot find module 并退 1，
+  // 于是「清单里写错了文件名」会被报成「代码有 bug」—— 处置完全相反。
+  if (!existsSync(scriptPath)) {
+    const ms = 0;
+    results.push({ label, code: 2, verdict: 'ENV', ms });
+    console.log(`${String(i + 1).padStart(2)}/${selected.length} ENV   ${'    0.0'}s  ${label}`);
+    console.log(`      ⚠ 文件不存在：${g[0]}（清单与实际不符，按环境问题记，不按失败记）`);
+    if (failFast) break;
+    continue;
+  }
+  const s = Date.now();
+  const r = spawnSync(NODE, g.map((p) => (p.startsWith('-') ? p : join(ROOT, p))), {
+    cwd: ROOT,
+    encoding: 'utf8',
+    timeout: 900000,
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const ms = Date.now() - s;
+  // 退出码语义由各闸门自己保证：0 通过 / 1 发现失败 / 2 环境问题。
+  // 这里**不做转换**，也不把非 0/1/2 猜成某种含义 —— 猜会把「被信号杀掉」
+  // 说成「代码有问题」。
+  const code = r.status === null ? -1 : r.status;
+  const verdict = code === 0 ? 'PASS' : code === 1 ? 'FAIL' : code === 2 ? 'ENV' : 'CRASH';
+  results.push({ label, code, verdict, ms });
+
+  const tag = verdict.padEnd(5);
+  console.log(`${String(i + 1).padStart(2)}/${selected.length} ${tag} ${(ms / 1000).toFixed(1).padStart(6)}s  ${label}`);
+
+  if (verdict !== 'PASS') {
+    // 输出有界：只打最后 25 行。全文在需要时用 --only 单独跑。
+    const txt = `${r.stdout || ''}${r.stderr || ''}`.trim().split('\n');
+    const tail = txt.slice(-25);
+    if (tail.length && tail[0] !== '') {
+      console.log('      ┌── 末 25 行输出 ──');
+      for (const l of tail) console.log('      │ ' + l.slice(0, 200));
+    }
+    if (code === -1) console.log('      ⚠ 进程未正常退出（超时或被信号终止），这不是「代码有问题」也不是「通过」');
+    if (failFast) {
+      console.log('\n--fail-fast：已停在第一个非 PASS');
+      break;
+    }
+  }
+}
+
+const pass = results.filter((r) => r.verdict === 'PASS');
+const fail = results.filter((r) => r.verdict === 'FAIL');
+const env = results.filter((r) => r.verdict === 'ENV');
+const crash = results.filter((r) => r.verdict === 'CRASH');
+const unrun = selected.length - results.length;
+
+console.log('='.repeat(78));
+console.log(`通过 ${pass.length} / 跑了 ${results.length} / 清单 ${selected.length}`);
+if (fail.length) {
+  console.log(`\n✗ 发现失败 ${fail.length} 条：`);
+  for (const r of fail) console.log('    ' + r.label);
+}
+if (env.length) {
+  console.log(`\n⚠ 环境问题 ${env.length} 条（不是代码失败，是这台机器缺东西）：`);
+  for (const r of env) console.log('    ' + r.label);
+}
+if (crash.length) {
+  console.log(`\n✗ 异常退出 ${crash.length} 条（超时/信号，既不是通过也不是代码失败）：`);
+  for (const r of crash) console.log('    ' + r.label);
+}
+if (unrun > 0) {
+  console.log(`\n⚠ 有 ${unrun} 条**没跑**（--fail-fast 截断）。这个数字不是通过。`);
+}
+console.log(`耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+
+// 0/1/2 三分：只报一种含义，别让退出码兼职。
+if (fail.length || crash.length) {
+  console.log('\nGATES=FAIL');
+  process.exit(1);
+}
+if (env.length || unrun > 0) {
+  console.log('\nGATES=INCOMPLETE（没有失败，但有闸门没能在本机跑完）');
+  process.exit(2);
+}
+console.log('\nGATES=PASS');
+process.exit(0);

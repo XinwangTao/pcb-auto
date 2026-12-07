@@ -38,6 +38,9 @@
 /projects/
 *.log
 .pipeline.lock
+# 对抗套件的并发锁（test/numbers-consistency-adversarial.mjs 用；它会改写真实文件，
+# 两个实例并发会互相污染并留下「已还原」的假象）
+.adversarial.lock
 
 # ── 本机会话 ──────────────────────────────────────────────────────
 .session
@@ -62,6 +65,10 @@ designs/_catalog.bak.json
 _send_feishu.ps1
 _send_feishu2.ps1
 _send_video.ps1
+# 下面两个是 2026-12-07 新写的：**只从环境变量读凭据、无明文密钥**（已全仓扫描确认），
+# 但仍属个人通知工具，按同一条规矩不入库。
+_send_file.ps1
+_send_image.ps1
 _launch.bat
 *.env
 .env
@@ -119,3 +126,109 @@ desktop.ini
 # 量具的中间产物（mp4 与抽帧），留在磁盘上供复核，但不入库
 /out/_probe/*.mp4
 /out/_probe/v11-still-*.png
+
+# --- 3D 转台（board-reel 的第 9 个 take）-----------------------------------
+# 按本仓库既有约定（同上「成片、抽帧…都是可重跑的中间物」），转台帧**不入库**：
+#   turn/          120 帧裁边后的贴图帧，一条命令重出（约 82 s）
+#                  → python video/reel/3d/turntable_v5.py --frames 120 --size 1080x1440 --az0 138
+#   turn/raw/      未裁切原帧 → python video/reel/3d/crop_frames.py
+#   still-*.png    机位试拍 → python video/reel/3d/shot_v5.py
+# 需要入库的是**源头事实**，它们在上层 .gitignore 之外：
+#   video/reel/3d/assets/board.obj    嘉立创 EDA get3DFile() 导出的逐器件几何
+#   video/reel/3d/materials.json      30 材质 → 角色/颜色/PBR 的人工判定表
+#   video/reel/3d/textures/*.png      由 Board.pdf p4/p5 反解的板面图稿
+/video/public/reel/3d/turn/
+/video/reel/3d/board.obj
+/video/reel/3d/board-classified.obj
+/video/reel/3d/still-*.png
+
+# 对抗审查/切片临时目录（可随时重建；里面有 187 MB 录屏残片）
+/_scratch/
+# 参考项目的本地只读副本（不是本仓库的源码）
+/video/_ref*/
+
+# ── 视频：按「可重跑 / 某次录制现场」逐条点名（2026-12-07）────────
+# 判据和上面「产物：可重跑生成」一致：**能不能一条命令重出**。
+# 下面每段都写了重跑方式；写「现场」的不是产物，是某次录制的原始捕获 + 工作目录，
+# 体积大且只对那次录制有意义，所以同样不入库。
+#
+# 反例（必须留在库里，别被下面几条误伤）：video/public/real/*.mp4 录屏证据、
+# video/public/fonts/*.ttf 与 voice_*/raw_*.mp3（渲染输入）、video/src/（Remotion 工程）、
+# video/scripts/ 的成品脚本（build-v10/v11.mjs、tts_v7.py、subset-fonts.py…）、
+# video/public/reel/*.json 与 replay/、showcase/*.json（数据磁带与章节清单）。
+
+# film-v2：一次「AI 全流程做硬件」短片的生产现场（533 MB / 357 文件）——原始录屏、
+# 逐帧、成片、工作目录、逐次报告。复跑顺序见它自己的 README §2，整目录不入库。
+# 注意：README.md / PLAN.md 是那次生产的手册，也在本目录里；日后若要入库，
+# 请改成按子目录忽略（capture/ out/ edit/_work/ 3d/ reports/），并先修掉手册里的本机路径。
+/video/film-v2/
+
+# board-reel 的片段重切现场（重跑入口 make-reel.mjs 与 src/ 都在库里）：
+#   seg/_work/  逐次重切留下的中间帧 + 一次性度量脚本
+#   seg/tmp/    preview-*.mp4 预览
+#   seg/frames/ 抽帧
+#   3d/open/    转台渲染前的机位试拍帧
+/video/reel/seg/_work/
+/video/reel/seg/tmp/
+/video/reel/seg/frames/
+/video/reel/3d/open/
+# 逐片一次性脚本：写死当次素材源（recut_sw.py 的 SRC/OUT/TMP）或本机 C:\ffmpeg\bin
+# （seg_fill.py / verify-short.py），换台机器跑不了。按 scripts/.patch-* 同一条规矩：
+# 跑过一次就作废，不入库。
+/video/reel/seg/recut_sw.py
+/video/reel/tools/seg_fill.py
+/video/reel/verify-short.py
+
+# video/public 下可由脚本重出的抽帧 / 片段（数据磁带 JSON 不在此列）：
+#   reel/3d/open/   342 张机位试拍帧（217 MB）→ python video/reel/3d/shot_v5.py
+#   reel/seg/*.mp4  片段成片（eda/sim/sw）→ node video/reel/make-reel.mjs
+#   pts/            闭环片的画布帧与仿真帧（pts/voice.wav 已被第 20 行的 wav 规则忽略）
+/video/public/reel/3d/open/
+/video/public/reel/seg/*.mp4
+/video/public/pts/
+
+# video/scripts 下 pts/film 那一轮**逐次尝试**的脚本（未入库的中间版本）：
+# 写死本机 ffmpeg 或当次 outDir，换台机器跑不了。已跟踪的成品脚本不受影响。
+# 刻意不用 `mix-*` / `motion-*` 这种宽通配 —— 那样以后新写的 `mix-v12.mjs` 会被静默吞掉。
+# 要入库新脚本时：要么换个名字，要么把这条删掉（删了闸门会替你复核）。
+/video/scripts/build-pts-*
+/video/scripts/build-en-narration*
+/video/scripts/build-board-model.py
+/video/scripts/build-pw-modeling.py
+/video/scripts/build-vertical.mjs
+/video/scripts/check-blackframes.py
+/video/scripts/check-occlusion.py
+/video/scripts/find-occlusion.py
+/video/scripts/make-pts.ps1
+/video/scripts/mix-en-master.mjs
+/video/scripts/mix-final-audio.mjs
+/video/scripts/mix-master-audio.mjs
+/video/scripts/mix-sim-audio.mjs
+/video/scripts/motion-scan.py
+/video/scripts/motion-windows.py
+/video/scripts/prep-asr-clips.mjs
+/video/scripts/probe-pcb-crop.py
+/video/scripts/pts-*.py
+/video/scripts/render-board-hi.py
+/video/scripts/render-board-pdf.py
+/video/scripts/selfcheck-pts-live.py
+/video/scripts/verify-motion.py
+
+# 一次性补丁脚本（写死本机 run 目录），同 scripts/.patch-* 的规矩
+/designs/add-v6a-parts-to-bands.py
+/designs/diagnose-v6a.mjs
+/designs/merge_v6a.py
+
+# 冻结的历史配方（文件首段自述「冻结为历史来源」）含本机环境事实表，不入库
+/video/PRODUCTION-KIT.md
+
+# 量具目录里的 EDA 导出大件：out/_probe 保留的是**量具源码**与证据记录（.py/.mjs/.md/.json），
+# 这些 .step/.obj/.3mf/.zip 是某次探针跑的导出产物（合计约 40 MB），一条命令可重出。
+# 不改 /out/_probe/ 的「保留」语义。
+/out/_probe/**/*.step
+/out/_probe/**/*.obj
+/out/_probe/**/*.3mf
+/out/_probe/**/*.zip
+
+# 发布打包产物（tools/pack-release.mjs 生成，可重打）
+/dist/

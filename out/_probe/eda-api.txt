@@ -1,0 +1,2 @@
+
+{"ok":true,"value":{"fns":{"dmt_Project":["openProject:async openProject(t)","getProjectInfo:async getProjectInfo(t)"],"dmt_Board":["getAllBoardsInfo:async getAllBoardsInfo()"],"dmt_EditorControl":[]},"calls":[{"label":"proj","fn":"getAllProjectsInfo","skipped":"not a function"},{"label":"proj","fn":"getRecentProjects","skipped":"not a function"},{"label":"board","fn":"getAllBoardsInfo","type":"undefined","len":null,"sample":"undefined"},{"label":"docs","err":"eda.dmt_EditorControl.getAllDocumentInfo is not a function"}]},"logs":[],"durationMs":2}

@@ -56,12 +56,29 @@ MIT 覆盖的是哪些东西，以及哪些结论**不能**从本仓库推出来
 
 ## 四、第三方组件
 
-本仓库运行时**零依赖**（只用 Node 内置模块）。仅在跑测试闸门时需要：
+**Node 侧**：运行时零依赖（只用 Node 内置模块）。仅在跑测试闸门时需要：
 
 - `acorn` / `eslint-scope`（`devDependencies`）—— 解析 `scripts/*.js` 的真实执行形式；
 - 可选：Python（部分量具）、PowerShell 7（`run-all.ps1` 与多数闸门）、ffmpeg（视频流水线）。
 
 它们的许可证由各自上游提供，本仓库不重新分发。
+
+**Python 侧：`vendor/kicad-happy/` 是本仓库**唯一**内置（重新分发）的第三方代码。**
+
+- 上游：<https://github.com/aklofas/kicad-happy>，作者 Andrew Klofas（`Copyright (c) 2025 Andrew Klofas`）。
+- 许可证：MIT，原文逐字保存在 [`vendor/kicad-happy/LICENSE`](vendor/kicad-happy/LICENSE)（与上游一致，未改写、未追加条款）。
+- 版本：**v3.0.2**，commit `6b9767e19979cdef91631573753b1547efdbeab9`（`main` 与该 tag 同一提交）。
+  出处、抓取时刻、包含/排除清单、以及逐文件 sha256 清单在 [`vendor/kicad-happy/UPSTREAM.json`](vendor/kicad-happy/UPSTREAM.json) 与 `vendor/kicad-happy/MANIFEST.sha256`，
+  由 [`test/vendor-drift.mjs`](test/vendor-drift.mjs) 钉住：改一个字节、或漏掉一个文件，闸门就红。
+- 被改动的部分：**只删不改** —— 去掉了上游的编辑器适配层（`.claude-plugin/`、`.codex-plugin/`、`.cursor/`、`.opencode/`、`action/`、`tools/`）
+  与符号链接目录 `.agents/`（Windows 上解包会失败），以及上游自带的测试脚本。**没有一行算法/规则被本仓库改写**；
+  `core/kicad-runner.mjs` 只是在外面套了一层「进程探测 + 归一化 + 只读」的调用壳。
+- 它自带的能力边界归上游：上游 README 明确写了「Nothing on this page was measured on a bench」类似口径，
+  我们在 [docs/STATUS.md](docs/STATUS.md) 与 `capabilities.json` 里也把它标成 `pilot`，不是 `verified`。
+- 再分发本仓库时，`vendor/kicad-happy/LICENSE` 必须随包保留 —— 这是 MIT 的唯一硬要求。
+
+**Python 侧的外部工具（不随包装）**：SPICE 模拟器（ngspice / LTspice / Xyce）是**可选**的；
+没有它时 `review` 把 `spice` stage 记成 `skipped` 并写 reason，**不会**假装跑过。
 
 ---
 

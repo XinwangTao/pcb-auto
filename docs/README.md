@@ -17,6 +17,9 @@
 | 查某块板为什么不可下单 | [CLI 参考](cli/README.md) 的 `fabcheck` 一节 | 跑 `node cli/pcb.mjs fabcheck <目录>`；[失败与根因](FAILURES.md) |
 | 查 API 逆向结论 | [逆向笔记](REVERSE-NOTES.md) | 离线 [api/](../api/) 与 `scripts/CANVAS-API-RCA.md` |
 | 查性能与并发 | [架构](ARCHITECTURE.md) 的调用链与运行时 | [并发保护](../README.md#并发保护进程内闸门--全局锁--杀整棵进程树)、`core/build-semaphore.mjs` |
+| 要加/查安装孔 | [安装孔](MOUNTING-HOLES.md) | [CLI 参考](cli/README.md)、`scripts/mounting-holes.mjs`、`test/mounting-holes.test.mjs` |
+| 要出 3D 外壳 | [3D 外壳](ENCLOSURE.md) | `scripts/enclosure.mjs`、`scripts/forma/enclosure.template.forma`、`scripts/_enclosure-verify.mjs` |
+| 要查/扩器件库 | [实时器件库](CATALOG-LIVE.md) | [目录](CATALOG.md)、`scripts/catalog-index.js`、`node scripts/_catalog-verify.mjs` |
 
 ## 信息只有一个维护位置
 
@@ -31,6 +34,9 @@
 | 平台支持与验证等级 | [SUPPORT.md](SUPPORT.md) | 引用等级，不重排矩阵 |
 | 发布证据 | [releases/evidence/](releases/evidence/README.md) | 按版本链接；冻结后不改写 |
 | 数字的复算命令 | [MEASUREMENTS.md](MEASUREMENTS.md) 的「复算命令」列 | 只给命令名，不另写一套算法 |
+| 器件库的权威来源与回填规则 | [CATALOG-LIVE.md](CATALOG-LIVE.md) | 引用「EDA 是权威」；目录只是薄索引，别抄事实字段 |
+| 安装孔的表示方式与规格 | [MOUNTING-HOLES.md](MOUNTING-HOLES.md) | 引用「板级 NPTH」结论，不另写一份孔径表 |
+| 外壳几何、开口与自证判据 | [ENCLOSURE.md](ENCLOSURE.md) | 引用本页公式与判据，不重算一遍 |
 
 ## 新增文档前先判断
 

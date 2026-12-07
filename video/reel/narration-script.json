@@ -1,0 +1,79 @@
+{
+  "schema": "pcb-auto.narration-script/1",
+  "lang": "zh-CN",
+  "voice": "zh-CN-YunxiNeural",
+  "rate": "+8%",
+  "pitch": "+0Hz",
+  "asOf": "2026-11-30T18:45:00+08:00",
+  "totalFrames": 2352,
+  "fps": 30,
+  "windowSource": "props.json chapters[]（按 chapter id 查 from/to）；本文件的 fromFrame/windowFrames 只是缺省回退 —— 章节长度由素材帧数决定，会随素材变化",
+  "note": "每个数字都能对回文件：4:22 与 36/135/6-6 → out/ESP32S3_Wireless_Mic_V6a_V4-20261129-173039/{_run.json,_gates.independent.json}；0.715× 与 4 命中 + 1 拒绝 → esp32s3-mic-sim/video-material/stage-en/capture.json；五条流水线 → board/modeling/assembly/sim/replay 各自的 run 目录。语速实测 ≈4.7 字/秒（zh-CN-YunxiNeural @ +8%，2026-11-30 本机 edge-tts）。",
+  "segments": [
+    {
+      "id": "title",
+      "chapter": "title",
+      "fromFrame": 60,
+      "windowFrames": 90,
+      "text": "AI 操控 EDA。",
+      "claim": "主题"
+    },
+    {
+      "id": "input",
+      "chapter": "input",
+      "fromFrame": 150,
+      "windowFrames": 150,
+      "text": "输入只有这段中文。四分二十二秒后，板子出来了。",
+      "claim": "输入是 120 字中文；跑完用了 262244 ms"
+    },
+    {
+      "id": "board",
+      "chapter": "board",
+      "fromFrame": 300,
+      "windowFrames": 504,
+      "text": "三十六颗器件，一百三十五条连接，六道独立闸门全过。走线按网络顺序点亮，一条一条对回网表。",
+      "claim": "36 parts / 135 connections / 6-6 gates；网络按序点亮"
+    },
+    {
+      "id": "modeling",
+      "chapter": "modeling",
+      "fromFrame": 804,
+      "windowFrames": 324,
+      "text": "外壳也是 AI 在 CAD 里建的：三十六个特征，体积收到规格目标。",
+      "claim": "36 个 SolidWorks 特征；体积命中事前规格"
+    },
+    {
+      "id": "assembly",
+      "chapter": "assembly",
+      "fromFrame": 1128,
+      "windowFrames": 390,
+      "text": "真 OBJ 加真 STL，装起来转一圈。半透明是渲染，不是剖切，也没有做过干涉校核。",
+      "claim": "真几何装配；X-ray 是渲染；未做干涉校核"
+    },
+    {
+      "id": "sim",
+      "chapter": "sim",
+      "fromFrame": 1518,
+      "windowFrames": 204,
+      "text": "固件在仿真器里跑。四条识别成功，一条词表外的被正确拒绝。",
+      "claim": "0.715× emulator；全量 4 recognised + 1 correctly rejected（片里放 2+1）",
+      "note": "窗口真值以 props.json 的 chapters[] 为准（sim 章从 476 帧压到 ≤220 帧，留的余量按 6.1 s 语音上限算）"
+    },
+    {
+      "id": "replay",
+      "chapter": "replay",
+      "fromFrame": 1722,
+      "windowFrames": 510,
+      "text": "每一步都是真实日志和真实画布帧。最后是六个交付文件，和它们的哈希。",
+      "claim": "17 个阶段来自 _log.json；6 个交付物含 sha256"
+    },
+    {
+      "id": "end",
+      "chapter": "end",
+      "fromFrame": 2232,
+      "windowFrames": 120,
+      "text": "一块板，五条流水线，从未制造。",
+      "claim": "board/modeling/assembly/sim/replay = 5 条；从未制造"
+    }
+  ]
+}

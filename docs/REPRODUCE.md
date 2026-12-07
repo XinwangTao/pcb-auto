@@ -26,7 +26,7 @@ node cli/pcb.mjs fabcheck examples/d1
 
 | 命令 | 退出码 | 输出要点 |
 |---|---|---|
-| `list` | **0** | 6 个操作的自描述表（含只读自检 `doctor`），含每个参数的类型与是否必填 |
+| `list` | **0** | 全部操作的自描述表（含只读自检 `doctor`；清单以 `OPS` 表为准），含每个参数的类型与是否必填 |
 | `idea-to-design ... --dry` | **0** | `{"ok":true,...,"complexity":"传感器模块","components":5,"connections":15,"nets":4}`，只打印不写盘 |
 | `fabcheck examples/d1` | **1** | `{"orderable":false,"exitCode":1,"blockerCount":1,"blockerIds":["gerber.copper.thin"]}` |
 
@@ -212,7 +212,7 @@ Windows 上的 CPython 里，`os.kill(pid, 0)` 不是「发信号 0」，它走 
 | 步骤 | 命令 | 期望 |
 |---|---|---|
 | 1 | `node --version` | ≥ 18.17 |
-| 2 | `node cli/pcb.mjs list` | 退出 0，列出 6 个操作（含只读自检 `doctor`） |
+| 2 | `node cli/pcb.mjs list` | 退出 0，列出全部操作（含只读自检 `doctor`；清单以 `OPS` 表为准） |
 | 3 | `node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板" --dry` | 退出 0，打印器件/连接/网络数 |
 | 4 | `node cli/pcb.mjs fabcheck examples/d1` | 退出 **1**（样例板有阻断，这是对的） |
 | 5 | `node test/smoke.mjs` | 退出 0（契约层自检，零依赖、不碰 EDA） |

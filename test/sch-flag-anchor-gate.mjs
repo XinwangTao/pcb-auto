@@ -62,12 +62,16 @@ function extractFunc(source, name) {
 
 const planSrc = extractFunc(src, 'planSchematicLayout');
 const routeSrc = extractFunc(src, 'routeWires');
-if (!planSrc || !routeSrc) envFail('抽不出 planSchematicLayout / routeWires');
+const chooseSrc = extractFunc(src, 'chooseSchematicPaper');
+if (!planSrc || !routeSrc || !chooseSrc) envFail('抽不出 planSchematicLayout / routeWires / chooseSchematicPaper');
 
-let plan, route;
+let plan, route, choose;
 try {
   plan = new Function('return (' + planSrc + ')')();
   route = new Function('return (' + routeSrc + ')')();
+  // 图幅选择必须与出货代码**同一份源码**（2026-12-07 抽成纯函数，见 pipeline3.js 里的注释）
+  choose = new Function('const planSchematicLayout=' + planSrc + ';\n'
+    + chooseSrc + '\nreturn chooseSchematicPaper;')();
 } catch (e) { envFail('源码解析失败: ' + (e && e.message)); }
 
 // 从源码里读出 STUB 的实际取值 —— 闸门必须跟出货代码一致，不能自己写死
@@ -83,8 +87,17 @@ if (/^-?\d+(\.\d+)?$/.test(scaleExpr)) scaleVal = Number(scaleExpr);
 if (scaleExpr === '0') scaleVal = 0;
 if (scaleVal === null) envFail(`STUB_SCALE 的写法不认识: ${scaleExpr}（本闸门只认数字字面量）`);
 
-const SHEET = { x0: 40, y0: 40, x1: 1101, y1: 756, titleBlock: { x0: 661, y1: 210 } };
-const SHEET_A3 = { x0: 40, y0: 40, x1: 1585, y1: 1100, titleBlock: { x0: 934, y1: 297 } };
+// 【三档图框从源码读，不在这里硬编码】
+// 闸门量和出货代码量的必须是同一张纸；硬编码一份 A4/A3 已经出过一次事：
+// 出货代码 2026-12-06 起会自动升 A2（58 件设计），而这里还在 A4/A3 上当「输出」量，
+// 于是量的是流水线根本不会产出的布局 —— 那种红是闸门的错误，不是排版的错误。
+function sheetConst(name) {
+  const m = new RegExp('const\\s+' + name + '\\s*=\\s*(\\{[^\\n]*\\});').exec(src);
+  if (!m) return null;
+  try { return new Function('return (' + m[1] + ')')(); } catch { return null; }
+}
+const SHEETS = { A4: sheetConst('SHEET_A4'), A3: sheetConst('SHEET_A3'), A2: sheetConst('SHEET_A2') };
+if (!SHEETS.A4 || !SHEETS.A3 || !SHEETS.A2) envFail('源码里读不出 SHEET_A4 / SHEET_A3 / SHEET_A2');
 
 function mkPins(comps, ext, positions, rots, conns) {
   const refKeys = new Map();
@@ -127,7 +140,15 @@ function mkPins(comps, ext, positions, rots, conns) {
     const tot = caps.reduce((a, b) => a + b, 0);
     const SIDES = ['left', 'right', 'top', 'bottom'];
     const sideOf = [];
-    if (tot === 0) keys.forEach((_, k) => sideOf.push(k % 2 === 0 ? 'left' : 'right'));
+    // 【容量全 0 = 这个料号没有实量几何（fixture 缺项）】这时合成引脚**必须按 EDA 栅格摆**。
+    // 旧实现只往左右两边交替放，24 脚的 U1（TB6612 / SSOP-24，fixture 里没有 C88224）被
+    // 画成「左右各 12 脚、60 单位高」⇒ 相邻锚点只隔 4.6 单位，闸门按「L1<5 算撞」判了
+    // d14-motor-tb6612 的 U1.13(VM) vs U1.3(GND) 相撞。而 EDA 原理图栅格是 10 单位，
+    // 12 脚/边、间距 4.6 的符号**在器件库里不存在** —— 那是量具自己造出来的假碰撞
+    // （实测 2026-12-07T16:45，A4/A3 各 2 对）。真实 SSOP-24 符号是 12 脚/边、间距 10、
+    // 符号高 ≈120+ 单位，锚点间距就是 10，判据下不会撞。
+    // 所以缺几何时按**四边**轮流放：24 脚 → 每边 6 脚，60 单位边放 5 个 10 间距绰绰有余。
+    if (tot === 0) keys.forEach((_, k) => sideOf.push(SIDES[k % 4]));
     else {
       let si = 0, used = 0;
       for (let k = 0; k < keys.length; k++) {
@@ -138,12 +159,24 @@ function mkPins(comps, ext, positions, rots, conns) {
     }
     const bySide = { left: [], right: [], top: [], bottom: [] };
     keys.forEach((k, idx) => bySide[sideOf[idx]].push(k));
+    const GRID = 10;
     for (const side of SIDES) {
       const arr = bySide[side], n = arr.length;
+      // 这条边的可用长度（左右边是 2×hw，上下边是 2×hh）
+      const edgeLen = (side === 'left' || side === 'right') ? 2 * hw : 2 * hh;
+      // 缺几何（tot=0）时用 10 单位栅格 + 最小 10 间距；容量已知（真实四边引脚数）时
+      // 保持原来的均分 —— 那种情况下 fixture 的 hw/hh 是从 EDA 实量的，边上放得下。
+      const useGrid = tot === 0 && n > 1 && (n - 1) * GRID <= edgeLen;
       arr.forEach((key, k) => {
         const t = (k + 1) / (n + 1);
         let x, y;
-        if (side === 'left') { x = p.x - hw; y = p.y + hh - 2 * hh * t; }
+        if (useGrid) {
+          const off = Math.round((k - (n - 1) / 2) * GRID);
+          if (side === 'left') { x = Math.round((p.x - hw) / GRID) * GRID; y = Math.round((p.y + off) / GRID) * GRID; }
+          else if (side === 'right') { x = Math.round((p.x + hw) / GRID) * GRID; y = Math.round((p.y + off) / GRID) * GRID; }
+          else if (side === 'top') { y = Math.round((p.y + hh) / GRID) * GRID; x = Math.round((p.x + off) / GRID) * GRID; }
+          else { y = Math.round((p.y - hh) / GRID) * GRID; x = Math.round((p.x + off) / GRID) * GRID; }
+        } else if (side === 'left') { x = p.x - hw; y = p.y + hh - 2 * hh * t; }
         else if (side === 'right') { x = p.x + hw; y = p.y + hh - 2 * hh * t; }
         else if (side === 'top') { y = p.y + hh; x = p.x - hw + 2 * hw * t; }
         else { y = p.y - hh; x = p.x - hw + 2 * hw * t; }
@@ -163,6 +196,7 @@ const designs = fs.readdirSync(path.join(ROOT, 'designs')).filter((f) => f.endsW
 if (!designs.length) envFail('designs/ 下没有设计文件');
 
 let totalMarks = 0, collisions = 0, designsChecked = 0;
+const paperDist = {};
 const bad = [];
 for (const f of designs) {
   let D;
@@ -170,51 +204,60 @@ for (const f of designs) {
   if (!D.components || !D.connections) continue;
   const comps = D.components;
   const ext = comps.map((c) => geo[c.lcsc] || { hw: 40, hh: 30, nL: 0, nR: 0, nT: 0, nB: 0, pins: [] });
-  for (const sheet of [SHEET, SHEET_A3]) {
-    const r = plan(comps, ext, D.connections, sheet);
-    const pad = Number(r.padScale) || 1;
-    const stub = stubOf(pad);
-    const { pins, boxes } = mkPins(comps, ext, r.positions, r.rotations, D.connections);
-    const pk = new Set(pins.map((p) => p.des + '#' + p.pin));
-    const conns = D.connections.filter((c) => pk.has(c[0] + '#' + String(c[1])));
-    const w = route(pins, boxes, conns, { avoidFlags: sheet === SHEET_A3 });
-    // 每个 fallback 引脚的锚点
-    const marks = [];
-    for (const fl of w.flags) {
-      const p = pins.find((q) => q.des === fl.des && q.pin === String(fl.pin));
-      if (!p) continue;
-      const side = p.side || 'left';
-      let ax = p.x, ay = p.y;
-      if (side === 'left') ax = p.x - stub;
-      else if (side === 'right') ax = p.x + stub;
-      else if (side === 'top') ay = p.y + stub;
-      else ay = p.y - stub;
-      marks.push({ net: String(fl.net), des: fl.des, pin: String(fl.pin), ax, ay });
-    }
-    totalMarks += marks.length;
-    designsChecked++;
-    // 不同网的锚点距离 < 5 单位 ⇒ 两个标志画在同一处 ⇒ 并网
-    let col = 0;
-    for (let a = 0; a < marks.length; a++) {
-      for (let b = a + 1; b < marks.length; b++) {
-        if (marks[a].net === marks[b].net) continue;
-        const d = Math.abs(marks[a].ax - marks[b].ax) + Math.abs(marks[a].ay - marks[b].ay);
-        if (d < 5) {
-          col++;
-          if (col <= 2) bad.push(`${f.replace('.json', '')}${sheet === SHEET_A3 ? '(A3)' : '(A4)'}: ` +
-            `${marks[a].des}.${marks[a].pin}(${marks[a].net}) vs ${marks[b].des}.${marks[b].pin}(${marks[b].net}) ` +
-            `@(${marks[a].ax},${marks[a].ay})`);
-        }
+  // 【只量「出货代码会选中的那一档图幅」】
+  // 原来固定跑 A4 + A3 两遍。问题是：58 件的设计在 A4 上本来就装不下（9 件溢出后被夹回框内），
+  // 夹回来的位置必然互相压住 —— 那种布局流水线永远不会产出（它会升 A2）。
+  // 量一张不存在的纸 → 报的是量具的错。这里改成和 `chooseSchematicPaper` 同源选档。
+  const sel = choose(comps, ext, D.connections, { sheets: SHEETS });
+  const chosen = sel.pick;
+  const r = chosen.r;
+  const sheet = chosen.sheet;
+  paperDist[chosen.paper] = (paperDist[chosen.paper] || 0) + 1;
+  const pad = Number(r.padScale) || 1;
+  const stub = stubOf(pad);
+  const { pins, boxes } = mkPins(comps, ext, r.positions, r.rotations, D.connections);
+  const pk = new Set(pins.map((p) => p.des + '#' + p.pin));
+  const conns = D.connections.filter((c) => pk.has(c[0] + '#' + String(c[1])));
+  // 【avoidFlags 必须与出货代码一致：恒为 false（2026-12-01 实测后关掉的，见 routeWires 注释）】
+  // 旧版给 A3 传 true —— 那是被推翻的归因留下的分支，量出来的回落标志集合与真实构建不同。
+  const w = route(pins, boxes, conns, { avoidFlags: false });
+  // 每个 fallback 引脚的锚点
+  const marks = [];
+  for (const fl of w.flags) {
+    const p = pins.find((q) => q.des === fl.des && q.pin === String(fl.pin));
+    if (!p) continue;
+    const side = p.side || 'left';
+    let ax = p.x, ay = p.y;
+    if (side === 'left') ax = p.x - stub;
+    else if (side === 'right') ax = p.x + stub;
+    else if (side === 'top') ay = p.y + stub;
+    else ay = p.y - stub;
+    marks.push({ net: String(fl.net), des: fl.des, pin: String(fl.pin), ax, ay });
+  }
+  totalMarks += marks.length;
+  designsChecked++;
+  // 不同网的锚点距离 < 5 单位 ⇒ 两个标志画在同一处 ⇒ 并网
+  let col = 0;
+  for (let a = 0; a < marks.length; a++) {
+    for (let b = a + 1; b < marks.length; b++) {
+      if (marks[a].net === marks[b].net) continue;
+      const d = Math.abs(marks[a].ax - marks[b].ax) + Math.abs(marks[a].ay - marks[b].ay);
+      if (d < 5) {
+        col++;
+        if (col <= 2) bad.push(`${f.replace('.json', '')}(${chosen.paper}): `
+          + `${marks[a].des}.${marks[a].pin}(${marks[a].net}) vs ${marks[b].des}.${marks[b].pin}(${marks[b].net}) `
+          + `@(${marks[a].ax},${marks[a].ay})`);
       }
     }
-    collisions += col;
   }
+  collisions += col;
 }
 
 console.log(`\n  stub = max(10, round(${STUB_BASE} × padScale / 10) × 10)，` +
   `STUB_SCALE 取 ${scaleExpr} ⇒ 实际 stub 恒为 ${stubOf(1)} 或 ${stubOf(0.35)}`);
 ok(totalMarks > 0,
-  `标志锚点算得出来（分母 ${totalMarks} 个锚点 / ${designsChecked} 次排版：${designs.length} 个设计 × A4+A3）`,
+  `标志锚点算得出来（分母 ${totalMarks} 个锚点 / ${designsChecked} 次排版：`
+  + `${designsChecked} 个设计 × **出货代码会选中的图幅**；分布 ${JSON.stringify(paperDist)}）`,
   '一个锚点都没有 ⇒ 读不到输入');
 ok(collisions === 0,
   `**不同网的标志锚点不重合**（分母 ${totalMarks} 个锚点，判据：L1 距离 < 5 单位算撞）`,

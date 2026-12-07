@@ -7,6 +7,7 @@ import { PcbRealV7, PCB_V7_TOTAL_FRAMES } from './PcbRealV7.jsx';
 import { PcbRealV9, PCB_V9_TOTAL_FRAMES } from './PcbRealV9.jsx';
 import { PcbRealV10, PCB_V10_TOTAL_FRAMES, PCB_V10_LAYOUT } from './PcbRealV10.jsx';
 import { PcbRealV11, PCB_V11_TOTAL_FRAMES } from './PcbRealV11.jsx';
+import { PcbToSim, PCB_TOSIM_TOTAL_FRAMES } from './PcbToSim.jsx';
 import { VIDEO } from './theme.js';
 
 export const RemotionRoot = () => (
@@ -82,6 +83,20 @@ export const RemotionRoot = () => (
       id="PcbRealV11"
       component={PcbRealV11}
       durationInFrames={PCB_V11_TOTAL_FRAMES}
+      fps={30}
+      width={1080}
+      height={1920}
+      defaultCodec="h264"
+      defaultPixelFormat="yuv420p"
+    />
+    {/* PcbToSim：闭环片（AI 设计 → 5 轮审计 → 补丁合入 → 板子自己的固件在离线仿真里跑起来）。
+        与前面几版的关系：素材不再只来自 EDA 画布帧，而是 ①真实 Board.pdf 渲出的板图
+        ②离线仿真器的真实截图；数字全部由 scripts/pts-facts.mjs 从产物抽出后写进
+        src/pts-facts.json，时长由 public/pts/voice/timeline.json 决定（TTS 实测语音长度）。 */}
+    <Composition
+      id="PcbToSim"
+      component={PcbToSim}
+      durationInFrames={PCB_TOSIM_TOTAL_FRAMES}
       fps={30}
       width={1080}
       height={1920}

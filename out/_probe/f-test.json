@@ -1,0 +1,121 @@
+{
+  "name": "AI_有源振荡器板_4psyuq",
+  "friendly": "AI_有源振荡器板_4psyuq",
+  "_idea": "做一个有源晶振的时钟源板",
+  "_compiledBy": "idea2design.js",
+  "_complexity": "有源振荡器板",
+  "boardWidthMil": 1180,
+  "boardHeightMil": 750,
+  "mountingHoles": {
+    "mode": "auto",
+    "thread": "M3"
+  },
+  "enclosure": {
+    "enabled": true,
+    "lid": true
+  },
+  "components": [
+    {
+      "des": "X1",
+      "lcsc": "C5346432",
+      "value": "OSC-60MHz"
+    },
+    {
+      "des": "C1",
+      "lcsc": "C440198",
+      "value": "10uF"
+    },
+    {
+      "des": "C2",
+      "lcsc": "C14663",
+      "value": "100nF"
+    },
+    {
+      "des": "H1",
+      "lcsc": "C9900192758",
+      "value": "8P"
+    }
+  ],
+  "connections": [
+    [
+      "X1",
+      "4",
+      "3V3"
+    ],
+    [
+      "X1",
+      "2",
+      "GND"
+    ],
+    [
+      "X1",
+      "1",
+      "3V3"
+    ],
+    [
+      "X1",
+      "3",
+      "CLK_OUT"
+    ],
+    [
+      "C1",
+      "1",
+      "3V3"
+    ],
+    [
+      "C1",
+      "2",
+      "GND"
+    ],
+    [
+      "C2",
+      "1",
+      "3V3"
+    ],
+    [
+      "C2",
+      "2",
+      "GND"
+    ],
+    [
+      "H1",
+      "1",
+      "3V3"
+    ],
+    [
+      "H1",
+      "2",
+      "GND"
+    ],
+    [
+      "H1",
+      "3",
+      "CLK_OUT"
+    ],
+    [
+      "H1",
+      "4",
+      "GND"
+    ],
+    [
+      "H1",
+      "5",
+      "GND"
+    ],
+    [
+      "H1",
+      "6",
+      "GND"
+    ],
+    [
+      "H1",
+      "7",
+      "GND"
+    ],
+    [
+      "H1",
+      "8",
+      "GND"
+    ]
+  ]
+}

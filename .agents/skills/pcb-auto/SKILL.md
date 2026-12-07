@@ -1,10 +1,10 @@
 ---
 name: pcb-auto
-description: "把一句中文电路想法编译成可打样的 PCB（原理图 → 布局 → 布线 → DRC → Gerber/BOM/PnP），并回答「这个产物目录能不能下单」「全语料打样率是多少」「交付文件自不自洽」。当你要做板、判断一块板能不能送打样、引用或复算打样率、核对交付一致性时用它。"
+description: "把一句中文电路想法编译成可打样的 PCB（原理图 → 布局 → 布线 → DRC → Gerber/BOM/PnP），并回答「这个产物目录能不能下单」「全语料打样率是多少」「交付文件自不自洽」「这套静态规则看出了什么」「这块板摆得松不松」。当你要做板、判断一块板能不能送打样、引用或复算打样率、核对交付一致性、跑外部静态评审或量布板质量时用它。"
 license: MIT
 metadata:
   author: 陶鑫旺
-  version: "1.3.0"
+  version: "1.4.0"
   homepage: "https://github.com/XinwangTao/pcb-auto"
 ---
 
@@ -15,14 +15,16 @@ metadata:
 
 **本 Skill 是入口，不是能力担保。** 任何读数都要能回到仓库里的一条命令。
 
-## 操作表（6 个操作 + `list`）
+## 操作表（操作个数以 `node cli/pcb.mjs list` 为准，别记数字）
 
 | op | 何时用 | 退出码 | 需要 EDA？ |
 |---|---|---|---|
 | `list` | 先看所有操作的自描述（参数类型 / 是否必填） | 0；带参数 = 2 | 否 |
 | `idea-to-design` | 中文想法 → 设计 JSON（确定性：同一句想法字节相同）。**先加 `--dry`** | 0 / 1 拒绝 / 2 参数错 | 否 |
 | `build` | 设计 JSON → 产物目录（Gerber/BOM/PnP/Netlist/PDF），2–20 分钟 | 0 / 1 失败 / 2 没能运行 | **是**（Windows + 嘉立创 EDA） |
-| `fabcheck` | **唯一权威**：这个目录能不能直接下单 | 0 可下单 / 1 有阻断 / 2 调用错误 | 否 |
+| `fabcheck` | **唯一权威**：这个目录能不能直接下单。加 `--review` 只附加评审、不改退出码 | 0 可下单 / 1 有阻断 / 2 调用错误 | 否 |
+| `review` | 外部规则的**静态评审**（vendored kicad-happy v3.0.2，只读）；缺输入的 stage 记 `skipped` | 0 / 1 结论为否 / 2 没能测（缺 Python ≥ 3.10 等） | 否 |
+| `place-audit` | 布板质量**代理量具**（MST / 交叉 + 打乱基线 / 去耦距离 / 填充率），只给读数不判定好坏 | 0 量到了 / 2 没能测（**从不退 1**） | 否 |
 | `census` | 对全部已沉淀产物目录复算打样率 | 0 / 2 没能测 | 否（需 Python 3） |
 | `verify` | 交付一致性（跨文件对账、闸门覆盖、产物格式、孤儿目录） | 0 / 1 / 2 | 否（需 pwsh 7 + Python 3） |
 | `doctor` | **先跑**：只读自检，一条命令说清这台机器缺什么（Node / pwsh / EDA / Python / WMIC / 编码 / 锁） | 0 就绪 / 1 有阻塞项 / 2 没能测 | 否 |
@@ -48,10 +50,18 @@ CLI 形态：`node cli/pcb.mjs <op> [参数…] [--human]`。stdout 一行 JSON�
 4. `fabcheck`：**唯一权威** —— 这批文件能不能直接送打样。
    - 成功判据：退出 0。退出 1 是结论（有阻断）；退出 2 是参数 / 路径错。
    - 失败先看：JSON 的 `blockers` 数组与 `blockerIds`（**别用正则数 `"id"`**，那是四个数组之和）。
-5. `census`：复算打样率（Python 3）。
+5. `review`（可选）：外部规则在这批产物上看到了什么。
+   - 成功判据：退出 0 且 `summary.errors === 0`。`status=warn` 是允许的；`--strict` 才把 warning 当失败。
+   - 失败先看：`summary.stagesSkipped` 与各 stage 的 `reason`（**`skipped` 不是通过**）。
+   - **边界**：静态规则评审，**不是电气验证**。规则本体是上游 kicad-happy，误报漏报归上游。
+6. `place-audit`（可选）：摆得松不松的代理读数。
+   - 成功判据：退出 0，且你看的是**带分母**的那几个字段（`crossings` + `shuffledBaseline`、`decoupling.denominator`、`fill.courtyardDenominator`）。
+   - 失败先看：`inputs` 四个输入各自的来源；**0 交叉要看分母**（0/0 不是满分）。
+   - **边界**：全是代理指标，不是布线成本，也不是电气结论。
+7. `census`：复算打样率（Python 3）。
    - 成功判据：退出 0 且 `source:"live"`。
    - 失败先看：`source`（`snapshot` = 读到磁盘旧报告）、`refreshed`、`emptyNote`、`dirs`（0 = 没有样本）。
-6. `verify`：交付一致性（9 组判据）。
+8. `verify`：交付一致性（9 组判据）。
    - 成功判据：退出 0 且 `verdict:"PASS"`。
    - 失败先看：`failures`；`nosample > 0` **不等于通过**，那是没测量。
 
@@ -62,12 +72,13 @@ CLI 形态：`node cli/pcb.mjs <op> [参数…] [--human]`。stdout 一行 JSON�
    而报错会指向一个跟根因无关的地方。要 ESM 就用 `.mjs`。
 2. **不许把「能不能下单」判成 `_run.json.ok`。** 它回答的是「流水线自己跑完了没有」，那是另一个问题。
    唯一权威是 `fabcheck` 的退出码（0 / 1 / 2）。两者不一致是正常的，不是 bug。
+   `review` 的 0 和 `place-audit` 的读数也都**不能**替代它。
 3. **不许写没有分母的数字。** 任何通过率都要带：分母是什么、为什么可变形（settle 窗口 / 时刻 / 是否含在飞）、
    测于何时（ISO 8601）。同一个 `out/` 在 settle 0 / 180 / 实时扫描下会给出三个**都成立**的目录数。
 
 ## 按任务读取
 
-只加载当前任务需要的那份，不要把五份全读完。
+只加载当前任务需要的那份，不要把下面几份全读完。
 
 | 任务 | 先读 |
 |---|---|
@@ -76,22 +87,26 @@ CLI 形态：`node cli/pcb.mjs <op> [参数…] [--human]`。stdout 一行 JSON�
 | 跑哪些闸门、怎么证明闸门真的会红 | [闸门](references/gates.md) |
 | Node / EDA / Python / pwsh 与换机部署、`doctor` | [环境](references/environments.md) |
 | 仓库里已有的样例及其**真实**判决 | [样例](references/examples.md) |
+| `review` 的 stage / 三态退出码 / 确定性 / 为什么不是电气验证 | [静态评审](references/REVIEW.md) |
+| `place-audit` 的每一项指标怎么算、边界在哪、Note 74 的 11 条原则逐条落地 | [布板原则](../../../docs/PLACEMENT-PRINCIPLES.md) |
 
 ## 边界
 
-- 只有 `build` 要 Windows + 嘉立创 EDA Pro **4.1.111**；其余五个操作（含 `doctor`）在能跑 Node ≥ 18.17 的系统上可用
-  （`census` 另需 Python 3，`verify` 另需 `pwsh` 7）。
+- 只有 `build` 要 Windows + 嘉立创 EDA Pro **4.1.111**；其余操作在能跑 Node ≥ 18.17 的系统上可用
+  （`census` 另需 Python 3，`verify` 另需 `pwsh` 7，`review` 另需 Python ≥ 3.10）。
 - **一家厂商**：嘉立创 EDA（LCEDA）。不是 KiCad、不是 Altium、不是 Eagle。
+  `vendor/kicad-happy` 只是**静态分析器**，它读 KiCad 格式文件，不改变「画板只支持 LCEDA」这个事实。
 - **没有任何一块板被真正制造过。** 所有「可打样」都是**文件层面**的判断，不是「焊出来能用」。
 - `fabcheck` 的 `PASS` **不等于**「没有短路」：它不查电气间距 / 短路 / 网表连通性（输出里有 `scope.electrical` 明说）。
+- `review` 是**静态规则评审**（不是电气验证）；`place-audit` 是**代理指标**（不是布线成本）。两者都不改 `fabcheck` 的退出码。
 
 ## 验证状态
 
 本 Skill 只写两类东西：仓库里能复算的命令，和带出处的已知事实。分级与判据在
 `capabilities.json` 与 `test/` 下，不在这个入口里。
-- 已在本机实跑过：`list`（6 个 op）、`doctor`（退出 0，`7 项通过 / 3 个提醒 / 0 个阻塞项`）、
-  `idea-to-design --dry`（退出 0，5 器件 / 15 连接 / 4 网络）、`fabcheck examples/d1`（退出 1，1 条已知误判阻断）。
+- 已在本机实跑过：`list`、`doctor`（退出 0）、`idea-to-design --dry`（退出 0，5 器件 / 15 连接 / 4 网络）、
+  `fabcheck examples/d1`（退出 1，1 条已知误判阻断）、`review examples/d1`（退出 0，`status=warn`）、
+  `place-audit examples/d1`（退出 0，退化输入）。
 - `build` / `census` / `verify` 本 Skill **未重跑**（耗时 / EDA 原因）；它们的耗时与退出码口径来自
   `README.md` 与 `llms.txt`，处置逻辑来自 `core/ops.mjs`。
-- `docs/STATUS.md` 写这篇时还不存在（另一条线在写）：它出现后以它为准；在那之前，能力限制以
-  `README.md` 的「已知限制」一节为准。
+- 能力限制以 `docs/STATUS.md` 与 `docs/FEATURES.md` 为准。

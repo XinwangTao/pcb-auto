@@ -1,7 +1,7 @@
 {
   "name": "pcb-auto",
-  "version": "1.3.0",
-  "description": "Natural-language (Chinese) idea → orderable PCB, unattended. A measurement-first harness: 6 tools, 4 independent acceptance layers, and a published failure rate you can recompute.",
+  "version": "1.4.0",
+  "description": "Natural-language (Chinese) idea → orderable PCB, plus a static design-review and placement-proxy layer. A measurement-first harness: every published number is recomputable, and failures are published as failures.",
   "keywords": [
     "pcb",
     "eda",
@@ -27,7 +27,13 @@
     "mcp",
     "chinese",
     "中文",
-    "硬件自动化"
+    "硬件自动化",
+    "design-review",
+    "emc-precompliance",
+    "placement-quality",
+    "ratsnest",
+    "spice-simulation",
+    "kicad-happy"
   ],
   "homepage": "https://github.com/XinwangTao/pcb-auto#readme",
   "repository": {
@@ -46,7 +52,7 @@
     "node": ">=18.17"
   },
   "scripts": {
-    "test": "node test/syntax-gate.mjs && node test/dev-path-scan.mjs && node test/doc-refs.mjs && node test/doc-anchors.mjs && node test/doc-links.mjs && node test/placement-rules.mjs && node test/acoustic-voids-gate.mjs && node test/log-timeline-gate.mjs && node test/console-encoding-gate.mjs && node test/relayout-formfactor-gate.mjs && node test/sch-layout-gate.mjs && node test/sch-corpus-gate.mjs && node test/sch-wire-route-gate.mjs && node test/sch-flag-anchor-gate.mjs && node test/sch-gap-gate.mjs && node test/sch-paper-gate.mjs && node test/sch-accept.mjs --selftest && node test/sch-nc-audit.mjs --selftest && node test/sch-quality-gate.mjs && node test/route-order-gate.mjs && node test/capability-gate.mjs && node test/sizes-accuracy-gate.mjs && node test/drc-verdict-gate.mjs && node test/fabcheck-drc-scope-gate.mjs && node test/fabcheck-selftest.mjs && node test/via-restore-accounting.mjs && node test/epvia-size-gate.mjs && node test/stitch-crossnet-accounting.mjs && node test/runall-exitcode-gate.mjs && node test/runall-fabcheck-on-fail.mjs && node test/smoke.mjs && node test/rundir-space-gate.mjs && node test/plugin-harness.mjs && node test/cli-contract.mjs && node test/numbers-consistency.mjs && node test/numbers-consistency-adversarial.mjs && node test/tz-consistency.mjs && node test/mutants.mjs",
+    "test": "node scripts/run-gates.mjs",
     "mutants": "node test/mutants.mjs",
     "doc-anchors": "node test/doc-anchors.mjs",
     "fabcheck-selftest": "node test/fabcheck-selftest.mjs",
@@ -63,7 +69,10 @@
     "doc-links": "node test/doc-links.mjs",
     "test:ci": "node test/run-ci-scope.mjs",
     "release-check": "node tools/release-check.mjs",
-    "pack:release": "node tools/pack-release.mjs"
+    "pack:release": "node tools/pack-release.mjs",
+    "build": "node scripts/build-board.mjs",
+    "gates": "node scripts/run-gates.mjs",
+    "gates:fail-fast": "node scripts/run-gates.mjs --fail-fast"
   },
   "bin": {
     "pcb": "cli/pcb.mjs"
@@ -92,7 +101,8 @@
     "GEMINI.md",
     "CHANGELOG.md",
     "CITATION.cff",
-    "SPEC.md"
+    "SPEC.md",
+    "vendor"
   ],
   "devDependencies": {
     "acorn": "^8.19.0",

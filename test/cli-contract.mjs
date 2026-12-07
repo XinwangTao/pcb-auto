@@ -126,7 +126,7 @@ const assertEnvelope = (r, code, label) => {
 }
 
 // 对外承诺的操作集合。**硬编码**，不从 core.OPS 推导（否则删掉一个操作也是绿的）。
-const CONTRACT_OPS = ['idea-to-design', 'build', 'fabcheck', 'census', 'verify', 'doctor']
+const CONTRACT_OPS = ['idea-to-design', 'build', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor']
 const EFFECTS = ['read', 'write', 'spawn']
 
 // ── 1 · 操作目录：typed action 元数据 ────────────────────────────────
@@ -138,7 +138,7 @@ const list = () => {
   return listCache
 }
 
-check('pcb list 退出 0 且 6 个操作都在', () => {
+check(`pcb list 退出 0 且 ${CONTRACT_OPS.length} 个操作都在`, () => {
   const r = list()
   assert(r.code === 0, `exit ${r.code}\n${r.stderr}`)
   assert(r.json && Array.isArray(r.json.ops), 'stdout 最后一行不是带 ops 数组的 JSON')
@@ -179,7 +179,7 @@ check('effect / needsEda / needs 与「会不会写盘、要不要 EDA」一致'
   assert(by.build.needsEda === true, 'build.needsEda 应该是 true')
   assert(by.build.effect === 'spawn', `build.effect 应该是 spawn，得到 ${by.build.effect}`)
   assert(by['idea-to-design'].effect === 'write', `idea-to-design.effect 应该是 write，得到 ${by['idea-to-design'].effect}`)
-  for (const n of ['fabcheck', 'census', 'verify', 'doctor']) {
+  for (const n of ['fabcheck', 'review', 'census', 'verify', 'doctor']) {
     assert(by[n].needsEda === false, `${n}.needsEda 应该是 false`)
     assert(by[n].effect === 'read', `${n}.effect 应该是 read，得到 ${by[n].effect}`)
   }
@@ -188,6 +188,9 @@ check('effect / needsEda / needs 与「会不会写盘、要不要 EDA」一致'
     if (n !== 'build') assert(!by[n].needs.includes('eda'), `${n}.needs 不该有 eda`)
   }
   assert(by.census.needs.includes('python'), 'census.needs 里应该有 python')
+  // review 的 Python 是**版本敏感**依赖（>=3.10）：只写 'python' 会把「装了 3.9」读成可用。
+  assert(by.review.needs.some((x) => typeof x === 'string' && x.startsWith('python>=')),
+    `review.needs 里应该带 Python 版本下界（实得 ${JSON.stringify(by.review.needs)}）`)
   assert(by.verify.needs.includes('pwsh'), 'verify.needs 里应该有 pwsh')
   assert(by.doctor.needs.includes('node'), 'doctor.needs 里应该有 node')
   return 'build=spawn/eda，idea-to-design=write，其余 read'
@@ -401,7 +404,7 @@ check('MCP serverInfo.version 与 package.json 一致（握手）', () => {
   return `serverInfo.version=${r.result.serverInfo.version}`
 })
 
-check('MCP tools/list 有 6 个工具，annotations 由 access 驱动', () => {
+check('MCP tools/list 有 7 个工具，annotations 由 access 驱动', () => {
   const s = mcpSession([
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'contract', version: '0' } } },
     { jsonrpc: '2.0', id: 2, method: 'tools/list' },
@@ -417,12 +420,12 @@ check('MCP tools/list 有 6 个工具，annotations 由 access 驱动', () => {
     assert(typeof t.annotations?.readOnlyHint === 'boolean', `${t.name}: 缺 readOnlyHint`)
     assert(typeof t.annotations?.idempotentHint === 'boolean', `${t.name}: 缺 idempotentHint`)
   }
-  for (const n of ['pcb_fabcheck', 'pcb_census', 'pcb_verify', 'pcb_doctor']) {
+  for (const n of ['pcb_fabcheck', 'pcb_review', 'pcb_census', 'pcb_verify', 'pcb_doctor']) {
     assert(by[n].annotations.readOnlyHint === true, `${n} 应该标只读`)
   }
   assert(by.pcb_build.annotations.readOnlyHint === false, 'pcb_build 不该标只读')
   assert(by.pcb_build.annotations.idempotentHint === false, 'pcb_build 不该标幂等')
-  return `${tools.length} 个工具 / 4 个只读 / build 非幂等`
+  return `${tools.length} 个工具 / 5 个只读 / build 非幂等`
 })
 
 check('MCP tools/call 不存在的工具 → JSON-RPC -32602（不是 exit 2 的业务结果）', () => {

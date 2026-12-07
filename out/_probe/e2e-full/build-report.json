@@ -1,0 +1,40 @@
+{
+  "design": null,
+  "stages": [
+    {
+      "name": "fabcheck",
+      "ok": true,
+      "detail": "PASS e2e-full — 可打样：0 阻断 / 1 项警告 / 5 项说明",
+      "atSec": 0.1
+    },
+    {
+      "name": "mounting-holes",
+      "ok": true,
+      "detail": "已注入 Drill_NPTH_Through.DRL（4 孔，267 B）",
+      "atSec": 0.3
+    },
+    {
+      "name": "fabcheck-after-holes",
+      "ok": true,
+      "detail": "PASS e2e-full — 可打样：0 阻断 / 1 项警告 / 5 项说明",
+      "atSec": 0.4
+    },
+    {
+      "name": "enclosure",
+      "ok": true,
+      "detail": "",
+      "atSec": 0.6
+    },
+    {
+      "name": "enclosure-verify",
+      "ok": true,
+      "detail": "ENCLOSURE-VERIFY=PASS",
+      "atSec": 0.7
+    }
+  ],
+  "startedAt": "2026-12-06T11:48:12.887Z",
+  "fabcheckExit": 0,
+  "fabcheckAfterHoles": 0,
+  "elapsedSec": 0.7,
+  "outDir": "out\\_probe\\e2e-full"
+}

@@ -1,0 +1,460 @@
+{
+  "schema": "pcb-auto.showcase-manifest/4",
+  "finishedAt": "2026-11-30T13:13:35.808Z",
+  "ok": true,
+  "mode": "skip-prepare",
+  "argv": [
+    "--skip-prepare",
+    "--voice"
+  ],
+  "video": {
+    "file": "video/reel/out/v4/showcase-score.mp4",
+    "bytes": 32007736,
+    "sha256": "085b2c394398787dfae63258ca917dc5bd4564911af6a83191067c6f4989fb0d"
+  },
+  "raw": {
+    "file": "video/reel/out/v4/showcase.mp4",
+    "bytes": 38199071,
+    "sha256": "0e6fc105f52cdf5b142511755b8d20fe6d4e124b8924a7e2c94136ba7767a194"
+  },
+  "frames": 2352,
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "chapters": [
+    {
+      "id": "teaser",
+      "from": 0,
+      "to": 60,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "title",
+      "from": 60,
+      "to": 150,
+      "static": true
+    },
+    {
+      "id": "input",
+      "from": 150,
+      "to": 300,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "board",
+      "from": 300,
+      "to": 804,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "modeling",
+      "from": 804,
+      "to": 1128,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "assembly",
+      "from": 1128,
+      "to": 1518,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "sim",
+      "from": 1518,
+      "to": 1722,
+      "maxStillFrames": 48
+    },
+    {
+      "id": "replay",
+      "from": 1722,
+      "to": 2232,
+      "maxStillFrames": 20
+    },
+    {
+      "id": "end",
+      "from": 2232,
+      "to": 2352,
+      "static": true
+    }
+  ],
+  "cuts": [
+    60,
+    150,
+    300,
+    324,
+    383,
+    444,
+    489,
+    526,
+    558,
+    588,
+    654,
+    804,
+    1128,
+    1518,
+    1722,
+    2232
+  ],
+  "score": {
+    "file": "video/public/showcase/showcase.wav",
+    "bytes": 15052878,
+    "lufs": -15.3,
+    "truePeak": -1.5
+  },
+  "voice": {
+    "file": "video/reel/out/v4/showcase-voice.mp4",
+    "bytes": 32012761,
+    "sha256": "050aa84bf1da0a291eb1016dc59d2bc584284b524d3044a462e1a9c17f474af0",
+    "ok": true,
+    "lufs": -15.1,
+    "truePeak": -1.2,
+    "checks": [
+      {
+        "id": "F1-frames",
+        "ok": true,
+        "expect": "== 2352",
+        "actual": 2352
+      },
+      {
+        "id": "F1-pixfmt",
+        "ok": true,
+        "expect": "yuv420p + tv",
+        "actual": "yuv420p + tv"
+      },
+      {
+        "id": "F1-size",
+        "ok": true,
+        "expect": "== 1080x1920",
+        "actual": "1080x1920"
+      },
+      {
+        "id": "F1-fps",
+        "ok": true,
+        "expect": "== 30.0",
+        "actual": 30
+      },
+      {
+        "id": "F2-dark",
+        "ok": true,
+        "expect": "0 near-black frames (<6/255)",
+        "actual": 0
+      },
+      {
+        "id": "F2-luma",
+        "ok": true,
+        "expect": "lumaMean >= 12.0/255",
+        "actual": 28.79
+      },
+      {
+        "id": "F3-chapters",
+        "ok": true,
+        "expect": "every chapter within its declared stillness budget (default 20 frames)",
+        "actual": "ok"
+      },
+      {
+        "id": "F4-cuts",
+        "ok": true,
+        "expect": "all 16 planned cuts visible in the picture",
+        "actual": "16/16"
+      },
+      {
+        "id": "F4-shots",
+        "ok": true,
+        "expect": ">= 4 shots",
+        "actual": 17
+      },
+      {
+        "id": "F4-chapters",
+        "ok": true,
+        "expect": "longest chapter <= 620 frames (20.7 s)",
+        "actual": 510
+      },
+      {
+        "id": "F5-poster",
+        "ok": true,
+        "expect": "max frame-to-frame change over the last 15 frames (<= 0.004)",
+        "actual": 0
+      },
+      {
+        "id": "F6-audio",
+        "ok": true,
+        "expect": "audio stream present",
+        "actual": "aac 48000Hz 2ch"
+      },
+      {
+        "id": "F6-lufs",
+        "ok": true,
+        "expect": "-15.0 ± 1.5 LUFS",
+        "actual": -15.1
+      },
+      {
+        "id": "F6-tp",
+        "ok": true,
+        "expect": "<= -1.0 dBTP",
+        "actual": -1.2
+      }
+    ]
+  },
+  "publish": [
+    {
+      "file": "docs/media/showcase-1080p.mp4",
+      "bytes": 13754464,
+      "sha256": "e98e9de650b15ab55e75e44b65f02e596b50a7187943ee498723a92f9f91843f",
+      "note": "投放版 1080×1920 crf26；母版（crf18）见 video/reel/out/v4/showcase-score.mp4"
+    },
+    {
+      "file": "docs/media/showcase.mp4",
+      "bytes": 7511723,
+      "sha256": "74d767dacc86bf11a5780dd9e928a7ade3cfecfb560d3964e0feb796e5283473",
+      "note": "720×1280 投放版"
+    },
+    {
+      "file": "docs/media/showcase-voice.mp4",
+      "bytes": 7532393,
+      "sha256": "755dd3b32d883fd1dd9dd4fd44bab6e33cfc68e8747f789f151351a3bf5d9a17",
+      "note": "人声版 720×1280 投放版；母版见 video/reel/out/v4/showcase-voice.mp4"
+    }
+  ],
+  "inputs": [
+    {
+      "file": "video/public/reel/esp32s3-wireless-mic-v6a-v4.json",
+      "bytes": 879123,
+      "sha256": "566024feade490a18b60b33e4eb07c4e4f6b49008bf07a29d70203870700e63e"
+    },
+    {
+      "file": "video/public/replay/esp32s3-wireless-mic-v6a-v4.json",
+      "bytes": 14823,
+      "sha256": "6aa95572f608bb7f9bcf373b3c41eea82f4dbde6af40998885bc1802c303b212"
+    },
+    {
+      "file": "video/assembly/assembly-chapter.mp4",
+      "bytes": 4135911,
+      "sha256": "66c49a49f33c50b358ebe605ae9ace59579178ff4f1de8f59ac456a787482e5a"
+    },
+    {
+      "file": "video/public/showcase/modeling.json",
+      "bytes": 13691,
+      "sha256": "a2631cbf95ff05b43a03cdabb9b6da6558d57679f0697230e26fe02228604dd6"
+    },
+    {
+      "file": "video/public/showcase/modeling-video.json",
+      "bytes": 3311,
+      "sha256": "9ddca9474fd71e2ca28c9404567c8a06b43bee377b306f643d7d554a76862662"
+    },
+    {
+      "file": "video/public/showcase/modeling-real.mp4",
+      "bytes": 704696,
+      "sha256": "343ce363bc619f1182244c39aa681272a68813c1f4461081a12f94971a201355"
+    },
+    {
+      "file": "video/public/showcase/sim.json",
+      "bytes": 4182,
+      "sha256": "60fe46618709a3f2e836e2af468c83a04860d7b1776415a42104a02b12c5ac40"
+    },
+    {
+      "file": "video/public/showcase/sim.mp4",
+      "bytes": 2145725,
+      "sha256": "0737243fc3b1467cd62f6b082431a0471b8666ed31bcbcf3bc10cd461493e506"
+    },
+    {
+      "file": "video/public/showcase/run-receipt.json",
+      "bytes": 1590,
+      "sha256": "48cdd7f2d029b53179b140ad4e40aea20c2471ac66638aedf7b3e5e064b2a472"
+    },
+    {
+      "file": "video/src/fonts.css",
+      "bytes": 656763,
+      "sha256": "b91ccd7bb6ab8cee93353532f327cffbaa26035bc0d7ccb46270271c0c7b8ed3"
+    }
+  ],
+  "receipt": {
+    "file": "video/public/showcase/run-receipt.json",
+    "sha256": "48cdd7f2d029b53179b140ad4e40aea20c2471ac66638aedf7b3e5e064b2a472",
+    "run": "out/ESP32S3_Wireless_Mic_V6a_V4-20261129-173039"
+  },
+  "tools": {
+    "node": "v24.19.0",
+    "ffmpeg": "ffmpeg version 2026-01-29-git-c898ddb8fe-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers\r"
+  },
+  "sources": {
+    "reel": "video/public/reel/esp32s3-wireless-mic-v6a-v4.json",
+    "modeling": "video/public/showcase/modeling.json",
+    "assembly": "video/assembly/assembly-chapter.mp4",
+    "sim": "video/public/showcase/sim.json",
+    "replay": "video/public/replay/esp32s3-wireless-mic-v6a-v4.json"
+  },
+  "teaser": {
+    "from": 19,
+    "p10d1": 0.013138,
+    "meanD1": 0.019427,
+    "analysisSize": "270x480",
+    "method": "max p10 of per-frame mean-abs-diff over 60-frame windows"
+  },
+  "metrics": {
+    "shotCount": 17,
+    "maxShotFrames": 510,
+    "maxChapterFrames": 510,
+    "worstStillRun": 22,
+    "chapterStill": [
+      {
+        "id": "teaser",
+        "from": 0,
+        "to": 60,
+        "worstStillRun": 0,
+        "worstStillAt": -1,
+        "maxStillFrames": 20
+      },
+      {
+        "id": "title",
+        "from": 60,
+        "to": 150,
+        "worstStillRun": 0,
+        "exempt": "static"
+      },
+      {
+        "id": "input",
+        "from": 150,
+        "to": 300,
+        "worstStillRun": 0,
+        "worstStillAt": 149,
+        "maxStillFrames": 20
+      },
+      {
+        "id": "board",
+        "from": 300,
+        "to": 804,
+        "worstStillRun": 15,
+        "worstStillAt": 789,
+        "maxStillFrames": 20
+      },
+      {
+        "id": "modeling",
+        "from": 804,
+        "to": 1128,
+        "worstStillRun": 0,
+        "worstStillAt": 803,
+        "maxStillFrames": 20
+      },
+      {
+        "id": "assembly",
+        "from": 1128,
+        "to": 1518,
+        "worstStillRun": 11,
+        "worstStillAt": 1492,
+        "maxStillFrames": 20
+      },
+      {
+        "id": "sim",
+        "from": 1518,
+        "to": 1722,
+        "worstStillRun": 22,
+        "worstStillAt": 1655,
+        "maxStillFrames": 48
+      },
+      {
+        "id": "replay",
+        "from": 1722,
+        "to": 2232,
+        "worstStillRun": 14,
+        "worstStillAt": 2158,
+        "maxStillFrames": 20
+      },
+      {
+        "id": "end",
+        "from": 2232,
+        "to": 2352,
+        "worstStillRun": 0,
+        "exempt": "static"
+      }
+    ],
+    "darkFrames": 0,
+    "tailMotion": 0,
+    "lumaMean": 28.79
+  },
+  "checks": [
+    {
+      "id": "F1-frames",
+      "ok": true,
+      "expect": "== 2352",
+      "actual": 2352
+    },
+    {
+      "id": "F1-pixfmt",
+      "ok": true,
+      "expect": "yuv420p + tv",
+      "actual": "yuv420p + tv"
+    },
+    {
+      "id": "F1-size",
+      "ok": true,
+      "expect": "== 1080x1920",
+      "actual": "1080x1920"
+    },
+    {
+      "id": "F1-fps",
+      "ok": true,
+      "expect": "== 30.0",
+      "actual": 30
+    },
+    {
+      "id": "F2-dark",
+      "ok": true,
+      "expect": "0 near-black frames (<6/255)",
+      "actual": 0
+    },
+    {
+      "id": "F2-luma",
+      "ok": true,
+      "expect": "lumaMean >= 12.0/255",
+      "actual": 28.79
+    },
+    {
+      "id": "F3-chapters",
+      "ok": true,
+      "expect": "every chapter within its declared stillness budget (default 20 frames)",
+      "actual": "ok"
+    },
+    {
+      "id": "F4-cuts",
+      "ok": true,
+      "expect": "all 16 planned cuts visible in the picture",
+      "actual": "16/16"
+    },
+    {
+      "id": "F4-shots",
+      "ok": true,
+      "expect": ">= 4 shots",
+      "actual": 17
+    },
+    {
+      "id": "F4-chapters",
+      "ok": true,
+      "expect": "longest chapter <= 620 frames (20.7 s)",
+      "actual": 510
+    },
+    {
+      "id": "F5-poster",
+      "ok": true,
+      "expect": "max frame-to-frame change over the last 15 frames (<= 0.004)",
+      "actual": 0
+    },
+    {
+      "id": "F6-audio",
+      "ok": true,
+      "expect": "audio stream present",
+      "actual": "aac 48000Hz 2ch"
+    },
+    {
+      "id": "F6-lufs",
+      "ok": true,
+      "expect": "-15.0 ± 1.5 LUFS",
+      "actual": -15.3
+    },
+    {
+      "id": "F6-tp",
+      "ok": true,
+      "expect": "<= -1.0 dBTP",
+      "actual": -1.5
+    }
+  ]
+}

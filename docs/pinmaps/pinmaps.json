@@ -1,0 +1,274 @@
+{
+ "_note": "EDA 实测引脚表（eda.lib_Symbol.getGeometry / lib_Footprint.getGeometry）。配方引用这里的值，不许按 datasheet 顺序猜。测于 2026-12-06T12:2x，EDA 4.1.111.d742969f HALF_OFFLINE。",
+ "_howToRegen": "node scripts/_probe-pins.js 通过 lceda-pro invoke 调用，args={lcsc:[...]}",
+ "_gotcha": "getByLcscIds 批量查时返回对象**没有 lcsc 字段**，必须逐个查（实测 asked=9 found=0 vs found=9）。",
+ "parts": {
+  "C2912107": {
+   "name": "MPU6050-YJLTY",
+   "package": "QFN-24-EP(4x4)",
+   "padCount": 25,
+   "role": "六轴陀螺仪/加速度计（I2C）",
+   "pins": {
+    "CLKIN": "1",
+    "AUX_DA": "6",
+    "AUX_CL": "7",
+    "VLOGIC": "8",
+    "AD0": "9",
+    "REGOUT": "10",
+    "FSYNC": "11",
+    "INT": "12",
+    "VDD": "13",
+    "GND": "18",
+    "CPOUT": "20",
+    "SCL": "23",
+    "SDA": "24",
+    "EP": "25"
+   },
+   "unusable": {
+    "NC": [
+     "2",
+     "3",
+     "4",
+     "5",
+     "14",
+     "15",
+     "16",
+     "17"
+    ],
+    "RESV": [
+     "19",
+     "21",
+     "22"
+    ]
+   },
+   "recipeNotes": [
+    "AD0(9) 接地 ⇒ I2C 地址 0x68；接 VLOGIC ⇒ 0x69。本配方接地。",
+    "VLOGIC(8) 是 IO 电平域，必须接到 3V3（不是 VDD）；漏接则 I2C 无输出。",
+    "CPOUT(20) 必须挂 2.2nF 到地（电荷泵储能），目录里有 C3850164 正好 2.2nF。",
+    "REGOUT(10) 必须挂 100nF 到地（内部稳压输出）。",
+    "CLKIN(1) 接地 = 用内部 8MHz 振荡器；接外部时钟才需要驱动它。",
+    "INT(12) 本配方不启用中断 ⇒ 显式 noConnect，理由写清。",
+    "FSYNC(11) 接地 = 关闭帧同步（datasheet：不用时接 GND）。",
+    "AUX_DA(6)/AUX_CL(7) 是 I2C 主机的辅助口（接外部磁力计），本配方不用 ⇒ 悬空（datasheet 允许）。",
+    "NC/RESV 共 11 个脚：NC 是内部不连接，RESV 是保留（datasheet 要求接 GND 或悬空）。"
+   ]
+  },
+  "C2875567": {
+   "name": "DMM-4026-B-I2S-R",
+   "package": "SMD-7_3.0X4.0X0.65P",
+   "padCount": 8,
+   "role": "I2S 数字 MEMS 麦克风",
+   "pins": {
+    "LR": "1",
+    "CONFIG": "2",
+    "VDD": "3",
+    "GND": "4",
+    "WS": "5",
+    "SCK": "6",
+    "SD": "7"
+   },
+   "recipeNotes": [
+    "7 个符号脚 / 8 个焊盘：第 8 个焊盘无对应符号脚（封装机械脚），配方不用管。",
+    "WS(5)=LRCK 声道选择、SCK(6)=BCLK 位时钟、SD(7)=数据输出 —— 三个脚方向都是**输入/输出混合**，接 MCU 对应 I2S 脚。",
+    "LR(1) 接 GND = 左声道；接 VDD = 右声道。本配方接 GND。",
+    "CONFIG(2) 接 GND = I2S 模式（接 VDD 是 TDM/其他模式），本配方接 GND。",
+    "VDD(3) 必须就近 100nF + 1uF 去耦（麦克风对电源噪声敏感）。"
+   ]
+  },
+  "C910544": {
+   "name": "MAX98357AETE+T",
+   "package": "TQFN-16-EP(3x3)",
+   "padCount": 17,
+   "role": "I2S D 类音频功放（3.2W/4Ω）",
+   "pins": {
+    "DIN": "1",
+    "GAIN_SLOT": "2",
+    "SD_MODE#": "4",
+    "VDD": [
+     "7",
+     "8"
+    ],
+    "OUTP": "9",
+    "OUTN": "10",
+    "LRCLK": "14",
+    "BCLK": "16",
+    "EP": "17"
+   },
+   "gndPins": [
+    "3",
+    "11",
+    "15"
+   ],
+   "nCPins": [
+    "5",
+    "6",
+    "12",
+    "13"
+   ],
+   "recipeNotes": [
+    "VDD 有**两个**脚（7、8），必须都接 3V3；只接一个会带不动 3.2W。",
+    "GND 有三个脚（3、11、15）+ EP(17)，全部接地。",
+    "GAIN_SLOT(2)：接 VDD=15dB / 悬空=12dB / 接 GND=9dB / 100k 到 GND=6dB / 100k 到 VDD=3dB。本配方悬空=12dB（默认）。",
+    "SD_MODE#(4)：低=关断，高=左声道，悬空=右声道（内部 100k 下拉 + 分压）。本配方接 3V3 = 使能且左声道。",
+    "OUTP(9)/OUTN(10) 是 BTL 差分输出，**不能接地也不能并接**，直接接喇叭两端。",
+    "N.C.(5,6,12,13) 内部不连接。"
+   ]
+  },
+  "C7519": {
+   "name": "USBLC6-2SC6",
+   "package": "SOT-23-6L",
+   "padCount": 6,
+   "role": "USB ESD 保护（SOT-23-6）",
+   "pins": {
+    "1": "1",
+    "2": "2",
+    "3": "3",
+    "4": "4",
+    "5": "5",
+    "6": "6"
+   },
+   "recipeNotes": [
+    "★ 符号脚名只有编号 1..6，**没有功能名** ⇒ 接法不能从符号读出来，必须按 datasheet 或已验证设计。",
+    "本仓库 designs/d12-usbc-typec.json 实测通过的接法（这才是权威，不是 datasheet 记忆）：",
+    "  1 → MCU 侧 D+（net USB_DP）",
+    "  2 → GND",
+    "  3 → MCU 侧 D-（net USB_DN）",
+    "  4 → 连接器侧 D-（net USB_DN_CONN）",
+    "  5 → VBUS",
+    "  6 → 连接器侧 D+（net USB_DP_CONN）",
+    "即「跨过器件本体成对」：1↔6 是一条通道、3↔4 是另一条；2/5 是地/电源。",
+    "2 接地、5 接 VBUS 是必须的，漏接等于没做 ESD。"
+   ]
+  },
+  "C165948": {
+   "name": "TYPE-C-31-M-12",
+   "package": "SMD",
+   "padCount": 16,
+   "role": "Type-C 连接器（16P，5V 电源与 USB 数据入口）",
+   "pins": {
+    "GND": [
+     "A1B12",
+     "B1A12"
+    ],
+    "VBUS": [
+     "A4B9",
+     "B4A9"
+    ],
+    "CC1": "A5",
+    "CC2": "B5",
+    "DP1": "A6",
+    "DP2": "B6",
+    "DN1": "A7",
+    "DN2": "B7",
+    "SBU1": "A8",
+    "SBU2": "B8"
+   },
+   "shieldPins": {
+    "EH": [
+     "1",
+     "2",
+     "3",
+     "4"
+    ]
+   },
+   "recipeNotes": [
+    "★ 引脚名是**成对合并**的（A1B12 表示 A1 与 B12 在符号上是一个脚），不是普通 1..16。",
+    "VBUS 两脚（A4B9、B4A9）都要接 5V；GND 两脚都要接地。",
+    "CC1(A5)/CC2(B5) 各接 5.1k 下拉到 GND —— 缺了它主机不会供电（这是 Type-C sink 的硬要求）。",
+    "DP1(A6)/DP2(B6) 短接成 USB_DP_CONN；DN1(A7)/DN2(B7) 短接成 USB_DN_CONN（正反插都要通）。",
+    "SBU1(A8)/SBU2(B8) 是边带通道，本配方不用 ⇒ 显式 noConnect。",
+    "EH(1-4) 是外壳屏蔽脚，接地（不改电气，但影响 EMC 与机械强度）。"
+   ]
+  },
+  "C2832146": {
+   "name": "Switch3x4x2",
+   "package": "SMD-2P",
+   "padCount": 2,
+   "role": "轻触开关（3×4mm 贴片）",
+   "pins": {
+    "1": "1",
+    "2": "2"
+   },
+   "recipeNotes": [
+    "2 脚开关，按下导通 1↔2。一端接信号，另一端接 GND（配合上拉）。"
+   ]
+  },
+  "C9002": {
+   "name": "X322512MSB4SI",
+   "package": "SMD3225-4P",
+   "padCount": 4,
+   "role": "晶振 12MHz（SMD3225-4P）",
+   "pins": {
+    "OSC1": "1",
+    "GND1": "2",
+    "OSC2": "3",
+    "GND2": "4"
+   },
+   "recipeNotes": [
+    "★ 4 脚晶振：OSC1(1)/OSC2(3) 是晶体两端，GND(2)/GND(4) 是外壳地 —— **两个 GND 都要接地**，只接一个等于外壳悬空（EMI 变差）。",
+    "OSC1/OSC2 各配一颗负载电容到 GND（12MHz 配 15~22pF）。"
+   ]
+  },
+  "C32346": {
+   "name": "Q13FC13500004",
+   "package": "SMD3215-2P",
+   "padCount": 2,
+   "role": "晶振 32.768kHz（SMD3215-2P）",
+   "pins": {
+    "1": "1",
+    "2": "2"
+   },
+   "recipeNotes": [
+    "2 脚 RTC 晶体，脚 1/2 各配 12~18pF 负载电容到 GND。"
+   ]
+  },
+  "C1548": {
+   "name": "0402CG150J500NT",
+   "package": "0402",
+   "padCount": 2,
+   "role": "电容 15pF（0402，C0G）",
+   "pins": {
+    "1": "1",
+    "2": "2"
+   },
+   "recipeNotes": [
+    "晶振负载电容。C0G 温度稳定，别用 X7R 替（容值随温度漂，时钟会偏）。"
+   ]
+  },
+  "C5346432": {
+   "name": "OG8EL89CEI-112YLC-60M",
+   "package": "SMD7050-4P",
+   "padCount": 4,
+   "role": "有源晶振 60MHz 3.3V CMOS（振荡器 OSC）",
+   "pins": {
+    "E/D": "1",
+    "GND": "2",
+    "OUT": "3",
+    "VDD": "4"
+   },
+   "recipeNotes": [
+    "★ 有源振荡器 vs 无源晶体是两种东西：OSC 内部自带起振，只要 VDD/GND 就持续输出方波，OUT 接 MCU 的 CLKIN；无源晶体只有两电极，要外配负载电容接 XIN/XOUT。",
+    "把有源晶振画成无源晶体（两端接排针、无电源脚）→ 上电不振，而且静态审计不会报（晶体本来就没电源脚）。这是本类配方最容易犯的错。",
+    "E/D(1) 拉高 = 输出使能；多数件内部上拉，但本配方**显式拉高**，不依赖默认值。",
+    "OUT(3) 是 3.3V CMOS 方波，驱动对端必须接受 3.3V 电平。",
+    "供电电压来自 EDA 描述字段「工作电压:3.3V;输出模式:CMOS」，不是按料号猜的。"
+   ]
+  },
+  "C18240986": {
+   "name": "SMBF-020000-7-AL-00",
+   "package": "SMD7050-4P",
+   "padCount": 4,
+   "role": "有源晶振 20MHz（振荡器 OSC，AKER 安碁）",
+   "pins": {
+    "E/D": "1",
+    "GND": "2",
+    "OUT": "3",
+    "VDD": "4"
+   },
+   "recipeNotes": [
+    "与 C5346432 同封装同脚序，仅频率不同（20MHz vs 60MHz）。配方按想法里的数字选型。"
+   ]
+  }
+ },
+ "_activeVsPassive": "有源(C5346432/C18240986) 有 VDD/GND/OUT/E-D 四脚；无源(C9002/C32346) 只有 OSC1/OSC2 两电极。两者绝不能混。"
+}

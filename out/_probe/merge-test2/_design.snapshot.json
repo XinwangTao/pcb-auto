@@ -1,0 +1,247 @@
+{
+  "name": "AI_USB_C_入口板_8pvva6",
+  "friendly": "AI_USB_C_入口板_8pvva6",
+  "_idea": "做一个带 USB ESD 的板子",
+  "_compiledBy": "idea2design.js",
+  "_complexity": "USB-C 入口板",
+  "boardWidthMil": 1500,
+  "boardHeightMil": 1100,
+  "components": [
+    {
+      "des": "USB1",
+      "lcsc": "C165948",
+      "value": "TYPE-C-16P"
+    },
+    {
+      "des": "R1",
+      "lcsc": "C25905",
+      "value": "5.1k"
+    },
+    {
+      "des": "R2",
+      "lcsc": "C25905",
+      "value": "5.1k"
+    },
+    {
+      "des": "C1",
+      "lcsc": "C440198",
+      "value": "10uF"
+    },
+    {
+      "des": "C2",
+      "lcsc": "C14663",
+      "value": "100nF"
+    },
+    {
+      "des": "D1",
+      "lcsc": "C7519",
+      "value": "USBLC6-2SC6"
+    },
+    {
+      "des": "H1",
+      "lcsc": "C9900192758",
+      "value": "8P"
+    },
+    {
+      "des": "D2",
+      "lcsc": "C2827625",
+      "value": "TPNSQA6V8AW5T2G"
+    }
+  ],
+  "connections": [
+    [
+      "USB1",
+      "A4B9",
+      "VBUS"
+    ],
+    [
+      "USB1",
+      "B4A9",
+      "VBUS"
+    ],
+    [
+      "USB1",
+      "A1B12",
+      "GND"
+    ],
+    [
+      "USB1",
+      "B1A12",
+      "GND"
+    ],
+    [
+      "USB1",
+      "1",
+      "GND"
+    ],
+    [
+      "USB1",
+      "2",
+      "GND"
+    ],
+    [
+      "USB1",
+      "3",
+      "GND"
+    ],
+    [
+      "USB1",
+      "4",
+      "GND"
+    ],
+    [
+      "USB1",
+      "A5",
+      "CC1"
+    ],
+    [
+      "R1",
+      "1",
+      "CC1"
+    ],
+    [
+      "R1",
+      "2",
+      "GND"
+    ],
+    [
+      "USB1",
+      "B5",
+      "CC2"
+    ],
+    [
+      "R2",
+      "1",
+      "CC2"
+    ],
+    [
+      "R2",
+      "2",
+      "GND"
+    ],
+    [
+      "USB1",
+      "A6",
+      "USB_DP_CONN"
+    ],
+    [
+      "USB1",
+      "B6",
+      "USB_DP_CONN"
+    ],
+    [
+      "USB1",
+      "A7",
+      "USB_DN_CONN"
+    ],
+    [
+      "USB1",
+      "B7",
+      "USB_DN_CONN"
+    ],
+    [
+      "C1",
+      "1",
+      "VBUS"
+    ],
+    [
+      "C1",
+      "2",
+      "GND"
+    ],
+    [
+      "C2",
+      "1",
+      "VBUS"
+    ],
+    [
+      "C2",
+      "2",
+      "GND"
+    ],
+    [
+      "D1",
+      "6",
+      "USB_DP_CONN"
+    ],
+    [
+      "D1",
+      "1",
+      "USB_DP"
+    ],
+    [
+      "D1",
+      "4",
+      "USB_DN_CONN"
+    ],
+    [
+      "D1",
+      "3",
+      "USB_DN"
+    ],
+    [
+      "D1",
+      "2",
+      "GND"
+    ],
+    [
+      "D1",
+      "5",
+      "VBUS"
+    ],
+    [
+      "H1",
+      "1",
+      "VBUS"
+    ],
+    [
+      "H1",
+      "2",
+      "GND"
+    ],
+    [
+      "H1",
+      "3",
+      "USB_DP"
+    ],
+    [
+      "H1",
+      "4",
+      "USB_DN"
+    ],
+    [
+      "H1",
+      "5",
+      "GND"
+    ],
+    [
+      "H1",
+      "6",
+      "GND"
+    ],
+    [
+      "H1",
+      "7",
+      "GND"
+    ],
+    [
+      "H1",
+      "8",
+      "GND"
+    ],
+    [
+      "D2",
+      "1",
+      "VBUS"
+    ],
+    [
+      "D2",
+      "2",
+      "GND"
+    ]
+  ],
+  "noConnect": [
+    "USB1.SBU1",
+    "USB1.SBU2"
+  ]
+}

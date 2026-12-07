@@ -196,6 +196,51 @@
         "getPrimitiveBoardLine"
       ],
       "unattended": false
+    },
+    {
+      "id": "review_static_design_review",
+      "label": "review 能对产物/工程目录跑 kicad-happy 的静态规则评审（Gerber / 原理图 / PCB / 交叉 / EMC / 热）",
+      "level": "pilot",
+      "evidence": [
+        "core/kicad-runner.mjs",
+        "test/review-gate.mjs",
+        "vendor/kicad-happy/UPSTREAM.json"
+      ],
+      "limitations": [
+        "实测（2026-12-07T09:34Z，`node cli/pcb.mjs review examples/d1`）：退 0，1 条 warning GR-003（gerber set 里没有钻孔文件），7 个 stage 里只跑了 gerbers、其余 6 个记 skipped 并写 reason；同一输入两次 stdout 逐字节相同（`test/review-gate.mjs` 有这条断言，失败即红）。",
+        "这是**规则评审**，不是电气验证：它不测短路/间距（那归 EDA DRC 与 `scripts/verify-drc.js`），不主张「能下单」，更不主张「已制造」。",
+        "只读：不联网、不写目标目录。所以分销商查询（digikey/mouser/element14/lcsc）与 bom 抓取**故意不做** —— 它们会往项目里写 `datasheets/` 且输出不确定，与 `effect:read` 和逐字节确定性直接冲突；显式点名这些 stage 会退 2 并说明原因。",
+        "规则本体是**上游** kicad-happy v3.0.2 的，本仓库不重新实现它；所以误报与漏报归上游，升级要重跑 `test/review-gate.mjs` 与 `test/vendor-drift.mjs`。"
+      ],
+      "call_sites": [
+        "runReview",
+        "probeReview",
+        "review"
+      ],
+      "unattended": false
+    },
+    {
+      "id": "place_audit_proxy_metrics",
+      "label": "place-audit 从产物算出布板质量代理指标（MST 长度 / 交叉数 + 随机打乱基线 / 去耦距离 / 填充率）",
+      "level": "pilot",
+      "evidence": [
+        "core/place-audit.mjs",
+        "test/place-audit-gate.mjs",
+        "docs/PLACEMENT-PRINCIPLES.md"
+      ],
+      "limitations": [
+        "实测（2026-12-07T08:58Z，样本 `out/AI_闭环步进驱动板_58pha76-20261207-162230`，58 器件）：MST 1985.949 mm / 53 条信号网 / 76 条边；交叉 45；三个 seed 的打乱基线 282 / 444 / 370（中位 370，实际/基线 = 0.122）；去耦中位 28.033 mm（分母 51 对）；courtyard 631.752 / 8987.079 mm²（只命中 32 / 58 个器件的 SIZES，**是下界不是全长**）。",
+        "**全是代理指标**：交叉数只画「这张图有多缠」，不是布线成本（四层板上一次交叉常换一个过孔，而不是绕线）；MST 与去耦距离都用**器件中心**，不是引脚到引脚。方法出处那一页自己也写了「Nothing on this page was measured on a bench」。",
+        "courtyard 面积用 `scripts/relayout.mjs` 的 `SIZES` 表近似 —— 那是碰撞盒、不是焊盘跨距；未命中的器件单独计入分母，不假装全覆盖。",
+        "样例 `examples/d1` 是退化输入（1 个器件、2 条网且都是电源网）⇒ 0 交叉是 0/0，**不是**「完美布局」；这道闸门专门断言了这一点，防的就是把 0/0 读成满分。",
+        "这个量具**不判定好坏**（没有 exit 1）：它给读数，多大的交叉算多要紧，要拿它自己的打乱基线当分母看。"
+      ],
+      "call_sites": [
+        "placeAudit",
+        "placeAuditOp",
+        "exitCodeFor"
+      ],
+      "unattended": false
     }
   ]
 }

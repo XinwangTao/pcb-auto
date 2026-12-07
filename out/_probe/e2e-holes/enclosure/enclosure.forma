@@ -1,0 +1,82 @@
+units("mm")
+
+# pcb-auto 外壳模板（forma 0.4.5）
+#
+# 由 scripts/enclosure.mjs 渲染：__XXX__ 占位符被替换成 planEnclosure() 算出的数字。
+#
+# ── 语法要点（本轮实测，改之前先读）─────────────────────────────────
+#   1. 注释符是 `#`。写 `//` 会报 unexpected character '/'，
+#      中文注释里带 `//` 会报 unexpected character '外'（报错位置误导）。
+#   2. 操作用**管道** `|` 串联，不是方法链：
+#        对:  box(...) | align_z0(0) | bevel("vertical", 0.6, 2)
+#        错:  box(...).align_z0(0)          → unexpected character '.'
+#   3. `_` 前缀变量是临时量，不列入 parts。但**不要**对已消费的变量写 del()
+#      （会报 unknown part '_xxx'），所以本模板一行 del() 都不写。
+#   4. 先倒角后掏腔。掏腔后再 bevel("top_rim") 会自交。
+#   5. box(sx,sy,sz) 以中心为原点；at=(x,y,z) 也是中心。
+#   6. forma 没有 fillet，只有 bevel —— 圆角只能做斜切近似。
+
+W_OUT = 34.772
+L_OUT = 23.850
+H_BASE = 16.600
+H_LID = 2.500
+WALL = 2.0
+BASE_T = 2.000
+INNER_Z = 14.600
+POST_X = 11.486
+POST_Y = 6.025
+POST_R = 1.80
+POST_H = 3.00
+SCREW_R = 1.40
+LIP_H = 1.50
+LIP_T = 1.20
+
+# ---------- 下壳：外盒 - 内腔 + 四角螺柱 ----------
+_lower = box(W_OUT, L_OUT, H_BASE)
+  | align_z0(0)
+  | bevel("vertical", 0.6, 2)
+
+_cav = box(W_OUT - 2*WALL, L_OUT - 2*WALL, INNER_Z)
+  | align_z0(BASE_T)
+
+base = _lower | cut(_cav)
+
+# 四角螺柱（与 PCB 安装孔同轴）：柱高 = 支撑高度
+_post = cyl(POST_R, POST_H) | align_z0(BASE_T)
+base = base | add(_post, at=[(POST_X, POST_Y, 0), (-POST_X, POST_Y, 0), (POST_X, -POST_Y, 0), (-POST_X, -POST_Y, 0)])
+
+# 螺柱中心自攻预孔（M3 用 Ø2.8）
+_screw = cyl(SCREW_R, POST_H) | align_z0(BASE_T)
+base = base | cut(_screw, at=[(POST_X, POST_Y, 0), (-POST_X, POST_Y, 0), (POST_X, -POST_Y, 0), (-POST_X, -POST_Y, 0)])
+
+base = base | mat("case", color=(0.22, 0.24, 0.28), roughness=0.6)
+
+# ---------- 上盖：顶板 + 插入下壳的定位唇 ----------
+#
+# 【这里改过一次，改的原因值得记住】
+# 第一版把上盖做成"外盒减贯穿内腔" ⇒ 结果是**一个没有顶板的方环**，
+# 而且定位唇缩在内腔里、四周不挨任何东西 ⇒ 几何上变成**两个独立连通块**。
+# `_enclosure-verify.mjs` 用 `components` 判据抓到了它（components=2）。
+# 渲染图看不出这个问题 —— 这正是自证闸门存在的意义。
+#
+# 现在的结构：
+#   顶板   z ∈ [LIP_H, LIP_H + H_LID]        全footprint，实心
+#   定位唇 z ∈ [0, LIP_H + 0.5]              比下壳内腔小 0.2mm，插进去
+# 两者在 z=LIP_H 处**重叠 0.5mm**，保证是一个连通块（贴合面会造成非流形）。
+_plate = box(W_OUT, L_OUT, H_LID)
+  | align_z0(LIP_H)
+  | bevel("vertical", 0.6, 2)
+
+# 定位唇外廓：比下壳内腔（W_OUT-2*WALL）每边小 0.2mm 便于插入
+_lipOuter = box(W_OUT - 2*WALL - 0.2, L_OUT - 2*WALL - 0.2, LIP_H + 0.5)
+  | align_z0(0)
+
+# 唇是环，不是实心块：中间再挖掉
+_lipHole = box(W_OUT - 2*WALL - 0.2 - 2*LIP_T, L_OUT - 2*WALL - 0.2 - 2*LIP_T, LIP_H + 1.5)
+  | align_z0(-0.5)
+
+_lip = _lipOuter | cut(_lipHole)
+
+lid = _plate | add(_lip)
+
+lid = lid | mat("lid", color=(0.26, 0.28, 0.33), roughness=0.6)

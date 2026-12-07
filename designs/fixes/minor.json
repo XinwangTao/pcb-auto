@@ -1,0 +1,96 @@
+{
+  "area": "minor",
+  "summary": "R1=1k 在 KT-0805G（Vf 2.6~3.1V@5mA）与 3.3V 轨上只出 0.2~0.7mA，指示灯亮度约只有数据表特征点的 1/10，改 100R（C25076）落到 1.9~6.9mA（典型 4.4mA）；SW1/SW2/SW3 无外部上拉，内部 R_PU 只有 45kΩ typ 且无 min/max、复位后到固件初始化前为高阻，外挂 3×10k（C25804，R12/R13/R14）作推荐性加固；硬件 RC 防抖不加（软件 1ms 采样+10ms 防抖 ≥ 2× 按键 5ms max 抖动即可）；R2/C8(EN)、R3(BOOT)、C6/C7(MPU6050) 逐条对数据表复核为合规。",
+  "change": [
+    {
+      "des": "R1",
+      "from": "1k",
+      "to": "100R",
+      "lcsc": "C25076",
+      "why": "KT-0805G 数据表：Vf=2.6/3.1V(min/max)@IF=5mA、IFmax=30mA、Pdmax=100mW、光强 175~430mcd@5mA。原 1k 时 I=(3.3-Vf-V_GPIO)/1k=0.20~0.70mA（典型 0.45mA），只有数据表特征电流的 1/7~1/25，亮度约 17~43mcd。100R 时 I=1.9~6.9mA（典型 Vf=2.85V → 4.4mA），落进 2~5mA 目标；绝对上限（VDD=3.6V、VF=2.6V、把所有串联电阻都当 0）=10.0mA，仍 < IFmax 30mA（3× 余量）、LED Pd ≤26mW < 100mW、R1 自身 ≤10mW < 62.5mW 额定。C25076=UNI-ROYAL 0402WGF1000TCE 100Ω±1% 62.5mW 0402，与原 R1（C11702）同厂同系列同封装，BOM 不新增料号族（JLC 基本库/扩展库归类本页未标注，下单前在 JLC 系统确认一次）。"
+    }
+  ],
+  "add": [
+    {
+      "des": "R12",
+      "lcsc": "C25804",
+      "value": "10k",
+      "pins": {
+        "1": "3V3",
+        "2": "SW_PTT"
+      }
+    },
+    {
+      "des": "R13",
+      "lcsc": "C25804",
+      "value": "10k",
+      "pins": {
+        "1": "3V3",
+        "2": "SW_BTN2"
+      }
+    },
+    {
+      "des": "R14",
+      "lcsc": "C25804",
+      "value": "10k",
+      "pins": {
+        "1": "3V3",
+        "2": "SW_BTN3"
+      }
+    }
+  ],
+  "verifiedOk": [
+    {
+      "what": "R2(10k) + C8(100nF) on EN（SW5 复位）",
+      "why": "Espressif ESP32-S3 硬件设计指南：CHIP_PU 不得悬空，推荐 RC 延时 R=10kΩ、C=1µF；时序下限 tSTBL≥50µs、tRST≥50µs，复位判决电平 VIH_nRST=0.75×VDD、VIL_nRST=0.25×VDD（数据表 Table 5-4）。R2=10kΩ 与推荐值逐字一致、EN 不悬空 ✔。C8=100nF 比推荐 1µF 小 10 倍，但仍满足两个下限：tSTBL=-RC·ln(1-0.75)=1.386ms（27.7×）、tRST=-RC·ln(1-0.25)=288µs（5.8×，RC=10k×100n=1ms）。判定为合规、不改；若后续电池/软启动使 3V3 上升变慢（battery 区在改），应按 1µF 重新核算——那是 power-up 时序问题，留给 battery/power。"
+    },
+    {
+      "what": "R3(10k) on BOOT / GPIO0（SW4）",
+      "why": "Espressif 硬件设计指南「Strapping Pins」：It is recommended to place a pull-up resistor at the GPIO0 pin；且 Do not add high-value capacitors at GPIO0，否则可能进下载模式。板上 R3=10kΩ 上拉到 3V3 ✔，GPIO0 上无电容 ✔（C8 在 EN 上，不在 GPIO0）。GPIO0 复位时另有内部 WPU（45kΩ typ），与 R3 并联约 8.2kΩ，按下 SW4 时流过触点 0.4mA、脚电压约 0.2mV（≪VIL 0.825V），满足 3ms 保持时间（tH）要求。"
+    },
+    {
+      "what": "C6(100nF) on MPU6050 REGOUT(10) 与 C7(2.2nF) on CPOUT(20)",
+      "why": "MPU-6000/6050 数据表 §7.3 Bill of Materials for External Components：Regulator Filter Capacitor（pin10 REGOUT）C1 = Ceramic X7R 0.1µF±10% 2V；Charge Pump Capacitor（pin20 CPOUT）C3 = Ceramic 2.2nF±10% 50V。板上 C6=C14663 100nF X7R 50V ✔、C7=C3850164 2.2nF±5% C0G 100V ✔（C0G 无直流偏压系数/无老化，优于数据表要求的 X7R）。两个值都正确，不用改。"
+    },
+    {
+      "what": "R4/R5(5.1k) on CC1/CC2",
+      "why": "USB Type-C 规范 UFP（受电设备）要求 CC1/CC2 各经 Rd=5.1kΩ±5% 下拉到 GND；板上 R4/R5=5.1kΩ±1%（C25905）分别接 CC1/CC2→GND ✔。数值合规（这是 USB 区的事，我只做数值复核，不动它）。"
+    },
+    {
+      "what": "D1 极性与驱动方向（GPIO14 高电平点亮）",
+      "why": "网表：U1.22(LED_A，即 GPIO14) → R1.1；R1.2 → D1.1(A, LED_R)；D1.2(K) → GND。即 GPIO 高电平拉电流点亮，限流电阻在阳极侧，极性/方向正确 ✔。GPIO14 高电平输出能力 IOH typ 40mA（VOH≥0.8×VDD）、IIH/IIL≤50nA，带 4mA LED 余量充足。"
+    },
+    {
+      "what": "100nF 去耦「颗数」逐 IC 核对（按数据表要求 vs 板上实有）",
+      "why": "U1 ESP32-S3-WROOM-1：只有 1 个 3V3 电源脚（pin2）+ 3 个 GND，板上 C10 100nF 就近（v5 审计 20 mil）+ C2 10µF——颗数够（Espressif 参考图 22µF+0.1µF，量值见 otherFindings 的 bulk 距离问题）✔。U2 AMS1117：1 个 VOUT（pin2/TAB），C1 10µF 入 + C2 10µF 出 + C3 100nF ✔。U4 MEMS 麦：1 个 VDD，C9 100nF 就近 ✔。U5 MPU6050：电源脚 2 个（VDD 13 + VLOGIC 8），板上只有 C4 一颗 100nF 兼顾——见 otherFindings 第 1 条。"
+    }
+  ],
+  "otherFindings": [
+    "【U5 MPU6050 VLOGIC 缺独立旁路，值级偏差，属 3V3 加电容→不改】数据表 §7.3 的 BOM 是 4 颗：C1 REGOUT 0.1µF、C2 VDD(pin13) 0.1µF、C3 CPOUT 2.2nF、C4 VLOGIC(pin8) 10nF（*MPU-6050 only）。板上 VDD/VLOGIC 两颗电源脚只共用 U5 东侧一颗 C4 100nF（pin8 与 pin13 分居 QFN-24 两侧，一颗电容不可能同时「就近」两脚），VLOGIC 的 10nF 缺失。因为补它等于给 3V3 加电容、与 power 区重叠，本次不写进补丁；建议由 power/IMU 归属方在 U5 西/北侧加 1 颗 10nF（0402 或 0603，需另验 LCSC 码，本次未验）。",
+    "【U2 AMS1117 输出电容 10µF vs 数据表 22µF，已在 power 补丁记录】数据表原文：requires an output capacitor as part of the device frequency compensation；The addition of 22µF solid tantalum on the output will ensure stability for all operating conditions。板上 C2=10µF X5R 陶瓷。power.json 已把 3V3 总容值抬到约 20.5µF 并在 risks 里写明「仍是全陶瓷、环路稳定性未实测」；我复核该算术一致，不重复改、不重复认领。注意：battery 补丁把 U2 换成 TPS63031DSKR，若被采纳则本条与 §4.2 的 AMS1117 判据随之失效，由 battery 按新器件重核。",
+    "【U3 MAX98357A 的 0.1µF+10µF 就地旁路，已由 power 的 C11 覆盖】数据表原文：Bypass VDD with a 0.1µF and 10µF capacitor to GND。板上原来只有 C5 100nF 就近、10µF 在 747 mil 外；power 补丁加 C11 10µF 到 U3 VDD 100 mil 内。此项不属我改。",
+    "【D1 的 Vf 分档与 3.3V 轨本身不匹配（器件选型级，不是阻值能完全修的）】KT-0805G 的 Vf 分档 VM…VQ = 2.6~3.1V，而 3.3V 轨只剩 0.2~0.7V 余量：落在 VQ 档（3.0~3.1V）时即使用 100R 也只有 1.9~2.9mA，且只要 3V3 掉到 3.0V 就可能不亮。若下一版要求亮度一致/低电压仍可见，应换低 Vf 绿 LED（Vf≤2.4V 档）或把 LED 改由 5V 经限流电阻驱动（后者需重新核算 GPIO 侧电平/开关管，属改拓扑，本次不做）。",
+    "【按键料号可订购性（非数值类，仅提示）】SW1~SW5 的 C2832146 在 LCSC 商品页是 404（https://www.lcsc.com/product-detail/C2832146.html → title「Page Not Found | LCSC」），与 C2875567(MEMS 麦)、C2912107(MPU) 同一现象，属 LCEDA 私有库编号；docs/PROJECT-STORY.md 也写明「按键/MEMS/IMU 来自 LCSC 社区上传件、无原厂 datasheet」。因此本次上拉/防抖算术用的是同规格通用 tactile 开关数据（Omron B3F 系列），实际料件的接触电阻/最小负载/抖动时间投产前必须按实物 datasheet 复核，且需要换成可订购编号。",
+    "【C8=100nF 的取向说明（不是缺陷，别误读成已改）】见 verifiedOk 第 1 条：满足数据表下限，但比 Espressif 名义推荐 1µF 小 10 倍。它不写进 change，是因为它不是「违反 datasheet 数值」的缺陷；如果 battery/power 把上电斜率改慢，应由他们按 1µF 复核 EN RC。"
+  ],
+  "debounce": {
+    "decision": "SW1/SW2/SW3 不加硬件 RC；SW4(BOOT) 保持无电容；SW5(EN) 上的 C8 是上电复位 RC，不是按键防抖，保留。",
+    "firmwareRequirement": "按键驱动必须做软件防抖：≥1kHz 采样（1ms 一次），状态变化需连续 10 次一致（10ms）才确认，即防抖窗口 ≥2× 该类 tactile 开关的 5ms max 抖动（Omron B3F 数据表 bounce time 5ms max；任务给定的本类 3×4mm 轻触开关抖动典型约 1ms）。用 ESP-IDF 的 espressif/button(iot_button) 组件亦可（其防抖按 tick 计，配到 10~50ms 量级）。",
+    "why": "硬件 RC 只是低通，不能替代判决：10k+100nF 的 τ=1ms 只能把 5ms 的抖动串削成更小的毛刺，仍会在阈值附近多次穿越；要真正用硬件消抖需要 τ≫抖动（如 10k+1µF，τ=10ms）+ 施密特整形，代价是 PTT 按下/松开各多 10~20ms 延迟 + 3 颗电容 + 布局面积，而软件方案零成本且判决确定（状态机可区分短按/长按）。所以不加——这正是「软件使硬件冗余」的那一类。",
+    "partsSaved": "3 × 100nF（以及 3 处 RC 布局面积）；SW4 侧也故意不加电容（Espressif：Do not add high-value capacitors at GPIO0）。"
+  },
+  "placementNotes": [
+    "R12/R13/R14 各 10k 上拉到 3V3，一颗对一个按键网络，不要三网共用一颗。首选放在各自按键 SW1(299,-900)/SW2(650,-900)/SW3(1001,-900) 旁 150 mil 内，3V3 端就近接已有 3V3 主干/铜皮（3V3 要给 y≈-200 的 U4 与 y≈-3316 的 U1 供电，通常会有主干经过 BUTTON 带——这一条未逐段核实布线，按实际为准）；信号端接到 SW 的 pin1 那一侧网络，不要接到 GND 脚。",
+    "若 3V3 主干并不经过 BUTTON 带（需按实际布线确认），退而放到 U1 端：SW_PTT/SW_BTN2/SW_BTN3 三网已在 U1 pin19/20/21 汇聚，且 U1 pin2/C10 一带已有 3V3 铜，放这里几乎不动布线（电气等效：上拉在节点哪一端不影响逻辑电平，只影响该网络的高阻节点长度）。两种落点二选一，不要两处都放。",
+    "落地坐标必须用 5 mil 网格避障搜索重算（板框内、离边 ≥40 mil、不进 y∈[-3700,-3690] 天线净空带、不压已有器件/焊盘），不要手填；R12/R13/R14 不得压到 LED_A/LED_R、MIC_*、AMP_* 网络。",
+    "R1 只改值不改封装：C25076 与 C11702 同为 0402，R1 的 (1000,-330) 位置与 LED 段布线不动；但电流从 0.5mA 变 4.4mA，R1 的焊盘/走线宽度无需改（6.9mW）。",
+    "本补丁只改设计 JSON 的 components/connections/_placement，然后重跑流水线验证（我不跑 run-all、不动设计 JSON）；加了 3 个电阻与 3 条 3V3 支路后必须重做 DRC + 去耦近距审计（decoupling_near_ic 只看电容，但新 3V3 支路要检查线宽/过孔电流与 SW 信号线的间距）。"
+  ],
+  "risks": [
+    "R1=100R 后 LED 电流随 Vf 分档在 1.9~6.9mA 之间（跨 3.6 倍），无法对所有分档都落在 2~5mA：Vf 分档跨度 0.5V 与 3.3V 轨的可用余量 0.2~0.7V 同量级，这是「3.3V 驱 525nm 绿光」的固有限制，不是阻值选错。量产若要求亮度一致，需按亮度/电压分档采购或改驱动拓扑。",
+    "R1 从 1k 降到 100R，GPIO14 的拉电流从 0.5mA 升到约 4.4mA（绝对上限 10mA），仍远小于 IOH 40mA；3V3 静态电流增加约 4mA——若后续改电池供电，可用 PWM 降平均电流（软件）。",
+    "上拉是「推荐性加固」而非电气必需：内部 R_PU(45kΩ typ，无 min/max) 给 73µA 湿润电流、离 VIL/VIH 阈值各有约 0.82V 余量，按 Omron B3F 的 minimum applicable load 10µA@1VDC 已够；加 10k 的理由是「无保证值 + 复位后到固件初始化前引脚为高阻（IO 默认表：GPIO11/12/13 复位后仅 IE，无 WPU）+ 与 SW4/SW5 的 10k 一致 + 把湿润电流从 7.3× 提到 33×」。若 lead 决定省这 3 颗，删掉 add 即可，功能仍成立，但需接受「依赖固件打开内部上拉」。",
+    "设计编号冲突：i2c 补丁已占用 R6/R7，本补丁原拟 R8/R9/R10，但 battery 补丁（后到）已占用 R8/R9/R10/R11，故本补丁改用 R12/R13/R14；USB 补丁若也要加串联电阻/上拉，请从 R15 起编，由 lead 统一分配，不要两个补丁同时声明同一编号。",
+    "EN 侧：若 battery/power 把 3V3 上电斜率改慢或改成电池直供，C8=100nF 的 1.386ms 延时可能不足（数据表 tSTBL≥50µs 是最低要求，但慢上电时 RC 需按实际斜率重算并可能升到 1µF）——本补丁不动 C8，留给 battery/power 复算。"
+  ]
+}

@@ -1,0 +1,12 @@
+# 本章的大产物可以从脚本一条命令重跑出来，所以不入库：
+#   frames/  390 张 720×1280 PNG（约 250 MB）— capture-assembly.py 产出
+#   *.mp4    1080×1920 成片 — ffmpeg 编码，总片会重新混，不入库
+#   evidence/ 确定性重抓 + X-ray A/B 取证图（一次性）
+# manifest.json 与三个封面 PNG 入库（体积小、总片排版/README 要引用）。
+frames/
+_probe/
+_val/
+evidence/
+*.mp4
+__pycache__/
+_capture.log

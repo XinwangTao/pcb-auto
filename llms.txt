@@ -2,7 +2,7 @@
 
 > An unattended pipeline that compiles a Chinese natural-language board idea into an orderable PCB
 > (schematic → layout → autorouting → DRC → Gerber/BOM/PnP). Open source, MIT. Only `build` is
-> Windows-only; the other five operations run anywhere Node ≥ 18.17 runs.
+> Windows-only; every other operation runs anywhere Node ≥ 18.17 runs.
 > Its distinguishing property is not the demo — it is that **every number it publishes carries its
 > denominator and its as-of time**, and it **publishes the errors found in its own documentation**.
 
@@ -16,7 +16,7 @@ for language models. Everything here is recomputable from the repository.
   `_run.json` gate summary.
 - **Automation level**: zero human intervention. An overnight loop has run unattended; record count and window are in `docs/MEASUREMENTS.md`.
 - **Toolchain**: 嘉立创 EDA (LCEDA) driven via its CLI + a documented API. Node runs every operation;
-  PowerShell 7 runs `build` / `verify`; Python 3 runs `census` / `verify`.
+  PowerShell 7 runs `build` / `verify`; Python 3 runs `census` / `verify` (`review` needs Python ≥ 3.10).
 
 ## Interface: one core, three shells
 
@@ -27,7 +27,7 @@ for language models. Everything here is recomputable from the repository.
 | DSH plugin | `plugin/` | DeepSeek Harness (Cordis bundle) |
 | Claude Code plugin | `.claude-plugin/` + `.mcp.json` | Claude Code |
 
-The six operations live in exactly one place: `core/ops.mjs`. The shells are thin adapters that
+All operations live in exactly one place: `core/ops.mjs`. The shells are thin adapters that
 import it. See [docs/SUPPORT.md](docs/SUPPORT.md) for the platform matrix (19 configs, plus
 protocol-level coverage for any MCP or shell client).
 
@@ -38,9 +38,16 @@ protocol-level coverage for any MCP or shell client).
 | `idea-to-design` | Chinese idea → design JSON (deterministic) | 0 / 1 refused / 2 bad args |
 | `build` | design JSON → manufacturing files (2–20 min) | 0 / 1 failed / 2 bad args |
 | `fabcheck` | **the authority** on "can this be ordered as-is" | 0 orderable / 1 blocked / 2 bad args |
+| `review` | static rule review of a directory with vendored kicad-happy (Gerber / schematic / PCB / cross / EMC / thermal / SPICE) | 0 clean-or-warnings / 1 error-level findings or `--strict` / 2 could not test |
+| `place-audit` | placement-quality proxies: MST length, crossings + shuffled baseline, decoupling distance, fill ratio (measures; does not judge) | 0 measured / 2 missing input |
 | `census` | run `fabcheck` over every settled product directory | 0 |
 | `verify` | re-run all delivery consistency assertions | 0 / 1 |
 | `doctor` | read-only preflight: can this machine run pcb-auto right now (10 checks) | 0 ready / 1 a blocker exists / 2 could not test |
+
+`review` is a **static rule review, not electrical validation**: it does not test shorts / clearance /
+connectivity, and exit 0 does not make a board orderable. `place-audit` outputs **proxy metrics only**:
+its crossing count is not routing cost and its distances are part-centre to part-centre. The rules
+belong to upstream kicad-happy (MIT, vendored byte-for-byte; `test/vendor-drift.mjs` pins it).
 
 ## Runtime requirements, per operation
 
@@ -48,6 +55,8 @@ protocol-level coverage for any MCP or shell client).
 |---|---|---|---|
 | `idea-to-design` | ≥ 18.17 | nothing (Node built-ins only) | any OS |
 | `fabcheck` | ≥ 18.17 | nothing (Node built-ins only) | any OS |
+| `review` | ≥ 18.17 | Python ≥ 3.10 (vendored analyzers) | any OS |
+| `place-audit` | ≥ 18.17 | nothing (Node built-ins only) | any OS |
 | `census` | ≥ 18.17 | Python 3 (`python`, or set `PCB_AUTO_PYTHON`) | any OS |
 | `verify` | ≥ 18.17 | PowerShell 7 (`pwsh`) + Python 3 | any OS with `pwsh` |
 | `build` | ≥ 18.17 | PowerShell 7 + LCEDA Pro 4.1.111 | **Windows only** |
@@ -66,9 +75,9 @@ questions. See [Mistake to avoid](#mistake-to-avoid).
 as-of time is maintained there — this file must not carry a second copy, because a copied number
 drifts. Cite it like this: "as of `<MEASUREMENTS.md as-of>`, N of M directories were orderable".
 
-Current headline (quote it only together with its as-of): as of **2026-12-05T17:04:17+08:00**, with
-`census --settle 180` (`source=live`, using this release's `scripts/fabcheck.js` sha12 `30CBAC29A8FC`),
-**114 of 159 settled product directories were orderable (71.7 %)**, 45 blocked (28.3 %) and 0 parse errors. Denominators, blocker classes, disagreement counts and the overnight
+Current headline (quote it only together with its as-of): as of **2026-12-07T18:50:05+08:00**, with
+`census --settle 180` (`source=live`, using this release's `scripts/fabcheck.js` sha12 `FA5D001397BD`),
+**174 of 237 settled product directories were orderable (73.4 %)**, 63 blocked (26.6 %) and 0 parse errors. Denominators, blocker classes, disagreement counts and the overnight
 records are all in MEASUREMENTS.md. Recompute with `node cli/pcb.mjs census --settle 180`.
 
 The denominator is not stable by construction: with settle 0 / 180 / live scan you get three
@@ -103,17 +112,21 @@ Other measured facts:
 1. **No board produced by this project has ever been physically manufactured or electrically
    validated.** Every "orderable" claim is a statement about *files*, not about a working circuit.
 2. **`build` is Windows only.** It needs PowerShell and a Windows-only EDA server process. The other
-   five operations are OS-agnostic, but they cannot draw a new board — see "Runtime requirements" above.
+   operations are OS-agnostic, but they cannot draw a new board — see "Runtime requirements" above.
 3. **One EDA vendor.** 嘉立创 EDA (LCEDA). Not KiCad, not Altium, not Eagle.
 4. **The autorouter is not reliable enough to trust blind.** Some board names never produced an
    orderable directory (count and denominator: `docs/MEASUREMENTS.md`). The retry ladder
    (four attempts, each with a larger board frame) sometimes makes DRC **worse** — one design went
    from 1 DRC group to 2, with SMD-pad violations rising from 1 to 46. The ladder is a known
    negative-expected-value mechanism and is documented as such.
-5. **Documentation carries disclosed errors.** Two independent audits found 6 wrong numbers in the
+5. **`review` and `place-audit` are not electrical validation.** `review` applies static rules
+   (rule bodies belong to upstream kicad-happy); `place-audit` reports proxies (centre-based
+   distances, crossing counts without layer or via cost, courtyard area approximated by a
+   collision-box table). Neither can make a board orderable, and neither changes `fabcheck`'s exit code.
+6. **Documentation carries disclosed errors.** Two independent audits found 6 wrong numbers in the
    HTML dossier and 7 wrong + 7 stale claims in the README. Rather than silently fix half of them,
    the delivered README lists each one verbatim under 已知限制. This is deliberate.
-6. **No star counts, download counts, or user testimonials are asserted here.** If you see any in a
+7. **No star counts, download counts, or user testimonials are asserted here.** If you see any in a
    fork, they were not measured by this project.
 
 ## Mistake to avoid
@@ -122,9 +135,10 @@ Other measured facts:
 be sent to a fab". A board can be `ok=true` yet have almost no copper in the Gerber.
 
 The dangerous direction (self-report `ok=true` but actually blocked) is what you must fear. In the
-most recent census it occurred 0 times, over the denominator recorded in `docs/MEASUREMENTS.md`
-("dangerous disagreement") — the self-report was conservative rather than optimistic. That is a
-measurement, not a guarantee. Use `fabcheck`.
+most recent census it occurred **0 times over the 150 directories that self-reported ok** — the
+denominator and as-of are recorded in `docs/MEASUREMENTS.md` ("dangerous disagreement"). The
+self-report is mostly conservative rather than optimistic, but "mostly" is a measurement, not a
+guarantee. Use `fabcheck`.
 
 ## Reproduce
 
@@ -136,6 +150,8 @@ node cli/pcb.mjs list
 node cli/pcb.mjs fabcheck examples/d1     # exit 1 on purpose: 1 blocker, gerber.copper.thin
 node cli/pcb.mjs census --settle 180      # ~20 s, recomputes the headline number in docs/MEASUREMENTS.md
 node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板" --dry
+node cli/pcb.mjs review examples/d1       # static rule review, read-only (needs Python ≥ 3.10)
+node cli/pcb.mjs place-audit examples/d1  # placement proxies, read-only (degenerate input: 0/0 crossings)
 ```
 
 Building a board (needs the EDA server and the vendor CLI):
@@ -155,6 +171,10 @@ pwsh -NoProfile -File run-all.ps1 -Design designs\<name>.json
   canvas-unit = mil/10 trap, the SVG-vs-Cartesian coordinate flip, and **the method names that do
   not exist** (so you do not burn an hour on `getBBox` before finding out it lives on `SYS_Math`).
   Includes the exact `grep` commands to check every claim against the committed `api/` dump.
+- [docs/PLACEMENT-PRINCIPLES.md](docs/PLACEMENT-PRINCIPLES.md) — how each of Note 74's 11 placement
+  principles is measured (and which ones are explicitly not measured), plus the limits of the proxies.
+- [.agents/skills/pcb-auto/references/REVIEW.md](.agents/skills/pcb-auto/references/REVIEW.md) — the
+  `review` contract: stages, three exit states, determinism, and why there is no electrical check.
 - [api/](api/) — the committed offline API reference: 584 types, 108 callable classes, 793 methods.
   Offline on purpose: no service, no screenshots, no support ticket.
 - [plugin/docs/DETAIL.md](plugin/docs/DETAIL.md) — the DSH plugin contract.

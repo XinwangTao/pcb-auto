@@ -39,7 +39,13 @@ import { spawnSync } from 'node:child_process';
 const HERE = path.dirname(url.fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'relayout.mjs');
-const DESIGN = path.join(ROOT, 'designs', 'mic-esp32s3-v5.json');
+// 【基准设计必须与 BANDS 同步（2026-12-07）】
+// `scripts/relayout.mjs` 的 BANDS 在 v6a 里新增了 7 个器件（U6 / C18 / R12 / R13 / R14 /
+// R6 / R7 / C11），而这道闸门原来还拿 v5（28 件）当基准 —— 于是正控直接退 2：
+//   「计划表与基设计的器件集合不一致：基设计里没有: U6, C18, R12, R13, R14, R6, R7, C11」
+// 这不是 relayout 的 bug，是**闸门的基准过期**：计划表与已建成的板子必须说的是同一件事，
+// 而那张板子是 v6a（36 件 / 1300×3700 mil）。基准跟着设计走，判据（断言）一律不动。
+const DESIGN = path.join(ROOT, 'designs', 'mic-esp32s3-v6a-usb.json');
 
 function bail(msg) { console.log('  RELAYOUT-FF=ENVSKIP  ' + msg); process.exit(2); }
 function contractFail(msg) { console.log('  RELAYOUT-FF=FAIL  ' + msg); process.exit(1); }
@@ -69,10 +75,11 @@ console.log(`  工具：scripts/relayout.mjs  sha=${sha12(SCRIPT)}`);
 console.log(`  临时目录：${TMP}`);
 
 /** 写一份只改 boardWidthMil 的基准副本 */
-function baseAt(width, name, extraPlacement) {
+function baseAt(width, name, extraPlacement, extraComponents) {
   const j = JSON.parse(baseText);
   j.boardWidthMil = width;
   if (extraPlacement) Object.assign(j._placement, extraPlacement);
+  if (extraComponents) j.components = j.components.concat(extraComponents);
   const p = path.join(TMP, name + '.json');
   fs.writeFileSync(p, JSON.stringify(j, null, 1), 'utf8');
   return p;
@@ -169,7 +176,11 @@ if (s2.r.status === 0 && s3.r.status === 0) {
 
 // ── 场景 3：负控 —— 把 hz 整段关掉，属性断言必须变红 ─────────────────────
 {
-  const src = fs.readFileSync(SCRIPT, 'utf8');
+  // 【锚点前先把 CRLF 折成 LF】工作树里的 relayout.mjs 是 CRLF（Windows 检出），
+  // 而锚点字符串写的是 `\n` —— 不折行时 `split(anchor)` 数到 0 个，闸门会报
+  // 「负控锚点不唯一」并把自己判红。实测 2026-12-07：改基准设计后第一次跑就撞上这个。
+  // 折行只影响写到临时目录的**变异副本**，被检文件本身不动。
+  const src = fs.readFileSync(SCRIPT, 'utf8').replace(/\r\n/g, '\n');
   const anchor = '  const hz = p.hz;\n';
   if (src.split(anchor).length - 1 !== 1) contractFail('负控锚点不唯一，闸门自身不能自证');
   const mut = path.join(TMP, 'mut-hz-off.mjs');
@@ -187,7 +198,7 @@ if (s2.r.status === 0 && s3.r.status === 0) {
 
 // ── 场景 4：负控 —— hz.of 前向引用 ⇒ 必须退 2 且说清原因 ────────────────
 {
-  const src = fs.readFileSync(SCRIPT, 'utf8');
+  const src = fs.readFileSync(SCRIPT, 'utf8').replace(/\r\n/g, '\n');
   const anchor = "{ des: 'C5', x: 860, y: -2160, hz: { of: 'U3', dx: 210 } }";
   if (src.split(anchor).length - 1 !== 1) contractFail('负控锚点不唯一（C5 条目），闸门自身不能自证');
   const mut = path.join(TMP, 'mut-fwdref.mjs');
@@ -199,10 +210,16 @@ if (s2.r.status === 0 && s3.r.status === 0) {
 }
 
 // ── 场景 5：负控 —— 基设计里有计划表没有的器件 ⇒ 退 2，不许静默漏摆 ──────
+// 【缺陷要注入在 components 上，不是 _placement 上（2026-12-07）】
+// 这条依赖的判据现在是「计划表 == 基设计的 components」（改的原因见 relayout.mjs 里的
+// 注释：`_placement` 是本文件的**产出**，拿它当集合会让新设计永远不可能通过）。
+// 所以负控必须往 components 里塞一个计划表没有的位号；往 `_placement` 里塞不再构成
+// 「少摆一个」—— 那只是一条与计划无关的残留键。原来的写法在改判据后会**静默通过**，
+// 也就是负控自己失效了（踩过：改完判据后 M3 仍 exit 0，闸门却不红）。
 {
-  const bExtra = baseAt(W0, 'base-extra', { X99: { x: 10, y: -10, rot: 0 } });
+  const bExtra = baseAt(W0, 'base-extra', null, [{ des: 'X99', lcsc: 'C11702', value: '1k' }]);
   const r = runRelayout(SCRIPT, bExtra, 'out-mut3');
-  ok(r.r.status === 2, '负控 M3（基设计多出一个计划表里没有的位号）退 2', `exit=${r.r.status}`);
+  ok(r.r.status === 2, '负控 M3（基设计 components 多出一个计划表里没有的位号）退 2', `exit=${r.r.status}`);
   ok(/计划里没有/.test(r.r.stderr || '') && /X99/.test(r.r.stderr || ''),
     '负控 M3 的报错点名了被漏掉的位号', (r.r.stderr || '').slice(0, 160));
 }

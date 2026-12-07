@@ -1,0 +1,6 @@
+pipeline3.js = pipeline3.js
+sha256_12    = d2d415385b12
+bytes        = 514014
+mtime        = 2026-12-06 14:39:22
+fallback     = False
+recorded_at  = 2026-12-06 14:58:06

@@ -1,0 +1,670 @@
+{
+  "schema": "pcb-auto.modeling-chapter/1",
+  "source": {
+    "dir": "sw-ai-modeling/out/shell-video/v2-iso",
+    "stepsJsonSha256": "4796bc8dc6cb6012561f2e0e0f7929c6d73c640134a4a4478c715931aa811ec2",
+    "generatedAt": "2026-11-30T12:24:38.674Z"
+  },
+  "steps": 36,
+  "distinctSteps": 7,
+  "duplicateSteps": 29,
+  "dedupe": {
+    "sampleSize": [
+      288,
+      171
+    ],
+    "threshold": 0.0005,
+    "stepsSource": 36,
+    "stepsDistinct": 7,
+    "stepsDuplicate": 29,
+    "openSource": 13,
+    "openDistinct": 5,
+    "minPairDiffSteps": 0.00057,
+    "stepGroups": [
+      {
+        "file": "step-004.png",
+        "duplicateOf": "step-002.png",
+        "diff": 0.000052
+      },
+      {
+        "file": "step-007.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0
+      },
+      {
+        "file": "step-008.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0
+      },
+      {
+        "file": "step-009.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0
+      },
+      {
+        "file": "step-010.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0.000001
+      },
+      {
+        "file": "step-011.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0.000001
+      },
+      {
+        "file": "step-012.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0.000001
+      },
+      {
+        "file": "step-013.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0.000001
+      },
+      {
+        "file": "step-014.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0.000001
+      },
+      {
+        "file": "step-015.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0.000008
+      },
+      {
+        "file": "step-016.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0.000008
+      },
+      {
+        "file": "step-017.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0.000108
+      },
+      {
+        "file": "step-018.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0.000119
+      },
+      {
+        "file": "step-019.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0.000269
+      },
+      {
+        "file": "step-020.png",
+        "duplicateOf": "step-006.png",
+        "diff": 0.000422
+      },
+      {
+        "file": "step-022.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000054
+      },
+      {
+        "file": "step-023.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000083
+      },
+      {
+        "file": "step-024.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000114
+      },
+      {
+        "file": "step-025.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000144
+      },
+      {
+        "file": "step-026.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000175
+      },
+      {
+        "file": "step-027.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000204
+      },
+      {
+        "file": "step-028.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000232
+      },
+      {
+        "file": "step-029.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000261
+      },
+      {
+        "file": "step-030.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000289
+      },
+      {
+        "file": "step-031.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000319
+      },
+      {
+        "file": "step-032.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000319
+      },
+      {
+        "file": "step-033.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000319
+      },
+      {
+        "file": "step-034.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000346
+      },
+      {
+        "file": "step-035.png",
+        "duplicateOf": "step-021.png",
+        "diff": 0.000346
+      }
+    ],
+    "droppedStepDiffs": [
+      0.000052,
+      0,
+      0,
+      0,
+      0.000001,
+      0.000001,
+      0.000001,
+      0.000001,
+      0.000001,
+      0.000008,
+      0.000008,
+      0.000108,
+      0.000119,
+      0.000269,
+      0.000422,
+      0.000054,
+      0.000083,
+      0.000114,
+      0.000144,
+      0.000175,
+      0.000204,
+      0.000232,
+      0.000261,
+      0.000289,
+      0.000319,
+      0.000319,
+      0.000319,
+      0.000346,
+      0.000346
+    ]
+  },
+  "openViews": 13,
+  "openViewsDistinct": 5,
+  "orbitFrames": 24,
+  "finalViews": 4,
+  "framesPerStep": 18,
+  "framesPerFinal": 15,
+  "liveHold": 45,
+  "liveInserts": 2,
+  "totalFrames": 324,
+  "planFrames": 234,
+  "chapterFrames": 324,
+  "seconds": 10.8,
+  "targetMm3": 16446,
+  "finalVolumeMm3": 16446.877,
+  "deltaMm3": 0.877,
+  "deltaPct": 0.0053,
+  "volume": {
+    "targetMm3": 16446,
+    "finalMm3": 16446.877,
+    "deltaMm3": 0.877,
+    "deltaPct": 0.0053,
+    "tolerancePct": 0.05,
+    "targetSource": {
+      "run": "20261129-204606-mic-shell-iso",
+      "report": "out/runs/20261129-204606-mic-shell-iso/verify.json",
+      "field": "expected_volume_mm3",
+      "note": "-ExpectVolume 是建模之前定下的规格目标；verify 报告由 sw-model.ps1 在导出后回读实测"
+    }
+  },
+  "plan": [
+    {
+      "kind": "step",
+      "file": "showcase/modeling/step-001.png",
+      "hold": 18,
+      "index": 1,
+      "feature": "BlockExtrude",
+      "volumeMm3": 47592.544,
+      "fromFrame": 0,
+      "toFrame": 18
+    },
+    {
+      "kind": "step",
+      "file": "showcase/modeling/step-002.png",
+      "hold": 18,
+      "index": 2,
+      "feature": "Fillet",
+      "volumeMm3": 47527.09,
+      "fromFrame": 18,
+      "toFrame": 36
+    },
+    {
+      "kind": "step",
+      "file": "showcase/modeling/step-003.png",
+      "hold": 18,
+      "index": 3,
+      "feature": "Cut",
+      "volumeMm3": 10892.675,
+      "fromFrame": 36,
+      "toFrame": 54
+    },
+    {
+      "kind": "step",
+      "file": "showcase/modeling/step-005.png",
+      "hold": 18,
+      "index": 5,
+      "feature": "圆角2",
+      "volumeMm3": 16362.661,
+      "fromFrame": 99,
+      "toFrame": 117
+    },
+    {
+      "kind": "step",
+      "file": "showcase/modeling/step-006.png",
+      "hold": 18,
+      "index": 6,
+      "feature": "圆角3",
+      "volumeMm3": 16302.923,
+      "fromFrame": 117,
+      "toFrame": 135
+    },
+    {
+      "kind": "step",
+      "file": "showcase/modeling/step-021.png",
+      "hold": 18,
+      "index": 21,
+      "feature": "切除-拉伸6",
+      "volumeMm3": 16520.399,
+      "fromFrame": 180,
+      "toFrame": 198
+    },
+    {
+      "kind": "step",
+      "file": "showcase/modeling/step-036.png",
+      "hold": 18,
+      "index": 36,
+      "feature": "Split",
+      "volumeMm3": 16446.877,
+      "fromFrame": 198,
+      "toFrame": 216
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-000.png",
+      "hold": 2,
+      "index": 0,
+      "fromFrame": 216,
+      "toFrame": 218
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-001.png",
+      "hold": 2,
+      "index": 1,
+      "fromFrame": 218,
+      "toFrame": 220
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-002.png",
+      "hold": 2,
+      "index": 2,
+      "fromFrame": 220,
+      "toFrame": 222
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-003.png",
+      "hold": 2,
+      "index": 3,
+      "fromFrame": 222,
+      "toFrame": 224
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-004.png",
+      "hold": 2,
+      "index": 4,
+      "fromFrame": 224,
+      "toFrame": 226
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-005.png",
+      "hold": 2,
+      "index": 5,
+      "fromFrame": 226,
+      "toFrame": 228
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-006.png",
+      "hold": 2,
+      "index": 6,
+      "fromFrame": 228,
+      "toFrame": 230
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-007.png",
+      "hold": 2,
+      "index": 7,
+      "fromFrame": 230,
+      "toFrame": 232
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-008.png",
+      "hold": 2,
+      "index": 8,
+      "fromFrame": 232,
+      "toFrame": 234
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-009.png",
+      "hold": 2,
+      "index": 9,
+      "fromFrame": 234,
+      "toFrame": 236
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-010.png",
+      "hold": 2,
+      "index": 10,
+      "fromFrame": 236,
+      "toFrame": 238
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-011.png",
+      "hold": 2,
+      "index": 11,
+      "fromFrame": 238,
+      "toFrame": 240
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-012.png",
+      "hold": 2,
+      "index": 12,
+      "fromFrame": 240,
+      "toFrame": 242
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-013.png",
+      "hold": 2,
+      "index": 13,
+      "fromFrame": 242,
+      "toFrame": 244
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-014.png",
+      "hold": 2,
+      "index": 14,
+      "fromFrame": 244,
+      "toFrame": 246
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-015.png",
+      "hold": 2,
+      "index": 15,
+      "fromFrame": 246,
+      "toFrame": 248
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-016.png",
+      "hold": 2,
+      "index": 16,
+      "fromFrame": 248,
+      "toFrame": 250
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-017.png",
+      "hold": 2,
+      "index": 17,
+      "fromFrame": 250,
+      "toFrame": 252
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-018.png",
+      "hold": 2,
+      "index": 18,
+      "fromFrame": 252,
+      "toFrame": 254
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-019.png",
+      "hold": 2,
+      "index": 19,
+      "fromFrame": 254,
+      "toFrame": 256
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-020.png",
+      "hold": 2,
+      "index": 20,
+      "fromFrame": 256,
+      "toFrame": 258
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-021.png",
+      "hold": 2,
+      "index": 21,
+      "fromFrame": 258,
+      "toFrame": 260
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-022.png",
+      "hold": 2,
+      "index": 22,
+      "fromFrame": 260,
+      "toFrame": 262
+    },
+    {
+      "kind": "orbit",
+      "file": "showcase/modeling/orbit-023.png",
+      "hold": 2,
+      "index": 23,
+      "fromFrame": 262,
+      "toFrame": 264
+    },
+    {
+      "kind": "final",
+      "file": "showcase/modeling/final-iso.png",
+      "hold": 15,
+      "name": "iso",
+      "fromFrame": 264,
+      "toFrame": 279
+    },
+    {
+      "kind": "final",
+      "file": "showcase/modeling/final-front.png",
+      "hold": 15,
+      "name": "front",
+      "fromFrame": 279,
+      "toFrame": 294
+    },
+    {
+      "kind": "final",
+      "file": "showcase/modeling/final-side.png",
+      "hold": 15,
+      "name": "side",
+      "fromFrame": 294,
+      "toFrame": 309
+    },
+    {
+      "kind": "final",
+      "file": "showcase/modeling/final-open.png",
+      "hold": 15,
+      "name": "open",
+      "fromFrame": 309,
+      "toFrame": 324
+    }
+  ],
+  "assets": [
+    {
+      "file": "step-001.png",
+      "bytes": 116159
+    },
+    {
+      "file": "step-002.png",
+      "bytes": 118835
+    },
+    {
+      "file": "step-003.png",
+      "bytes": 118222
+    },
+    {
+      "file": "step-005.png",
+      "bytes": 125126
+    },
+    {
+      "file": "step-006.png",
+      "bytes": 125017
+    },
+    {
+      "file": "step-021.png",
+      "bytes": 128306
+    },
+    {
+      "file": "step-036.png",
+      "bytes": 134777
+    },
+    {
+      "file": "orbit-000.png",
+      "bytes": 187182
+    },
+    {
+      "file": "orbit-001.png",
+      "bytes": 181268
+    },
+    {
+      "file": "orbit-002.png",
+      "bytes": 123079
+    },
+    {
+      "file": "orbit-003.png",
+      "bytes": 132954
+    },
+    {
+      "file": "orbit-004.png",
+      "bytes": 152366
+    },
+    {
+      "file": "orbit-005.png",
+      "bytes": 145427
+    },
+    {
+      "file": "orbit-006.png",
+      "bytes": 123990
+    },
+    {
+      "file": "orbit-007.png",
+      "bytes": 151101
+    },
+    {
+      "file": "orbit-008.png",
+      "bytes": 135159
+    },
+    {
+      "file": "orbit-009.png",
+      "bytes": 153676
+    },
+    {
+      "file": "orbit-010.png",
+      "bytes": 168712
+    },
+    {
+      "file": "orbit-011.png",
+      "bytes": 172602
+    },
+    {
+      "file": "orbit-012.png",
+      "bytes": 182684
+    },
+    {
+      "file": "orbit-013.png",
+      "bytes": 160686
+    },
+    {
+      "file": "orbit-014.png",
+      "bytes": 118119
+    },
+    {
+      "file": "orbit-015.png",
+      "bytes": 126981
+    },
+    {
+      "file": "orbit-016.png",
+      "bytes": 128097
+    },
+    {
+      "file": "orbit-017.png",
+      "bytes": 134315
+    },
+    {
+      "file": "orbit-018.png",
+      "bytes": 124822
+    },
+    {
+      "file": "orbit-019.png",
+      "bytes": 152567
+    },
+    {
+      "file": "orbit-020.png",
+      "bytes": 143115
+    },
+    {
+      "file": "orbit-021.png",
+      "bytes": 160405
+    },
+    {
+      "file": "orbit-022.png",
+      "bytes": 167952
+    },
+    {
+      "file": "orbit-023.png",
+      "bytes": 173924
+    },
+    {
+      "file": "final-iso.png",
+      "bytes": 134770
+    },
+    {
+      "file": "final-front.png",
+      "bytes": 130586
+    },
+    {
+      "file": "final-side.png",
+      "bytes": 116918
+    },
+    {
+      "file": "final-open.png",
+      "bytes": 197177
+    }
+  ],
+  "totalBytes": 5047076
+}

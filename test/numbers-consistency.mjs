@@ -278,17 +278,31 @@ const mkChecks = (near) => ({
    * 这两个数是从快照派生的，且**互为反面对**（106 + 53 = 159）。
    * 复核者攻击过这里：把 AGENTS 的 `0 / 106` 改成 `0 / 107` 闸门仍 PASS（v4 洞）。
    * 改一个不改另一个时，两个数加起来就不再等于分母 —— 这类错肉眼极难发现。
+   *
+   * ## 2026-12-07 修：危险方向的那个 `0` 原来是**写死**的
+   *
+   * 正则里 `危险方向分歧[\s\S]{0,12}0` 的 `0` 是字面量，而同一个文件的 frozen 行
+   * 用 `self_ok_true.n - self_ok_true.fab_ok` **现算**。当语料里真的出现 1 个
+   * 「自评 ok 但其实不可下单」时，两条断言互斥：写 `1 / 150` 正则不中，写 `0 / 150`
+   * frozen 行不中 —— **闸门不可能绿**。实测 2026-12-07T17:44 的快照就是这种
+   * （`self_ok_true = {n:150, fab_ok:149}` ⇒ 危险方向分歧 = 1 / 150）。
+   *
+   * 一个「只能容下 0 这个答案」的检查不是检查：它会把第一次真实出现的有害分歧
+   * 变成一次闸门故障。现在两边都从快照现算，0 只是其中一个可能取值。
    */
   disagree: {
-    what: `分歧计数（危险 0 / ${snap.self_ok_true?.n}；悲观 ${snap.self_ok_false?.fab_ok} / ${snap.self_ok_false?.n}）`,
+    // 危险方向分歧 = 自评 ok 但**不可下单**的目录数（这正是「危险」的定义：
+    // 流水线说没问题，fabcheck 说有问题）。悲观方向 = 自评失败但其实可下单。
+    danger: (snap.self_ok_true?.n ?? 0) - (snap.self_ok_true?.fab_ok ?? 0),
+    what: `分歧计数（危险 ${(snap.self_ok_true?.n ?? 0) - (snap.self_ok_true?.fab_ok ?? 0)} / ${snap.self_ok_true?.n}；悲观 ${snap.self_ok_false?.fab_ok} / ${snap.self_ok_false?.n}）`,
     // 允许跨行：AGENTS.md 里这两组数就分在两行。用 `[\s\S]` 而不是 `[^\n]`。
     // 注意：这里是**模板字符串**，`\s` 只写一个反斜杠 —— 写成 `\\s` 会变成字面的
     // 「反斜杠 + s」，正则就永远匹配不上（这个 bug 我犯过一次，闸门当时是「静默不检查」）。
     re: new RegExp(
-      `危险方向分歧[\\s\\S]{0,12}0[\\s\\S]{0,8}/[\\s\\S]{0,8}${snap.self_ok_true?.n}[\\s\\S]{0,80}` +
+      `危险方向分歧[\\s\\S]{0,12}${(snap.self_ok_true?.n ?? 0) - (snap.self_ok_true?.fab_ok ?? 0)}[\\s\\S]{0,8}/[\\s\\S]{0,8}${snap.self_ok_true?.n}[\\s\\S]{0,80}` +
         `悲观方向分歧[\\s\\S]{0,12}${snap.self_ok_false?.fab_ok}[\\s\\S]{0,8}/[\\s\\S]{0,8}${snap.self_ok_false?.n}`,
     ),
-    hint: `写「危险方向分歧 0 / ${snap.self_ok_true?.n}」与「悲观方向分歧 ${snap.self_ok_false?.fab_ok} / ${snap.self_ok_false?.n}」`,
+    hint: `写「危险方向分歧 ${(snap.self_ok_true?.n ?? 0) - (snap.self_ok_true?.fab_ok ?? 0)} / ${snap.self_ok_true?.n}」与「悲观方向分歧 ${snap.self_ok_false?.fab_ok} / ${snap.self_ok_false?.n}」`,
   },
 })
 
@@ -325,6 +339,80 @@ const FORBID = [
   { what: '过期 as-of 2026-12-05T16:25:19', re: /2026-12-05T16:25:19/ },
   { what: '过期 fabcheck FA5D001397BD', re: /FA5D001397BD/ },
 ].filter((f) => !(f.what.includes(asOf) || f.what.includes(sha12)))
+
+/* ────────────────────────────────────────────────────────────────
+ * **当前版本的发布证据包**。v1.4.0 起把它提成一个常量，因为它出现在三处
+ * （SURFACE 的 `rel`、读数索引的 `INDEX_FILE`、E1 负样本的 `evDir`）。
+ *
+ * 为什么必须换新目录、而不是「就地更新 v1.3.0 的 test-report」：那份文件是
+ * **v1.3.0 那次发布真的跑出了什么**的审计存档。把它改成本版读数，等于事后
+ * 篡改一份历史记录 —— 这与本仓库反复在防的「把没测记成通过」是同一类错误
+ * （把旧记录改成新读数）。历史留在 v1.3.0，本版另立 v1.4.0。
+ * ──────────────────────────────────────────────────────────────── */
+const EVIDENCE_VERSION = 'v1.4.0'
+const EVIDENCE_REPORT_REL = `docs/releases/evidence/${EVIDENCE_VERSION}/test-report.md`
+
+/* ────────────────────────────────────────────────────────────────
+ * ④ **闸门条数** —— 【2026-12-07 上移】这段原来是内联在 SURFACES 之后求值的，
+ * 而 SURFACES 里的 frozen 行要引用 `actualGateCount`，于是命中 TDZ
+ * （`Cannot access 'actualGateCount' before initialization`，闸门直接崩）。
+ *
+ * 上移而不是在 frozen 行里写死 38：写死就会重演「危险方向分歧写死 0」那个 bug ——
+ * 凡是能从真源算出来的数，就不许在断言里出现字面量。语料一变，写死的那个数
+ * 会让两条断言互斥，闸门数学上不可能绿。
+ * ──────────────────────────────────────────────────────────────── */
+/* ────────────────────────────────────────────────────────────────
+ * ④ **闸门条数**：只要某个入口写了「N 道闸门」，N 就必须等于真实的段数。
+ *
+ * 第 7 轮复核打穿点：把 test-report 的「36 道闸门」改成 38 仍 PASS。
+ * 这个数在 package.json 里可以精确算出，所以没有理由不钉。
+ * 这也正是本轮真实抓到的一处内容错（证据包写 36，实际 37）。
+ * ──────────────────────────────────────────────────────────────── */
+const gateCountProblems = []
+let actualGateCount = null
+let gateCountSource = null
+// ── 闸门条数的真源：优先读 `scripts/run-gates.mjs` 的 GATES 清单 ──────
+//
+// 为什么改了：闸门原来串在 `package.json` 的 `scripts.test` 里，
+// 用 `&&` 连接。那条链的语义是**短路** —— 第 2 条（dev-path-scan）红，
+// 于是第 3~44 条从来没被执行过。所以 `scripts.test` 里的段数**不是**
+// 「闸门条数」，而是「如果全绿会跑几条」。两个数不是一回事。
+//
+// 现在编排器是 `scripts/run-gates.mjs`（全跑 + 汇总 + 0/1/2 三分），
+// 它的 `GATES` 数组才是「这个仓库到底有几道闸门」的唯一真源。
+// `scripts.test` 只剩一句 `node scripts/run-gates.mjs`，段数恒为 1，
+// 拿它当分母会把「44 道闸门」全判错。
+try {
+  const rgPath = join(ROOT, 'scripts', 'run-gates.mjs')
+  if (existsSync(rgPath)) {
+    const src = readFileSync(rgPath, 'utf8')
+    const i = src.indexOf('const GATES = [')
+    const j = src.indexOf('];', i)
+    if (i >= 0 && j > i) {
+      const block = src.slice(i, j)
+      // 每条是 ['test/xxx.mjs'] 或 ['test/xxx.mjs','--selftest']
+      const entries = block.match(/^\s*\[['"]/gm) || []
+      if (entries.length) { actualGateCount = entries.length; gateCountSource = 'scripts/run-gates.mjs GATES' }
+    }
+  }
+} catch {
+  /* 读不到就退回下面的 && 方案，不猜 */
+}
+if (actualGateCount === null) {
+  try {
+    const pkgPath = join(ROOT, 'package.json')
+    if (existsSync(pkgPath)) {
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+      const t = pkg?.scripts?.test || ''
+      if (t) {
+        actualGateCount = t.split('&&').map((x) => x.trim()).filter(Boolean).length
+        gateCountSource = 'package.json scripts.test 段数（退化路径）'
+      }
+    }
+  } catch {
+    /* 读不到就跳过这项检查（不猜） */
+  }
+}
 
 /**
  * 每个入口只要求它**本来就应该携带**的字段（`need`），外加不许出现过期值（`forbid`）。
@@ -400,7 +488,13 @@ const SURFACES = [
       '| 悲观方向分歧（自评失败但可下单） | ' + (snap.self_ok_false?.fab_ok ?? '?') + ' | ' + (snap.self_ok_false?.n ?? '?') + ' |',
       // 「数字对、只改别的行」也是漂移（复核者改闸门数 36→37 就绕过了 v4）。
       // 凡是总表里带计数/版本的行都逐字冻结。
-      '| `npm test` 串起来的闸门数 | 38 |',
+      //
+      // 【2026-12-07 修】原来这里写死 `38`，而闸门数在同一个文件的
+      // `actualGateCount` 里**现算**。语料加了三道闸门之后两者互斥：
+      // 文档写 47 正则不中、写 38 frozen 行不中 —— 闸门不可能绿。
+      // 这与「危险方向分歧写死 0」是**同一个 bug** 的两个副本：凡是能从
+      // 真源算出来的数，就不许在断言里出现字面量。
+      '| `npm test` 串起来的闸门数 | ' + actualGateCount + ' |',
     ],
   },
   {
@@ -415,7 +509,7 @@ const SURFACES = [
     // 第 6 轮复核打穿点：**发布物证据本身不受检查**。
     // 把 test-report 里的「159 目录 → 114 可打样」改成 158/113 仍 PASS ——
     // 而证据包恰恰是这个版本「值得信」的全部依据。漏掉它等于闸门没管最关键的那份文件。
-    rel: 'docs/releases/evidence/v1.3.0/test-report.md',
+    rel: EVIDENCE_REPORT_REL,
     name: '发布证据（test-report）',
     tier: 'strict',
     need: ['dirs', 'fabOk', 'blocked'],
@@ -620,26 +714,6 @@ for (const s of SURFACES) {
       if (n.re.test(l)) negProblems.push(`${s.name}：${n.what} → 「${l.trim().slice(0, 70)}」`)
     }
   }
-}
-
-/* ────────────────────────────────────────────────────────────────
- * ④ **闸门条数**：只要某个入口写了「N 道闸门」，N 就必须等于真实的段数。
- *
- * 第 7 轮复核打穿点：把 test-report 的「36 道闸门」改成 38 仍 PASS。
- * 这个数在 package.json 里可以精确算出，所以没有理由不钉。
- * 这也正是本轮真实抓到的一处内容错（证据包写 36，实际 37）。
- * ──────────────────────────────────────────────────────────────── */
-const gateCountProblems = []
-let actualGateCount = null
-try {
-  const pkgPath = join(ROOT, 'package.json')
-  if (existsSync(pkgPath)) {
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
-    const t = pkg?.scripts?.test || ''
-    if (t) actualGateCount = t.split('&&').map((x) => x.trim()).filter(Boolean).length
-  }
-} catch {
-  /* 读不到就跳过这项检查（不猜） */
 }
 
 /**
@@ -880,7 +954,7 @@ let CLAIM_INDEX_TOTAL = 0
 {
   const shallow = gitIsShallow()
   // 索引放在发布证据里（不是任意 SURFACES）：它是发布声明的一部分。
-  const INDEX_FILE = 'docs/releases/evidence/v1.3.0/test-report.md'
+  const INDEX_FILE = EVIDENCE_REPORT_REL
   const absIdx = join(ROOT, INDEX_FILE)
 
   const parseIndex = (text) => {
@@ -1319,7 +1393,7 @@ let CLAIM_INDEX_TOTAL = 0
        * 算不出来的（文件不存在等）记问题，不静默跳过。
        */
       {
-        const evDir = join(ROOT, 'docs', 'releases', 'evidence', 'v1.3.0')
+        const evDir = join(ROOT, 'docs', 'releases', 'evidence', EVIDENCE_VERSION)
         const baselinePath = join(evDir, 'baseline.md')
         const manifestPath = join(evDir, 'manifest.json')
         const negs = Array.isArray(r.negativeSamples) ? r.negativeSamples : []
@@ -1562,7 +1636,7 @@ if (gateCountProblems.length) {
   results.push({
     ok: true,
     name: '闸门条数（必须等于 package.json 的 scripts.test 段数）',
-    why: actualGateCount ? `一致（${actualGateCount}）` : '跳过（读不到 package.json）',
+    why: actualGateCount ? `一致（${actualGateCount}，源：${gateCountSource}）` : '跳过（读不到 package.json）',
     hints: [],
     excused: [],
   })

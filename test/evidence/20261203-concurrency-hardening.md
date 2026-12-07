@@ -63,8 +63,10 @@ PowerShell Hashtable 的 `UInt32` 键对 `Int32` 查询返回 False（实测）�
 - `test/syntax-gate.mjs`：`video/film-v2/edit/assemble.py`（未跟踪文件，mtime 12-01）语法错。
 - `test/dev-path-scan.mjs` / smoke 第 8 组：986 处功能级开发者路径，分布在 79 个**未跟踪/历史**
   文件（本次改动的 6 个文件均不在其中，已逐文件核对）。
-- `designs/fixes/battery.md → scripts/idea2design.js:202` 历史引用（WARN，不拦提交），
+- `designs/fixes/battery.md` 里对 `idea2design.js` 的 L202 历史引用（WARN，不拦提交），
   该文件在 11-29 已被他人改动。
+  **（2026-12-06 已重锚）** 按内容改为 L57–L85（`addCharger` 当前位置）、L58（TP4056 实测引脚注释）、
+  L68（`I=1200/R_PROG`）。此处不再写成 `:行号` 形式，避免被 doc-refs 当成活引用重复解析。
 
 ## 部署注意
 

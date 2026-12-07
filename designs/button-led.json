@@ -1,0 +1,103 @@
+{
+  "name": "AI_按键板_4p4rpj",
+  "friendly": "AI_按键板_4p4rpj",
+  "_idea": "做一个按键控制的小灯",
+  "_compiledBy": "idea2design.js",
+  "_complexity": "按键板",
+  "boardWidthMil": 1180,
+  "boardHeightMil": 600,
+  "components": [
+    {
+      "des": "SW1",
+      "lcsc": "C2832146",
+      "value": "轻触开关"
+    },
+    {
+      "des": "R1",
+      "lcsc": "C25804",
+      "value": "10k"
+    },
+    {
+      "des": "C1",
+      "lcsc": "C14663",
+      "value": "100nF"
+    },
+    {
+      "des": "H1",
+      "lcsc": "C9900192758",
+      "value": "8P"
+    }
+  ],
+  "connections": [
+    [
+      "SW1",
+      "1",
+      "BTN"
+    ],
+    [
+      "SW1",
+      "2",
+      "GND"
+    ],
+    [
+      "R1",
+      "1",
+      "3V3"
+    ],
+    [
+      "R1",
+      "2",
+      "BTN"
+    ],
+    [
+      "C1",
+      "1",
+      "BTN"
+    ],
+    [
+      "C1",
+      "2",
+      "GND"
+    ],
+    [
+      "H1",
+      "1",
+      "3V3"
+    ],
+    [
+      "H1",
+      "2",
+      "GND"
+    ],
+    [
+      "H1",
+      "3",
+      "BTN"
+    ],
+    [
+      "H1",
+      "4",
+      "GND"
+    ],
+    [
+      "H1",
+      "5",
+      "GND"
+    ],
+    [
+      "H1",
+      "6",
+      "GND"
+    ],
+    [
+      "H1",
+      "7",
+      "GND"
+    ],
+    [
+      "H1",
+      "8",
+      "GND"
+    ]
+  ]
+}

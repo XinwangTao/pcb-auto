@@ -21,8 +21,8 @@
 
 ## 三十秒判断
 
-- ✅ **你能用它**：把一句中文想法编译成设计 JSON（同一句想法 → 字节相同）；离线判断一块板能不能下单；复算全语料打样率。前两条只要 Node ≥ 18.17，macOS / Linux / CI 都能跑；`census` 另需 Python 3。
-- ⚠️ **它现在做不到**：在没有 Windows + 嘉立创 EDA Pro 4.1.111 的机器上从零画出一块板；支持嘉立创 EDA 以外的 EDA（只支持这一家）；自己证明电气正确性（那归 EDA DRC 与独立复核）。
+- ✅ **你能用它**：把一句中文想法编译成设计 JSON（同一句想法 → 字节相同）；离线判断一块板能不能下单；复算全语料打样率；对产物跑一遍外部规则的静态评审、量几个布板质量的代理指标。`idea-to-design` / `fabcheck` / `review` / `place-audit` 只要 Node ≥ 18.17（`review` 另需 Python ≥ 3.10），macOS / Linux / CI 都能跑；`census` 另需 Python 3。
+- ⚠️ **它现在做不到**：在没有 Windows + 嘉立创 EDA Pro 4.1.111 的机器上从零画出一块板；支持嘉立创 EDA 以外的 EDA（只支持这一家）；自己证明电气正确性（那归 EDA DRC 与独立复核，`review` 只是静态规则评审、不是电气验证，`place-audit` 只是代理指标、不是布线成本）。
 - 🚫 **它明确不主张**：没有任何一块板被真正制造过或焊出来验证过；不主张 star 数、下载量或用户评价。逐能力状态见 [docs/STATUS.md](docs/STATUS.md)，边界见 [docs/FEATURES.md](docs/FEATURES.md)。
 
 ## ▶ 演示视频：ESP32-S3 无线麦克风板
@@ -34,11 +34,11 @@
 > **不是动画示意**：每一帧都是嘉立创 EDA 画布上**真实生成的几何** —— 流水线在 9 个里程碑调用 EDA 自己的 `getCurrentRenderedAreaImage()` 取回画面（原理图连线 → 导入 PCB → 自动布局 → 覆铜 → 自动布线 → 收尾），11 段全部落在 [`video/public/v7/real/`](video/public/v7/real/) 且 `manifest.json` 可逐段回溯到 `out/frames/` 原图。
 > **也不是桌面录屏**：这是 EDA 自己渲染的画布帧；真正的 gdigrab 桌面录像另有 6 段在 [`video/public/real/`](video/public/real/)。这两者我先前混说过一次，逐条对照见 [video/README.md](video/README.md)。
 
-## 怎么试：六条命令，第一条先跑 `doctor`
+## 怎么试：第一条先跑 `doctor`
 
 ```bash
 node cli/pcb.mjs doctor                   # 只读自检：0 就绪 / 1 有阻塞项 / 2 没能测（换机器先跑它）
-node cli/pcb.mjs list                     # 6 个操作的自描述表（参数 / 退出码 / access 元数据）
+node cli/pcb.mjs list                     # 全部操作的自描述表（参数 / 退出码 / access 元数据）
 node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板，I2C 经排针引出" --dry
 node cli/pcb.mjs fabcheck examples/d1     # 退出码就是答案（样例板故意退 1：gerber.copper.thin 27 < 40 图元）
 node cli/pcb.mjs census --settle 180      # 全语料打样率，~20 s
@@ -56,7 +56,7 @@ node cli/pcb.mjs build designs/d1-sht30.json   # 仅 Windows + EDA Pro 4.1.111�
 | **DSH 插件**（Cordis bundle） | [`plugin/`](plugin/) | `node test/plugin-harness.mjs` → **0** |
 | **Claude Code 插件 + Skill 包** | [`.claude-plugin/`](.claude-plugin/)、[`.agents/skills/pcb-auto/SKILL.md`](.agents/skills/pcb-auto/SKILL.md) | `claude plugin validate .claude-plugin/marketplace.json` → **0** |
 
-6 个操作只在 [core/ops.mjs](core/ops.mjs) 的 `OPS` 表里实现，`list` / `describe` / MCP `tools/list` 都从它生成 —— 不存在「文档说 A、插件做 B」。19 个客户端的配置片段用 `node install/install.mjs --list` 打印（默认不写盘）；完整矩阵与验证等级见 [docs/AGENT-ENTRY.md](docs/AGENT-ENTRY.md) 与 [docs/SUPPORT.md](docs/SUPPORT.md)。
+全部操作只在 [core/ops.mjs](core/ops.mjs) 的 `OPS` 表里实现，`list` / `describe` / MCP `tools/list` 都从它生成 —— 不存在「文档说 A、插件做 B」。19 个客户端的配置片段用 `node install/install.mjs --list` 打印（默认不写盘）；完整矩阵与验证等级见 [docs/AGENT-ENTRY.md](docs/AGENT-ENTRY.md) 与 [docs/SUPPORT.md](docs/SUPPORT.md)。
 
 **「支持任何平台」说的是接入协议，不是运行依赖。** MCP 与 CLI 是协议不是平台，任何 MCP 2025-06-18 客户端今天就能用；但真正画板仍要 Windows + EDA。
 
@@ -76,16 +76,35 @@ node cli/pcb.mjs build designs/d1-sht30.json   # 仅 Windows + EDA Pro 4.1.111�
 
 实测这条校验抓到一个**流水线自己看不见的严重缺陷**：板框 200×200 时流水线报 `ok=True / DRC=0`，放大到 2194×1675 后**底层铜只有 9 个图元（近乎零铜）** —— 若只信自述，这个空板会被当成功交付。现在它会触发自愈重试，放大到 3291×2512 后通过。
 
+## 两个新能力（v1.4.0）：静态评审与布板代理量具
+
+**`review` —— 外部规则的静态评审，只读。** 用 vendored 的 [kicad-happy](vendor/kicad-happy/UPSTREAM.json) v3.0.2（MIT，上游原样入库；`test/vendor-drift.mjs` 钉住逐字节一致性）对目录里的 Gerber / 原理图 / 布局跑规则检查。它回答的是「这批产物在**那套静态规则**下看到了什么」。
+
+```bash
+node cli/pcb.mjs review examples/d1              # 退 0：1 条 warning（gerber 集合里没有钻孔文件）
+node cli/pcb.mjs fabcheck examples/d1 --review   # 只附加一份评审，fabcheck 的结论与退出码不变
+```
+
+**边界**：这是**静态规则评审，不是电气验证** —— 它不测短路 / 间距 / 连通性（那归 EDA DRC 与 [`scripts/verify-drc.js`](scripts/verify-drc.js)），不主张「能下单」，更不主张「已制造」。`review` 退 0 不能把 `fabcheck` 的 1 改成 0，反之亦然。规则本体是上游的，误报与漏报归上游。使用说明与退出码三态见 [`.agents/skills/pcb-auto/references/REVIEW.md`](.agents/skills/pcb-auto/references/REVIEW.md)。
+
+**`place-audit` —— 布板质量的代理量具，只读、不判定好坏。** 从 `PnP.csv` 的器件中心、`Gerber.zip` 的板框、网表和 `SIZES` 表算出：ratsnest MST 长度、交叉数（同时给随机打乱器件的基线当分母）、去耦距离、courtyard 填充率。
+
+```bash
+node cli/pcb.mjs place-audit examples/d1         # 退化输入：1 器件 / 全电源网 ⇒ 0 交叉是 0/0，不是「完美布局」
+```
+
+**边界**：**全是代理指标**。交叉数只说明「这张图有多缠」，**不是布线成本**（四层板上一次交叉常换一个过孔，而不是绕线）；MST 与去耦距离都用**器件中心**，不是引脚到引脚；courtyard 面积用 `SIZES` 碰撞盒近似，未命中的器件单独计分母（是下界不是全长）。它**从不产生 exit 1**：量到了 → 0，缺输入 / 缺依赖 → 2。多大的交叉算要紧，要拿它自己的打乱基线当分母看。Note 74 的 11 条原则逐条怎么落地、哪些**没测**，见 [docs/PLACEMENT-PRINCIPLES.md](docs/PLACEMENT-PRINCIPLES.md)。
+
 > **想自己跑校验/闸门，请用 `git clone`，不要用 Release 的 `.tgz`。**
 > 发布包走白名单（`tools/pack-release.mjs`），**故意不含 `test/`** —— 它只装「跑得起来所需」的
-> 运行时文件。所以 `.tgz` 里 `npm test`（38 道闸门）、`npm run release-check`、
-> `npm run mutants` 等 12 个脚本都会 `MODULE_NOT_FOUND`（清单见包内 `INSTALL-NOTE.md`），**这不是装坏了**。
+> 运行时文件。所以 `.tgz` 里 `npm test`（47 道闸门）、`npm run release-check`、
+> `npm run mutants` 等脚本都会 `MODULE_NOT_FOUND`（清单见包内 `INSTALL-NOTE.md`），**这不是装坏了**。
 > 打包件适合「只想调 CLI / MCP / 插件」的场景；要复算、要验闸门、要看证据一致性，
 > 都得从仓库克隆：
 >
 > ```bash
 > git clone https://github.com/XinwangTao/pcb-auto.git && cd pcb-auto
-> npm install && npm test        # 38 道闸门
+> npm install && npm test        # 47 道闸门
 > ```
 
 ## 电气合理性检查（17 项校验的第 15–17 项）
@@ -101,20 +120,21 @@ node cli/pcb.mjs build designs/d1-sht30.json   # 仅 Windows + EDA Pro 4.1.111�
 
 ## 数字：只在 [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) 维护
 
-Headline（as-of **2026-12-05T17:04:17+08:00**，`census --settle 180`，`source=live`，跑的是本版提交里的 `scripts/fabcheck.js` sha12 `30CBAC29A8FC`）：**159 个沉淀产物目录 → 114 个可下单（71.7 %）、45 个有阻断（28.3 %）**，0 个解析失败。复算：`node cli/pcb.mjs census --settle 180`。
+Headline（as-of **2026-12-07T18:50:05+08:00**，`census --settle 180`，`source=live`，跑的是本版提交里的 `scripts/fabcheck.js` sha12 `FA5D001397BD`）：**237 个产物目录 → 174 个可下单（73.4 %）、63 个有阻断（26.6 %）**，0 个解析失败。复算：`node cli/pcb.mjs census --settle 180`。
 
 一个数字要成立必须同时给三样：**分母、settle 窗口、as-of**——同一个 `out/` 在 settle 0 / 180 / 实时扫描下会给出三个**都成立**的目录数。**能不能下单只认 `fabcheck` 退出码，不是 `_run.json.ok`**：后者只回答「流水线自己跑完了没有」，两者是不同问题。
 
 ## 已知限制
 
 1. **没有任何一块板被真正制造过。** 所有「可打样」都是文件层面的判断，不是「焊出来能用」。
-2. **`build` 仅 Windows**，且依赖嘉立创 EDA Pro **4.1.111**。其余 5 个操作跨平台，但它们只覆盖「设计 / 检查 / 统计」，画不出一块新板。
+2. **`build` 仅 Windows**，且依赖嘉立创 EDA Pro **4.1.111**。其余操作跨平台，但它们只覆盖「设计 / 检查 / 统计」，画不出一块新板。
 3. **仅嘉立创 EDA 一家厂商**（不是 KiCad / Altium / Eagle）。
 4. **自动布线不够可靠**：重试阶梯（换更大的板框）**经常让结果更差** —— 有设计从 1 个 DRC 组变成 2 组、SMD 违规从 1 涨到 46。逐板读数与分母见 [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)。
 5. **文档里有 13 个已确认的错误**，没有偷偷改掉，逐条公开在 `交付-README.md` 的「已知限制」里并写了理由。
 6. 本仓库**不主张**任何 star 数、下载量或用户评价。
 7. **电气判据不在 `fabcheck` 里。** —— 这是一条**口径**，不是遗憾：电气间距 / 短路 / 网表连通性归 EDA 自己的 DRC 与独立复核 [`scripts/verify-drc.js`](scripts/verify-drc.js)（后者在全新 headless 会话里重建覆铜后重查）；产物可制造性（层 / 孔 / 栏栅 / 比例 / 板框 / 坐标合法性）归 `fabcheck`；**能不能下单 = 两者的合取**。`fabcheck` 的输出永远带一条 `scope.electrical` 明说它不查那三件 —— **所以它的 `PASS` 不能被读成「没有短路」**。反过来，若流水线自述的 DRC 还有叶子，它现在会直接阻断（`drc.leaves.open`，单向：只用「有」否决，绝不用「没有」背书）。
 8. **布局器的尺寸表是「碰撞盒」而不是焊盘跨距**：[`scripts/relayout.mjs`](scripts/relayout.mjs) 的 `SIZES` 必须 ≥ 成品实测铜范围（还要盖住本体），这条不变量由闸门钉着。
+9. **`review` 是静态规则评审，不是电气验证；`place-audit` 是代理指标，不是布线成本。** 两者都不产生「可以下单」的结论，也都不改变 `fabcheck` 的退出码。规则本体是上游 kicad-happy 的，量具不判定好坏。
 
 ## 并发保护：进程内闸门 + 全局锁 + 杀整棵进程树
 
@@ -132,22 +152,22 @@ Headline（as-of **2026-12-05T17:04:17+08:00**，`census --settle 180`，`source
 - **数字看** [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)（唯一权威，带分母 / settle / as-of）；**状态看** [docs/STATUS.md](docs/STATUS.md)（五态词表，`not-run` 不是通过）；**契约看** [docs/cli/README.md](docs/cli/README.md)（参数 / 退出码 / 示例）。
 - 架构与运行细节：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)；凭什么更好 / 哪里不如别人：[docs/WHY.md](docs/WHY.md)；LCEDA CLI 怎么被逆向成可被程序驱动：[docs/REVERSE-NOTES.md](docs/REVERSE-NOTES.md)；离线 API 参考已入库：[api/](api/)（584 个类型 / 108 个可调用类 / 793 个方法）。
 
-## v1.3.0 里有什么
+## v1.4.0 里有什么
 
-- **`describe`**：`node cli/pcb.mjs describe <op>` 打印单个操作（`--human` 附可复制示例）。
-- **access 元数据**：每个 op 带 `effect` / `needsEda` / `needs` / `exitCodes` / `idempotent`，驱动 `list` / `describe` 与 MCP `readOnlyHint`。
-- **结构化错误信封**：`{"ok":false,"error":{code,message,detail},"nextAction"}`，稳定枚举 `BAD_ARGS` / `UNKNOWN_OP` / `MISSING_INPUT` / `ENV_MISSING` / `NOT_A_DIR`。
-- **发布证据包**：`docs/releases/evidence/v1.3.0/` 四件套，`tools/release-check.mjs` 机械核对哈希与独立复核。
-- **一键安装**：`install/install.ps1` / `install/install.sh`，先校验 `SHA256SUMS.txt` 再解包替换。
-- **Skill 包**：`.agents/skills/pcb-auto/`（入口 + 5 个 references），支持 Agent Skills 的客户端可直接加载。
+- **`review`**：对产物 / 工程目录跑 vendored 的 kicad-happy v3.0.2（MIT）静态规则评审；只读、逐字节确定性（同一输入两次 stdout 相同，由 `test/review-gate.mjs` 钉住）。
+- **`place-audit`**：布板质量代理量具（MST 长度 / 交叉数 + 随机打乱基线 / 去耦距离 / 填充率）。量具不判定好坏，只给能被人复算的读数。
+- **`--review` 可选挂载**：`fabcheck` / `verify` 可附加一份评审，**不改变它们原有的结论与退出码**。
+- **原理图排版 A3/A2 图幅自动选择**：按实测指标在 A4 / A3 / A2 里选一档（判据是 `chooseSchematicPaper()`，与 4 道原理图闸门同源）；**A2 是否被 EDA 接受尚未验证**，改不成时按 A2 → A3 → A4 回退并写日志。
+- **6 道原理图 / relayout 闸门**改成「量出货代码**选中的那一档图幅**」，不再把 A4 写死。
+- **47 道闸门**由 `scripts/run-gates.mjs` 全跑 + 汇总（不再用 `&&` 短路，任一道红不会吞掉后面的）。
 
-细节见 [CHANGELOG.md](CHANGELOG.md)、[docs/releases/README.md](docs/releases/README.md)。本版**不含**现场 EDA 构建验收（deferred）。
+细节见 [CHANGELOG.md](CHANGELOG.md)、[docs/releases/README.md](docs/releases/README.md)。本版**仍不含**现场 EDA 构建验收（deferred）。
 
 ## 下一步
 
 1. 扩到更多设计类型（按键、稳压器、更多引脚 I2C 器件）；连接器 / 排针多为社区上传件，下单前须人工复核。
 2. **让某块板真的被造出来并做电气验证** —— 这是唯一能推翻「没有任何一块被制造过」的方式；在那之前所有「可打样」都是文件层面的判断。
-3. 补齐本版 deferred 的现场构建验收（见 [docs/releases/evidence/v1.3.0/baseline.md](docs/releases/evidence/v1.3.0/baseline.md)）。
+3. 补齐本版 deferred 的现场构建验收（见 [docs/releases/](docs/releases/README.md)）。
 
 ## 仓库体积（克隆下来发现很大就看这里）
 

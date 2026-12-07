@@ -140,7 +140,7 @@ PnP 是 TAB 分隔、PnP 是 utf16le 编码。5 项说明里有一项正好对�
 ## 七、复核命令
 
 ```powershell
-cd D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto
+cd <仓库根>
 node scripts\fabcheck.js 'out\ESP32S3_Wireless_Mic_V5-20261126-210140' --raw
 #   期望 verdict=PASS exit 0 / blockers 0
 

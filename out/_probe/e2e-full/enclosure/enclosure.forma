@@ -1,0 +1,108 @@
+units("mm")
+
+# pcb-auto 外壳模板（forma 0.4.5）
+#
+# 由 scripts/enclosure.mjs 渲染：__XXX__ 占位符被替换成 planEnclosure() 算出的数字。
+#
+# ── 语法要点（本轮实测，改之前先读）─────────────────────────────────
+#   1. 注释符是 `#`。写 `//` 会报 unexpected character '/'，
+#      中文注释里带 `//` 会报 unexpected character '外'（报错位置误导）。
+#   2. 操作用**管道** `|` 串联，不是方法链：
+#        对:  box(...) | align_z0(0) | bevel("vertical", 0.6, 2)
+#        错:  box(...).align_z0(0)          → unexpected character '.'
+#   3. `_` 前缀变量是临时量，不列入 parts。但**不要**对已消费的变量写 del()
+#      （会报 unknown part '_xxx'），所以本模板一行 del() 都不写。
+#   4. 先倒角后掏腔。掏腔后再 bevel("top_rim") 会自交。
+#   5. box(sx,sy,sz) 以中心为原点；at=(x,y,z) 也是中心。
+#   6. forma 没有 fillet，只有 bevel —— 圆角只能做斜切近似。
+
+W_OUT = 34.772
+L_OUT = 23.850
+H_BASE = 16.600
+H_LID = 2.500
+WALL = 2.0
+BASE_T = 2.000
+INNER_Z = 14.600
+LIP_H = 1.50
+LIP_T = 1.20
+
+# ---------- 下壳：外盒 - 内腔 + 螺柱 ----------
+_lower = box(W_OUT, L_OUT, H_BASE)
+  | align_z0(0)
+  | bevel("vertical", 0.6, 2)
+
+_cav = box(W_OUT - 2*WALL, L_OUT - 2*WALL, INNER_Z)
+  | align_z0(BASE_T)
+
+base = _lower | cut(_cav)
+
+# 螺柱（与 PCB 安装孔同轴）：柱高 = 支撑高度
+#
+# ⚠ 数量与坐标由 __POST_COUNT__ / [(-11.486, 6.025, 0), (11.486, 6.025, 0), (-11.486, -6.025, 0), (11.486, -6.025, 0)] 决定，**不是固定四角**。
+#   安装孔过禁布判定后会丢掉与元件冲突的角位（实测 USB-C 板 MH2 落在
+#   连接器体内，距离 0 ⇒ 丢掉，只剩 3 个孔）。若外壳仍做 4 个螺柱，
+#   第 4 个就会顶在 USB 连接器上，装不进去。
+#   「螺柱与安装孔同轴」这句话对每个柱子都必须是真，所以数量跟着孔走。
+_POST_AT = [(-11.486, 6.025, 0), (11.486, 6.025, 0), (-11.486, -6.025, 0), (11.486, -6.025, 0)]
+_POST_R = 1.80
+_POST_H = 3.00
+_SCREW_R = 1.40
+_post = cyl(_POST_R, _POST_H) | align_z0(BASE_T)
+base = base | add(_post, at=_POST_AT)
+
+# 螺柱中心自攻预孔（M3 用 Ø2.8）
+_screw = cyl(_SCREW_R, _POST_H) | align_z0(BASE_T)
+base = base | cut(_screw, at=_POST_AT)
+
+base = base | mat("case", color=(0.22, 0.24, 0.28), roughness=0.6)
+
+# ── 螺柱数量自查（截面环数）──────────────────────────────────────
+# 【为什么需要这一句】外壳自证闸门最初用「总体积 = 外盒 − 内腔 + 螺柱 − 螺孔」
+# 来验证几何。但实测：单个螺柱只占总体积 0.62%，比倒角造成的体积差还小 ——
+# **少一个螺柱在总账上根本看不出来**（判据设计错误，不是容差问题）。
+# 改用截面环数：在螺柱高度中部取一个截面，数环数。
+# 实测对照（20×20 盒子，4 vs 3 个 Ø3.6 螺柱 @z=3.0）：loops=6 vs loops=5。
+# 环数 = 1（外壁）+ 每个螺柱 2 环（外圈 + 自攻孔）⇒ 4 个螺柱 = 9 环，3 个 = 7 环。
+# 数量差一个 → 环数差 2，噪音不可能吃掉。
+_probe_z = BASE_T + _POST_H / 2
+_post_section = section(base, _probe_z)
+
+# ---------- 上盖：顶板 + 插入下壳的定位唇 ----------
+#
+# 【这里改过一次，改的原因值得记住】
+# 第一版把上盖做成"外盒减贯穿内腔" ⇒ 结果是**一个没有顶板的方环**，
+# 而且定位唇缩在内腔里、四周不挨任何东西 ⇒ 几何上变成**两个独立连通块**。
+# `_enclosure-verify.mjs` 用 `components` 判据抓到了它（components=2）。
+# 渲染图看不出这个问题 —— 这正是自证闸门存在的意义。
+#
+# 现在的结构：
+#   顶板   z ∈ [LIP_H, LIP_H + H_LID]        全footprint，实心
+#   定位唇 z ∈ [0, LIP_H + 0.5]              比下壳内腔小 0.2mm，插进去
+# 两者在 z=LIP_H 处**重叠 0.5mm**，保证是一个连通块（贴合面会造成非流形）。
+_plate = box(W_OUT, L_OUT, H_LID)
+  | align_z0(LIP_H)
+  | bevel("vertical", 0.6, 2)
+
+# 定位唇外廓：比下壳内腔（W_OUT-2*WALL）每边小 0.2mm 便于插入
+_lipOuter = box(W_OUT - 2*WALL - 0.2, L_OUT - 2*WALL - 0.2, LIP_H + 0.5)
+  | align_z0(0)
+
+# 唇是环，不是实心块：中间再挖掉
+_lipHole = box(W_OUT - 2*WALL - 0.2 - 2*LIP_T, L_OUT - 2*WALL - 0.2 - 2*LIP_T, LIP_H + 1.5)
+  | align_z0(-0.5)
+
+_lip = _lipOuter | cut(_lipHole)
+
+lid = _plate | add(_lip)
+
+lid = lid | mat("lid", color=(0.26, 0.28, 0.33), roughness=0.6)
+
+# ---------- 接插件开口（由 enclosure.mjs 按 PnP 位置生成）----------
+# 为什么要开口：外壳装上后，USB-C 线插不进去 —— 那样的外壳是废的。
+# 开口位置**必须**来自 PnP 实测坐标，不能猜：猜错了比没有更糟（洞开在别处）。
+#
+# ⚠ 这段注释里**不许出现占位符字面量**：替换是全文 split/join，
+#   注释里写一次就会连注释一起被替换掉，把注释变成一个语法错误
+#   （实测报错 `unexpected character '被'` —— 报错位置毫无提示性）。
+# 没有贴边接插件时，下面的占位符会被换成空行。
+

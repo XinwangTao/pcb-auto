@@ -1,0 +1,649 @@
+{
+  "generatedAt": "2026-11-27T14:47:44.737Z",
+  "pin": {
+    "dir": "pcb-auto/video/out/_pts/pinned",
+    "json": "pcb-auto/video/out/_pts/pinned/PIN.json",
+    "refresh": false,
+    "files": [
+      {
+        "input": "pcb-auto/designs/mic-esp32s3-v5.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/mic-esp32s3-v5.json",
+        "bytes": 16200,
+        "sha256": "5cc541d3acfd96cb94d906d07b308c6233e5c1e92b3ddf543223139efa30b652",
+        "srcMtime": "2026-11-27T08:24:10.065Z",
+        "pinnedAt": "2026-11-27T08:24:10.065Z"
+      },
+      {
+        "input": "pcb-auto/designs/mic-esp32s3-v6a-usb.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/mic-esp32s3-v6a-usb.json",
+        "bytes": 19658,
+        "sha256": "50282ff392bc3d713517cbe7f695619e63a5a931c97d7f620e624ae94070eb7f",
+        "srcMtime": "2026-11-27T12:48:26.512Z",
+        "pinnedAt": "2026-11-27T12:48:26.512Z"
+      },
+      {
+        "input": "pcb-auto/designs/fixes/README.md",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/fixes/README.md",
+        "bytes": 4447,
+        "sha256": "86a004e82520c034538e7164bb1897fe86f6d8666bcd0c66525d903060a30afc",
+        "srcMtime": "2026-11-27T11:56:16.033Z",
+        "pinnedAt": "2026-11-27T11:56:16.033Z"
+      },
+      {
+        "input": "pcb-auto/designs/fixes/power.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/fixes/power.json",
+        "bytes": 4167,
+        "sha256": "df2a7e58b454d030c388af372c7105a9ad10320743dc8d193eaa151c7f9fd693",
+        "srcMtime": "2026-11-27T11:44:50.550Z",
+        "pinnedAt": "2026-11-27T11:44:50.550Z"
+      },
+      {
+        "input": "pcb-auto/designs/fixes/power.md",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/fixes/power.md",
+        "bytes": 15412,
+        "sha256": "243dcaf7e58ab756a7c42474980ab52e964a60353912b8808cf506509c457e1f",
+        "srcMtime": "2026-11-27T11:45:12.133Z",
+        "pinnedAt": "2026-11-27T11:45:12.133Z"
+      },
+      {
+        "input": "pcb-auto/designs/fixes/i2c.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/fixes/i2c.json",
+        "bytes": 4947,
+        "sha256": "ebe694f3b276ffa1e5a059a0c5f059400381f9ba6f3b91e7d54d75a05b646225",
+        "srcMtime": "2026-11-27T11:48:04.620Z",
+        "pinnedAt": "2026-11-27T11:48:04.620Z"
+      },
+      {
+        "input": "pcb-auto/designs/fixes/i2c.md",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/fixes/i2c.md",
+        "bytes": 16008,
+        "sha256": "3c16fec3390be7738c3925cde06a4979583d58ad8fab8dcebe8df64932469c6a",
+        "srcMtime": "2026-11-27T11:48:38.352Z",
+        "pinnedAt": "2026-11-27T11:48:38.352Z"
+      },
+      {
+        "input": "pcb-auto/designs/fixes/usb.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/fixes/usb.json",
+        "bytes": 8527,
+        "sha256": "08aa6c1a0729de61f3e8be8362e31e93d37f17f6469605afa914a0275473bae8",
+        "srcMtime": "2026-11-27T11:52:31.808Z",
+        "pinnedAt": "2026-11-27T11:52:31.808Z"
+      },
+      {
+        "input": "pcb-auto/designs/fixes/usb.md",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/fixes/usb.md",
+        "bytes": 20129,
+        "sha256": "04305f244998bbb4793a8b8dea04811388c3c05c35a1009c901310ceddbd06c0",
+        "srcMtime": "2026-11-27T11:52:13.857Z",
+        "pinnedAt": "2026-11-27T11:52:13.857Z"
+      },
+      {
+        "input": "pcb-auto/designs/fixes/minor.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/fixes/minor.json",
+        "bytes": 12664,
+        "sha256": "5b7f61f86200809920427084b2c97fb5a8fbd1c06f222a26f9ee9b225904472e",
+        "srcMtime": "2026-11-27T11:52:22.263Z",
+        "pinnedAt": "2026-11-27T11:52:22.263Z"
+      },
+      {
+        "input": "pcb-auto/designs/fixes/minor.md",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/fixes/minor.md",
+        "bytes": 21670,
+        "sha256": "22ff1fc2ab3bd5adf0a982ad1948b44842c21a5d390e05195d28042adc83351a",
+        "srcMtime": "2026-11-27T11:52:17.215Z",
+        "pinnedAt": "2026-11-27T11:52:17.215Z"
+      },
+      {
+        "input": "pcb-auto/designs/fixes/battery.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/fixes/battery.json",
+        "bytes": 16592,
+        "sha256": "5d2027a13f28ab5f1379e6594fe18a656fd6b6cfdc61b413c8ae1f3e9213040f",
+        "srcMtime": "2026-11-27T11:50:50.390Z",
+        "pinnedAt": "2026-11-27T11:50:50.390Z"
+      },
+      {
+        "input": "pcb-auto/designs/fixes/battery.md",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/designs/fixes/battery.md",
+        "bytes": 33915,
+        "sha256": "47b6d928383d998a1e31fad05556505b4535a038591f8ef5b85b5337ca34c2b1",
+        "srcMtime": "2026-11-27T11:52:24.751Z",
+        "pinnedAt": "2026-11-27T11:52:24.751Z"
+      },
+      {
+        "input": "pcb-auto/out/ESP32S3_Wireless_Mic_V6a-20261127-200547/_run-1-smart-fit.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/out/ESP32S3_Wireless_Mic_V6a-20261127-200547/_run-1-smart-fit.json",
+        "bytes": 4024,
+        "sha256": "9ce2016489becfc4ab29bded8cc56b57c5d26dea3a04eb397245094411b79d6a",
+        "srcMtime": "2026-11-27T12:09:37.902Z",
+        "pinnedAt": "2026-11-27T12:09:37.902Z"
+      },
+      {
+        "input": "pcb-auto/out/ESP32S3_Wireless_Mic_V6a_V4-20261127-204837/_run.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/out/ESP32S3_Wireless_Mic_V6a_V4-20261127-204837/_run.json",
+        "bytes": 4677,
+        "sha256": "71cab244e619611cda106082229c3395c2153ec93a1910d37d0523300e5613e3",
+        "srcMtime": "2026-11-27T12:51:39.344Z",
+        "pinnedAt": "2026-11-27T12:51:39.344Z"
+      },
+      {
+        "input": "pcb-auto/out/ESP32S3_Wireless_Mic_V6a_V4-20261127-204837/_gates.independent.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/pcb-auto/out/ESP32S3_Wireless_Mic_V6a_V4-20261127-204837/_gates.independent.json",
+        "bytes": 1046,
+        "sha256": "e981661acbfc8c074846ce9ce0d311985c8ec2caeb1dab13416bc17821f2534c",
+        "srcMtime": "2026-11-27T12:52:04.095Z",
+        "pinnedAt": "2026-11-27T12:52:04.095Z"
+      },
+      {
+        "input": "esp32s3-mic-sim/video-material/manifest.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/esp32s3-mic-sim/video-material/manifest.json",
+        "bytes": 2942,
+        "sha256": "690b15e1881bac6609d1dee0c7c7406d736183fa2bf29a5945f1864735a056c3",
+        "srcMtime": "2026-11-27T12:43:12.404Z",
+        "pinnedAt": "2026-11-27T12:43:12.404Z"
+      },
+      {
+        "input": "esp32s3-mic-sim/boards/mic-v5/board.json",
+        "pinned": "pcb-auto/video/out/_pts/pinned/esp32s3-mic-sim/boards/mic-v5/board.json",
+        "bytes": 1835,
+        "sha256": "123c962b278fdf04fb79d6eeba9720535377afcb7b614813aa88a7a45e41e482",
+        "srcMtime": "2026-11-27T12:35:51.971Z",
+        "pinnedAt": "2026-11-27T12:35:51.971Z"
+      }
+    ]
+  },
+  "hero": {
+    "title": "PcbToSim",
+    "claim": "AI 画板 → 审计 → 固件 → 离线仿真"
+  },
+  "boardV5": {
+    "file": "pcb-auto/designs/mic-esp32s3-v5.json",
+    "sha256_12": "5cc541d3acfd",
+    "name": "ESP32S3_Wireless_Mic_V5",
+    "components": 28,
+    "connections": 115,
+    "nets": 27,
+    "boardMil": [
+      1300,
+      3700
+    ]
+  },
+  "boardV6": {
+    "file": "pcb-auto/designs/mic-esp32s3-v6a-usb.json",
+    "sha256_12": "50282ff392bc",
+    "name": "ESP32S3_Wireless_Mic_V6a_V4",
+    "components": 36,
+    "connections": 135,
+    "nets": 29,
+    "boardMil": [
+      1300,
+      3700
+    ]
+  },
+  "merge": {
+    "total": 29,
+    "added": 24,
+    "removed": 4,
+    "changed": 1,
+    "actions": [
+      "[power] + C11.1 -> 3V3",
+      "[power] + C11.2 -> GND",
+      "[i2c] + R6.1 -> 3V3",
+      "[i2c] + R6.2 -> I2C_SCL",
+      "[i2c] + R7.1 -> 3V3",
+      "[i2c] + R7.2 -> I2C_SDA",
+      "[usb] + U6.1 -> USB_DP",
+      "[usb] + U6.2 -> GND",
+      "[usb] + U6.3 -> USB_DN",
+      "[usb] + U6.4 -> USB_DN_CONN",
+      "[usb] + U6.5 -> 5V",
+      "[usb] + U6.6 -> USB_DP_CONN",
+      "[minor] + R12.1 -> 3V3",
+      "[minor] + R12.2 -> SW_PTT",
+      "[minor] + R13.1 -> 3V3",
+      "[minor] + R13.2 -> SW_BTN2",
+      "[minor] + R14.1 -> 3V3",
+      "[minor] + R14.2 -> SW_BTN3",
+      "[minor] ~ R1: 1k -> 100R (C25076)",
+      "[usb] + C18.1 -> 5V",
+      "[usb] + C18.2 -> GND",
+      "[usb] - USB1.A6.USB_DP",
+      "[usb] - USB1.B6.USB_DP",
+      "[usb] + USB1.A6.USB_DP_CONN",
+      "[usb] + USB1.B6.USB_DP_CONN",
+      "[usb] - USB1.A7.USB_DN",
+      "[usb] - USB1.B7.USB_DN",
+      "[usb] + USB1.A7.USB_DN_CONN",
+      "[usb] + USB1.B7.USB_DN_CONN"
+    ]
+  },
+  "audits": {
+    "patchFiles": [
+      "pcb-auto/designs/fixes/power.json",
+      "pcb-auto/designs/fixes/i2c.json",
+      "pcb-auto/designs/fixes/usb.json",
+      "pcb-auto/designs/fixes/minor.json",
+      "pcb-auto/designs/fixes/battery.json"
+    ],
+    "domains": [
+      "power",
+      "i2c",
+      "usb",
+      "minor",
+      "battery"
+    ],
+    "merged": 4,
+    "blocked": 1
+  },
+  "i2c": {
+    "file": "pcb-auto/designs/fixes/i2c.md",
+    "sha256_12": "3c16fec3390b",
+    "rpuKohm": 45,
+    "cbPf": 21.2,
+    "riseNs": 808,
+    "limitNs": 300,
+    "overTimes": 2.7,
+    "patchKohm": 10,
+    "patchRiseNs": 180,
+    "why": "U5 是裸 die，不是模块",
+    "riseNsRecomputed": 808.3,
+    "overRatioRecomputed": 2.69
+  },
+  "power": {
+    "file": "pcb-auto/designs/fixes/power.md",
+    "sha256_12": "243dcaf7e58a",
+    "requiredUf": 10,
+    "presentUf": 0.1,
+    "nearestMil": 747,
+    "nearestMm": 19,
+    "sharedIcs": 3,
+    "presentMil": 79.5,
+    "patch": "C11 = 10 uF",
+    "nearestMmRecomputed": 19
+  },
+  "minor": {
+    "file": "pcb-auto/designs/fixes/minor.md",
+    "sha256_12": "22ff1fc2ab3b",
+    "ledMaTyp": 0.45,
+    "ledMaMin": 0.2,
+    "ledMaMax": 0.7,
+    "datasheetMa": 5,
+    "mcdMin": 17,
+    "mcdMax": 43,
+    "patchOhm": 100
+  },
+  "placement": {
+    "source": "pcb-auto/video/out/_pts/placement-audit.json",
+    "sha256_12": "004c81af2c64",
+    "auditor": "pcb-auto/scripts/audit-placement.mjs --json",
+    "design": "mic-esp32s3-v6a-usb.json",
+    "total": 14,
+    "pass": 14,
+    "fail": 0,
+    "failPcb": 0,
+    "unknown": 0,
+    "sizedComps": 36,
+    "board": {
+      "w": 1300,
+      "h": 3700,
+      "mmW": 33.02,
+      "mmH": 93.98
+    },
+    "pcbRules": [
+      "antenna_band_empty",
+      "antenna_overhang",
+      "band_covers_antenna",
+      "all_inside_board",
+      "no_bbox_overlap",
+      "connector_at_edge",
+      "decoupling_near_ic",
+      "bypass_cap_distance",
+      "acoustic_port_clear",
+      "board_shape_declared"
+    ],
+    "mechRules": [
+      "usb_at_end",
+      "imu_near_centerline",
+      "mic_speaker_apart",
+      "buttons_centered"
+    ]
+  },
+  "drc": {
+    "before": 31,
+    "beforeTotal": 62,
+    "beforeComponents": 35,
+    "beforeSource": "pcb-auto/out/ESP32S3_Wireless_Mic_V6a-20261127-200547/_run-1-smart-fit.json",
+    "beforeSha256_12": "9ce2016489be",
+    "after": 0,
+    "afterTotal": 0,
+    "afterSource": "pcb-auto/out/ESP32S3_Wireless_Mic_V6a_V4-20261127-204837/_run.json",
+    "afterSha256_12": "71cab244e619",
+    "passed": true,
+    "errors": 0,
+    "mismatches": 0,
+    "exportsOk": 6,
+    "exportsTotal": 6,
+    "artifacts": 6,
+    "components": 36,
+    "connections": 135
+  },
+  "artifacts": [
+    {
+      "name": "成本估算.md",
+      "bytes": 2970
+    },
+    {
+      "name": "打样检查清单.md",
+      "bytes": 8802
+    },
+    {
+      "name": "装配说明.md",
+      "bytes": 6756
+    },
+    {
+      "name": "Board.pdf",
+      "bytes": 873575
+    },
+    {
+      "name": "BOM.xlsx",
+      "bytes": 8152
+    },
+    {
+      "name": "Gerber.zip",
+      "bytes": 122568
+    },
+    {
+      "name": "Netlist.json",
+      "bytes": 85576
+    },
+    {
+      "name": "PnP.csv",
+      "bytes": 6189
+    },
+    {
+      "name": "TestPoints.xlsx",
+      "bytes": 8532
+    }
+  ],
+  "sim": {
+    "source": "http://127.0.0.1:8940",
+    "manifest": "esp32s3-mic-sim/video-material/manifest.json",
+    "manifestSha256_12": "690b15e1881b",
+    "boardJson": "esp32s3-mic-sim/boards/mic-v5/board.json",
+    "boardSha256_12": "123c962b278f",
+    "reports": [
+      {
+        "hz": 439,
+        "peak": -12,
+        "silent": 0
+      },
+      {
+        "hz": 440,
+        "peak": -12,
+        "silent": 0
+      },
+      {
+        "hz": 685,
+        "peak": -12,
+        "silent": 0
+      },
+      {
+        "hz": 880,
+        "peak": -12,
+        "silent": 0
+      }
+    ],
+    "amp": {
+      "playing": true,
+      "hz": 880,
+      "level": -18,
+      "channel": "mix"
+    },
+    "rates": {
+      "amp": 16000,
+      "mic": 16000
+    },
+    "micPin": 6,
+    "ampPin": 16,
+    "micSck": 5,
+    "micWs": 4,
+    "ampBclk": 15,
+    "ampLrclk": 7,
+    "micPart": "U4 DMM-4026-B-I2S-R",
+    "ampPart": "U3 MAX98357AETE+T",
+    "boardNamed": "ESP32S3_Wireless_Mic_V5",
+    "firmware": {
+      "file": "esp32s3-mic-sim/firmware/mic-v5.bin",
+      "bytes": 301504,
+      "mtime": "2026-11-27T12:31:00.948Z"
+    },
+    "shots": [
+      {
+        "file": "01-boot-attached.png",
+        "note": "ESP32-S3 固件启动，inmp441/max98357a 两个器件挂到 GPIO6/GPIO16"
+      },
+      {
+        "file": "02-hears-440.png",
+        "note": "固件解出麦克风的 440 Hz 正弦，功放同步在放"
+      },
+      {
+        "file": "03-hears-880.png",
+        "note": "点 Higher 之后固件读到 880 Hz —— 交互真的进了模型"
+      },
+      {
+        "file": "04-engine-home.png",
+        "note": "离线仿真器本体：可换芯片、可载任意 merged bin"
+      },
+      {
+        "file": "05-engine-s3-boot.png",
+        "note": "同一个引擎跑 S3 的另一个固件（相机示例），UART 里出现 app_main"
+      }
+    ],
+    "uartLine": "I2S_ECHO: mic SD=6 SCK=5 WS=4 | amp DIN=16 BCLK=15 LRCLK=7"
+  },
+  "honest": {
+    "drcRemaining": 0,
+    "drcSource": "pcb-auto/out/ESP32S3_Wireless_Mic_V6a_V4-20261127-204837/_run.json",
+    "orderable": true,
+    "orderableSource": "pcb-auto/out/ESP32S3_Wireless_Mic_V6a_V4-20261127-204837/_gates.independent.json (gates.fabcheck=true, finalOk=true, exitCode=0)",
+    "orderableAt": "2026-11-27T20:52:04.0888931+08:00",
+    "batteryBlocked": "TPS63031 的 SON-10 引脚序号",
+    "batterySource": "pcb-auto/designs/fixes/README.md",
+    "siliconMeasured": false,
+    "siliconClaim": "没有样机实测",
+    "siliconSource": "pcb-auto/designs/fixes/power.md",
+    "manufactured": false
+  },
+  "rail": {
+    "make": [
+      "28 器件 · 115 连接 · 1300×3700 mil",
+      "源 pcb-auto/designs/mic-esp32s3-v5.json @5cc541d3acfd"
+    ],
+    "fixed": [
+      "28 → 36 器件 · 115 → 135 连接",
+      "源 pcb-auto/designs/mic-esp32s3-v6a-usb.json @50282ff392bc"
+    ],
+    "audit": [
+      "5 个独立审计 · 4 合入 · 1 阻塞",
+      "源 pcb-auto/designs/fixes/{power,i2c,usb,minor,battery}"
+    ],
+    "fix": [
+      "合并动作 29 条：+24 接线 / -4 改网 / 1 改值",
+      "源 pcb-auto/designs/mic-esp32s3-v6a-usb.json › _mergeLog（断言全过）"
+    ],
+    "place": [
+      "14 / 14 通过 · [PCB] 不通过 0 · 无法判定 0",
+      "源 pcb-auto/video/out/_pts/placement-audit.json（36 器件参与几何判定）"
+    ],
+    "drc": [
+      "违规组 31 → 0（叶子计数 62 → 0）· 已清零",
+      "源 pcb-auto/out/ESP32S3_Wireless_Mic_V6a-20261127-200547/_run-1-smart-fit.json ／ pcb-auto/out/ESP32S3_Wireless_Mic_V6a_V4-20261127-204837/_run.json"
+    ],
+    "sim": [
+      "固件 294 KB · 全部资源来自 127.0.0.1:8940",
+      "源 esp32s3-mic-sim/firmware/mic-v5.bin · esp32s3-mic-sim/boards/mic-v5/board.json @123c962b278f"
+    ],
+    "pins": [
+      "麦克风 SD = GPIO6 · 功放 DIN = GPIO16",
+      "源 esp32s3-mic-sim/boards/mic-v5/board.json @123c962b278f"
+    ],
+    "hz": [
+      "解出 439 → 440 → 685 → 880 Hz · peak -12 dBFS · silent 0",
+      "源 esp32s3-mic-sim/video-material/manifest.json › reports"
+    ],
+    "offline": [
+      "离线仿真器本体：可换芯片、可载任意 merged bin",
+      "采样率 16000 Hz 双向 · 功放 playing 880 Hz -18 dBFS (mix)"
+    ],
+    "engine": [
+      "同一个引擎跑 S3 的另一个固件（相机示例），UART 里出现 app_main",
+      "源 esp32s3-mic-sim/video-material/manifest.json › shots[4]"
+    ],
+    "simNote": [
+      "ESP32-S3 固件启动，inmp441/max98357a 两个器件挂到 GPIO6/GPIO16",
+      "源 esp32s3-mic-sim/video-material/manifest.json › shots[0]"
+    ],
+    "i2c": [
+      "RPU 45 kΩ typ（无 Min/Max）· Cb 21.2 pF → tr 808 ns",
+      "400 kHz 限值 300 ns → 2.7×（复算 2.69×）· 源 pcb-auto/designs/fixes/i2c.md"
+    ],
+    "cap": [
+      "数据表：VDD 须就地 0.1 µF + 10 µF；板上只有 0.1 µF",
+      "最近的 10 µF 在 747 mil ≈ 19 mm 外 · 源 pcb-auto/designs/fixes/power.md"
+    ],
+    "led": [
+      "R1 1 kΩ → 0.2~0.7 mA，典型 0.45 mA",
+      "数据表特征点 5 mA → 约 17~43 mcd · 源 pcb-auto/designs/fixes/minor.md"
+    ],
+    "gaps": [
+      "DRC 违规组 0 · fabcheck 可下单 · 未被制造（未打样） · 没有样机实测",
+      "源 ESP32S3_Wireless_Mic_V6a_V4-20261127-204837 ／ 判据 _gates.independent.json"
+    ],
+    "battery": [
+      "电池版阻塞：TPS63031 的 SON-10 引脚序号",
+      "源 pcb-auto/designs/fixes/README.md"
+    ]
+  },
+  "chips": {
+    "make": [
+      "28 器件",
+      "115 连接"
+    ],
+    "fixed": [
+      "+8 器件",
+      "+20 连接"
+    ],
+    "audit": [
+      "power",
+      "i2c",
+      "usb",
+      "minor",
+      "battery"
+    ],
+    "place": [
+      "10 条 [PCB]",
+      "4 条 [机构]"
+    ],
+    "drc": [
+      "修前 31",
+      "修后 0"
+    ],
+    "sim": [
+      "离线",
+      "127.0.0.1"
+    ],
+    "pins": [
+      "GPIO6",
+      "GPIO16"
+    ],
+    "hz": [
+      "439 Hz",
+      "440 Hz",
+      "685 Hz",
+      "880 Hz"
+    ],
+    "hz440": [
+      "439 Hz",
+      "440 Hz"
+    ],
+    "hz880": [
+      "685 Hz",
+      "880 Hz"
+    ],
+    "offline": [
+      "16000 Hz",
+      "playing"
+    ],
+    "engine": [
+      "同一引擎"
+    ],
+    "hook": [
+      "439 Hz",
+      "440 Hz",
+      "685 Hz",
+      "880 Hz"
+    ],
+    "i2c": [
+      "2.7× 超限",
+      "补 10 kΩ → 180 ns"
+    ],
+    "cap": [
+      "缺 10 µF",
+      "19 mm 外"
+    ],
+    "led": [
+      "0.45 mA",
+      "补丁 100 Ω"
+    ],
+    "gaps": [
+      "DRC 0 组",
+      "可下单 · 未打样"
+    ],
+    "battery": [
+      "电池版阻塞"
+    ]
+  },
+  "compare": {
+    "def-i2c": [
+      [
+        "400 kHz 上升时间限值",
+        "300 ns"
+      ],
+      [
+        "内部 45 kΩ 上拉实测",
+        "808 ns"
+      ],
+      [
+        "补 10 kΩ 之后",
+        "180 ns"
+      ]
+    ],
+    "def-cap": [
+      [
+        "数据表要求 VDD 就地",
+        "0.1 µF + 10 µF"
+      ],
+      [
+        "板上实际",
+        "0.1 µF（C5，距 U3 79.5 mil）"
+      ],
+      [
+        "最近的 10 µF",
+        "747 mil ≈ 19 mm"
+      ]
+    ],
+    "def-led": [
+      [
+        "数据表特征点",
+        "5 mA"
+      ],
+      [
+        "1 kΩ 下的典型值",
+        "0.45 mA"
+      ],
+      [
+        "对应光强",
+        "17~43 mcd"
+      ]
+    ]
+  }
+}

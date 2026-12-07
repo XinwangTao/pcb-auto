@@ -13,7 +13,7 @@
 | `census`：全语料普查 + `live`/`snapshot` 分辨 | `node cli/pcb.mjs census --settle 180` | 会重写 `out/_probe/fab-census.json` |
 | `doctor`：10 项只读前置检查 | `node cli/pcb.mjs doctor`（退 0） | 提醒项不阻断 |
 | CLI 薄壳（零依赖） | `node test/cli-contract.mjs`（25 项） | 只做协议转换，逻辑在 `core/ops.mjs` |
-| MCP 服务器（stdio JSON-RPC 2.0，6 个工具） | `node test/cli-contract.mjs` 的 MCP 段 | 同上 |
+| MCP 服务器（stdio JSON-RPC 2.0，工具与 `OPS` 表同源） | `node test/cli-contract.mjs` 的 MCP 段 | 同上；工具个数不写死，以 `OPS` 表为准 |
 | DSH 插件（Cordis bundle） | `node test/plugin-harness.mjs`（10 项） | 运行时动态 import core |
 | 独立产物校验器（只读产物重判） | `node scripts/verify-artifacts.js <out-dir> <design.json>` | 判据数随设计变（语料读数 18–19） |
 | 三态退出码 0 / 1 / 2，三个入口一致 | `node test/cli-contract.mjs` 的负样本组 | 1 是结论，2 是没能测量 |
@@ -32,6 +32,9 @@
 |---|---|---|
 | `build`：整条流水线（布局 → 布线 → DRC → 导出） | 仅 Windows + EDA Pro 4.1.111；2–20 分钟；本版发布把现场构建列为 deferred | 证据在 `out/` 产物与 [STATUS](STATUS.md) 的 `build` 行 |
 | `verify`：交付一致性判据 | 需 pwsh 7；会重写 `out/_probe/` 已发布证据，本版未重跑 | `pwsh -NoProfile -File verify-delivery.ps1` |
+| `review`：外部规则的静态评审（vendored kicad-happy v3.0.2，只读） | **不是电气验证**（不测短路 / 间距 / 连通性）；不联网；规则本体是上游的，误报漏报归上游；显式点名的 stage 跑不起来 ⇒ 退 2 | `node cli/pcb.mjs review examples/d1`（退 0，1 条 warning `GR-003`）；`node test/review-gate.mjs`；[REVIEW](../.agents/skills/pcb-auto/references/REVIEW.md) |
+| `place-audit`：布板质量代理量具（只读） | **全是代理指标**：交叉数不是布线成本；MST / 去耦是器件中心→中心；courtyard 用 `SIZES` 碰撞盒近似（下界）；**从不产生 exit 1**；0 交叉要看分母（0/0 不是满分） | `node cli/pcb.mjs place-audit examples/d1`（退 0，退化输入）；`node test/place-audit-gate.mjs`；[PLACEMENT-PRINCIPLES](PLACEMENT-PRINCIPLES.md) |
+| `--review` 可选挂载（`fabcheck` / `verify`） | 只附加评审，**不改变原结论与退出码** | `node cli/pcb.mjs fabcheck examples/d1 --review`；`node test/review-gate.mjs` |
 | 接入 19 个客户端 | 协议级覆盖，不逐个验证配置键名 | `node install/install.mjs --list`；[SUPPORT](SUPPORT.md) 的验证等级 |
 | 无人值守循环 | 本版未跑；连续 3 轮全盘失败会停 | `run-overnight.ps1`；`logs/overnight-summary.json` |
 | 并发保护（闸门 + 全局锁 + 杀进程树） | 没有专门测「并发不污染」的闸门 | `core/build-semaphore.mjs`、`core/proc-utils.mjs` |
@@ -54,6 +57,7 @@
 | 画布在自动布线期间会实时更新 | 实测**否证**：22 对帧差分 0 对超阈值 | `capabilities.json` 的 `canvas_frames_animate_during_routing` |
 | `checkDetailed` 的字段是扁平化命名 | 全仓库没有一次调用观测，只有文档转述 | `capabilities.json` 的 `checkDetailed_flattened_fields` |
 | `getPrimitiveBoardLine` 的 Promise 会不 settle | 从没 await 过它，自然没有观测 | `capabilities.json` 的 `pcb_primitive_getPrimitiveBoardLine_promise` |
+| A2 图幅能被 EDA 接受 | 图幅自动选择会选 A2（58 件级设计），但**没有一次真实 A2 构建验收**；改不成时回退 A2 → A3 → A4 | `scripts/pipeline3.js` 的 `chooseSchematicPaper()` / `paperFallback` 日志；`test/sch-paper-gate.mjs` 只验选择判据，不验 EDA 接受 |
 
 ## 明确不做（含理由）
 
@@ -62,6 +66,7 @@
 | 不主张 star 数 / 下载量 / 用户评价 | 这些不是本仓库测出来的；[README](../README.md) 已知限制第 6 条、[llms.txt](../llms.txt) 同款声明 |
 | 不声称任何板被制造过 | 全部「可打样」都是文件层面判断，见 [NOTICE](../NOTICE.md) |
 | `fabcheck` 不查电气间距 / 短路 / 连通性 | 那三件归 EDA DRC 与 `scripts/verify-drc.js`；「能不能下单」是两者的合取，见 [README](../README.md) 已知限制第 7 条 |
+| 不把 `review` 的 0 当电气验证、不把 `place-audit` 的读数当布线成本 | 一个是静态规则评审，一个是中心距 / 交叉数的代理指标；两者都不改变 `fabcheck` 的退出码，见 [README](../README.md) 已知限制第 9 条 |
 | 不为每个平台各写一份适配 | MCP 与 CLI 是协议，不是平台；只有原生插件格式才写薄壳，见 [SUPPORT](SUPPORT.md) |
 | 不支持 KiCad / Altium / Eagle | 只支持嘉立创 EDA 一家；换厂商等于重做 API 逆向 |
 | 不放宽证据标准换绿色读数 | 闸门红就是红；「没测」不记成「通过」，见 [AGENTS.md](../AGENTS.md) |

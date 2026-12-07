@@ -1,0 +1,2 @@
+
+{"ok":true,"value":{"ok":false,"why":"没找到带 PCB 的板","out":{"steps":[{"k":"boardCount","v":0},{"k":"picked","v":null}],"tries":[],"saved":[],"boards":[]}},"logs":[],"durationMs":2}

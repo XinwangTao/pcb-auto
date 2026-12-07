@@ -17,10 +17,19 @@
  *   4. 分组没有塌成一个巨组（大板）；
  *   5. 语料覆盖面足够，且**复杂度上界**被真的覆盖到。
  *
+ * 【图幅：量「出货代码会选中的那一档」，不是写死 A4（2026-12-07 改）】
+ * 这道闸门原来把 A4 图框写死。出货代码从 2026-12-06 起按实测指标自动升档
+ * （A4 → A3 → A2；判据在 `chooseSchematicPaper()` 里），对 58 件的 stepper 设计会选 A2。
+ * 于是闸门量到的是「A4 上 19 件溢出」—— 一个流水线根本不会产出的布局。
+ * 现在从源码里抽同一个 `chooseSchematicPaper()` 复算图幅、**只在选中那档上断言**
+ * （与提取 `planSchematicLayout` 同一手法，判据不再有第二份）。
+ * 实测（2026-12-07T17:12，61 个设计）：A4 33 / A3 24 / A2 4，选中档上**全部零溢出**、
+ * `padScale` 全部 ≥0.25。逐设计读数见 `out/_probe/SCHEMATIC-LAYOUT.md`。
+ *
  * 【物理不可行的设计要单独报，不能混进「通过」的分母】
- * 单个符号本身就高于可用区 60% 时（实测 v6a 的 C2040 符号体 290×460，占 A4 可用高 65%），
- * 一张 A4 放不下两个这样的符号 —— 这是**图纸物理约束**，不是排版 bug。
- * 这类设计单独列出并要求「仍不许丢件」，但不参与「零溢出」那条断言。
+ * 单个符号（含边距）本身就高于可用区 60% 时，同一张纸上放不下两个这样的符号 ——
+ * 这是**图纸物理约束**，不是排版 bug。这类设计单独列出并要求「仍不许丢件」，
+ * 但不参与「零溢出」那条断言。
  *
  * 退出码：0 通过 / 1 发现了失败 / 2 环境问题（缺夹具或设计目录）
  */
@@ -62,7 +71,9 @@ function extractFunc(source, name) {
 }
 
 const fnPlan = extractFunc(src, 'planSchematicLayout');
+const fnChoose = extractFunc(src, 'chooseSchematicPaper');
 if (!fnPlan) { console.log('  SCHCORPUS=ENVSKIP  pipeline3.js 里找不到 planSchematicLayout'); process.exit(2); }
+if (!fnChoose) { console.log('  SCHCORPUS=ENVSKIP  pipeline3.js 里找不到 chooseSchematicPaper'); process.exit(2); }
 
 // 排版函数依赖的常量必须从源码里读出来，不能照抄 —— 否则改了源码闸门不知道。
 function numConst(name) {
@@ -75,22 +86,33 @@ ok(K.GAP_MIN !== null && K.STUB_BASE !== null && K.FLAG_EXT !== null,
 ok(K.FLAG_EXT > 0 && K.FLAG_EXT === Math.round(K.FLAG_EXT),
   'FLAG_EXT 是正的整数（实测 netflag 图元 10×21）', String(K.FLAG_EXT));
 
-// A4 图框：实测 0..1170 × 0..825（`sch_Primitive.getPrimitivesBBox()`），
-// 可用区 = 内收边距，右下角标题栏 440×170 不许压。见 out/_probe/SCHEMATIC-LAYOUT.md。
-const SHEET = { x0: 40, y0: 40, x1: 1101, y1: 756, titleBlock: { x0: 661, y1: 210 } };
-const SHEET_H = SHEET.y1 - SHEET.y0;
+// 三档图框：从源码读，不在这里写第二份（出货代码会选哪一档，闸门就量哪一档）。
+function sheetConst(name) {
+  const m = new RegExp('const\\s+' + name + '\\s*=\\s*(\\{[^\\n]*\\});').exec(src);
+  if (!m) return null;
+  try { return new Function('return (' + m[1] + ')')(); } catch { return null; }
+}
+const SHEETS = { A4: sheetConst('SHEET_A4'), A3: sheetConst('SHEET_A3'), A2: sheetConst('SHEET_A2') };
+if (!SHEETS.A4 || !SHEETS.A3 || !SHEETS.A2) {
+  console.log('  SCHCORPUS=ENVSKIP  源码里读不出 SHEET_A4 / SHEET_A3 / SHEET_A2');
+  process.exit(2);
+}
 
-let plan;
+let plan, choose;
 try {
   // eslint-disable-next-line no-new-func
   plan = new Function(
     `const GAP_MIN=${K.GAP_MIN}, STUB_BASE=${K.STUB_BASE}, FLAG_EXT=${K.FLAG_EXT};\n`
     + fnPlan + '\nreturn planSchematicLayout;')();
+  // eslint-disable-next-line no-new-func
+  choose = new Function('const planSchematicLayout=' + fnPlan + ';\n'
+    + fnChoose + '\nreturn chooseSchematicPaper;')();
 } catch (e) {
   console.log('  SCHCORPUS=FAIL  抽取的排版代码解析失败: ' + e.message);
   process.exit(1);
 }
 ok(typeof plan === 'function', '抽出来的 planSchematicLayout 能解析成函数');
+ok(typeof choose === 'function', '抽出来的 chooseSchematicPaper 能解析成函数（图幅判据与出货代码同源）');
 
 const fx = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
 const GEO = fx.symbols || {};
@@ -100,9 +122,9 @@ ok(Object.keys(GEO).length >= 25, `符号几何夹具覆盖面足够（${Object.
 const files = fs.readdirSync(DESIGNS).filter((f) => f.endsWith('.json') && !f.startsWith('_')).sort();
 ok(files.length >= 30, `语料覆盖面足够（${files.length} 个设计 ≥ 30）`);
 
-const padOf = (n) => ((Number(n) || 0) > 0 ? K.STUB_BASE + K.FLAG_EXT : K.GAP_MIN);
 const rows = [];
 const missingGeo = new Set();
+const paperDist = { A4: 0, A3: 0, A2: 0 };
 for (const f of files) {
   let d;
   try { d = JSON.parse(fs.readFileSync(path.join(DESIGNS, f), 'utf8')); } catch { continue; }
@@ -113,28 +135,31 @@ for (const f of files) {
     if (!g) { missingGeo.add(c.lcsc); return { hw: 40, hh: 30, nL: 1, nR: 1, nT: 0, nB: 0 }; }
     return g;
   });
-  // 单个符号的最高单元占可用高度的比例 —— 判定「物理可行」。
-  // 【必须用旋转后的 ext】2026-11-30：排版会把「一端接电源/地」的无源件竖放
-  // （rotation=90），此时符号宽高互换；按未旋转的 ext 算高度会把竖放件算矮，
-  // 「物理可行」的判定随之偏松。
-  const r = plan(comps, ext, d.connections || [], SHEET);
-  const rots = Array.isArray(r.rotations) ? r.rotations : [];
-  const extR = ext.map((e, i) => (rots[i] === 90
-    ? { hw: e.hh, hh: e.hw, nL: e.nL, nR: e.nR, nT: e.nT, nB: e.nB }
-    : e));
-  let tallest = 0;
-  for (const e of extR) tallest = Math.max(tallest, e.hh * 2 + padOf(e.nT) + padOf(e.nB));
+  // 【图幅由出货代码的判据选，闸门只在选中那档上量】
+  // `chooseSchematicPaper` 同时把三档候选的 plan 结果一起返回，复用 `sel.pick.r`
+  // 就不用重跑一遍排版（58 件设计一次 ~0.8 s）。
+  const sel = choose(comps, ext, d.connections || [], { sheets: SHEETS });
+  const r = sel.pick.r;
+  const sheet = sel.pick.sheet;
+  paperDist[sel.pick.paper] = (paperDist[sel.pick.paper] || 0) + 1;
+  // 单个符号的**占位外框**（含排版同一套边距）占可用高的比例 —— 判定「物理可行」。
+  // 用 `cellBoxes`（排版自己算出来的外框）而不是闸门再推一份边距公式：
+  // 两者差一个 flagFrac（只有会挂标志的引脚才留标志位），实测 2026-12-07 esp32-mic
+  // 的 U1 顶部 1 脚被旧公式算成 37 单位边距，实际排出来只有 10。
+  const cellH = (r.cellBoxes || []).filter(Boolean).map((b) => b.y1 - b.y0);
+  const tallest = cellH.length ? Math.max(...cellH) : 0;
   rows.push({
     f, n: comps.length,
+    paper: sel.pick.paper, sheet,
     padScale: r.padScale, gap: r.gapUsed, colGap: r.colGap,
     outside: r.outside,
     positions: r.positions,
     noPos: r.positions.filter((p) => !p).length,
     groups: r.groups.length,
     maxGroup: Math.max(...r.groups.map((g) => g.length)),
-    tallestRatio: tallest / SHEET_H,
+    tallestRatio: tallest / (sheet.y1 - sheet.y0),
     design: d,
-    rotations: rots,
+    rotations: Array.isArray(r.rotations) ? r.rotations : [],
   });
 }
 
@@ -234,57 +259,53 @@ ok(dropped.length === 0, '**每个设计的每个器件都排上了位置**（�
 const HUGE_RATIO = 0.60;
 const feasible = rows.filter((r) => r.tallestRatio <= HUGE_RATIO);
 const impossible = rows.filter((r) => r.tallestRatio > HUGE_RATIO);
-ok(feasible.length >= 30, `A4 上物理可行的设计数足够（${feasible.length} / ${rows.length}）`);
+ok(feasible.length >= 30, `物理可行的设计数足够（${feasible.length} / ${rows.length}，按选中图幅的可用高算）`);
 
-// 【超出 A4 容量的设计：显式登记，不许静默】
-// 这不是「白名单豁免」，是**已测量的事实**：这些设计在 A4 上排不下，原因写在这里，
+// 【超出图幅容量的设计：显式登记，不许静默】
+// 这不是「白名单豁免」，是**已测量的事实**：这些设计在**选中的图幅**上排不下，原因写在这里，
 // 任何人可以自己跑 `node test/sch-corpus-gate.mjs` 复算。
 // 登记项必须**同时**满足：确实溢出、且原因可复算；否则下面两条断言会红。
-// 【登记表现在是空的 —— 这是测量结论，不是豁免】实测 2026-11-30（这次改版之后）：
-//   v6a（36 件）在 padScale=0.45 上**零溢出**，上一版登记的理由（行式装箱面积利用率
-//   66.3% 仍排不下）已经不成立。根因是布局换了模型：
-//   ① 边距按「会变成网络标志的引脚比例」算，而不是按符号的全部引脚 ——
-//      36 件里有 20 个引脚根本没有网，给它们留标志位是白占面积；
-//   ② 块是原子的（IC + 它的旁路件一起搬），块内短连线走导线，
-//      而「走导线」的引脚不需要标志位。
-// 于是同一个 A4 从「装不下」变成「装得下」。把条目删掉而不是放宽阈值 ——
-// 名单腐烂比没有名单更糟（下一个真正超容量的设计会被这条过期豁免吞掉）。
-const A4_CAPACITY_EXCEEDED = new Map([]);
+// 【登记表现在是空的 —— 这是测量结论，不是豁免】实测 2026-12-07T17:12（61 个设计）：
+// 出货代码按指标选图幅（A4 33 / A3 24 / A2 4），选中档上**全部零溢出**。
+// 2026-12-06 之前 A4 写死时，58 件设计在这里会报 19 件溢出 —— 那不是排版排不下，
+// 是闸门量了一张流水线不会产出的纸（详见 chooseSchematicPaper 的注释）。
+// 名单腐烂比没有名单更糟（下一个真正超容量的设计会被过期豁免吞掉），所以保持空表。
+const SHEET_CAPACITY_EXCEEDED = new Map([]);
 
 const overflow = feasible.filter((r) => r.outside.length > 0);
-const unexpected = overflow.filter((r) => !A4_CAPACITY_EXCEEDED.has(r.f));
+const unexpected = overflow.filter((r) => !SHEET_CAPACITY_EXCEEDED.has(r.f));
 ok(unexpected.length === 0,
-  `**物理可行的设计里，除了已登记的超容量项，没有器件溢出**（分母 ${feasible.length} 个 / A4）`,
-  unexpected.map((r) => `${r.f}(${r.outside.length})`).join(', '));
+  `**物理可行的设计里，除了已登记的超容量项，没有器件溢出**（分母 ${feasible.length} 个；`
+    + `每个设计量的是它**选中的那一档图幅**）`,
+  unexpected.map((r) => `${r.f}(${r.paper}:${r.outside.length})`).join(', '));
 // 登记表里「语料中真的存在」的那些，必须**恰好**等于当前溢出项 —— 多一个就是没登记的回归。
-// 语料里不存在的条目（比如 v6a 设计还没入库）不算腐烂，只是这份语料覆盖不到；
-// 但它们必须被报出来，不能静默消失。
-const registeredPresent = [...A4_CAPACITY_EXCEEDED.keys()].filter((f) => rows.some((r) => r.f === f));
+// 语料里不存在的条目不算腐烂，只是这份语料覆盖不到；但它们必须被报出来，不能静默消失。
+const registeredPresent = [...SHEET_CAPACITY_EXCEEDED.keys()].filter((f) => rows.some((r) => r.f === f));
 ok(overflow.length === registeredPresent.length,
   `溢出项与「语料中存在的登记项」条数一致（${registeredPresent.length} 个）—— 多一个就是没登记的回归`,
   `实际溢出 ${overflow.length} 个，登记且存在 ${registeredPresent.length} 个`);
 if (overflow.length) {
   console.log('');
-  console.log('  ── 已登记的 A4 超容量（不是静默豁免，是测量结论）──');
+  console.log('  ── 已登记的图幅超容量（不是静默豁免，是测量结论）──');
   for (const r of overflow) {
-    console.log(`    ${r.f}  ${r.n} 件  溢出 ${r.outside.length} 件：${r.outside.map((o) => o.des).join(',')}`);
-    console.log(`      原因：${A4_CAPACITY_EXCEEDED.get(r.f) || '（未登记！）'}`);
+    console.log(`    ${r.f}  ${r.n} 件  ${r.paper} 上溢出 ${r.outside.length} 件：${r.outside.map((o) => o.des).join(',')}`);
+    console.log(`      原因：${SHEET_CAPACITY_EXCEEDED.get(r.f) || '（未登记！）'}`);
   }
   // 登记表里的每一项都必须真的还在溢出 —— 否则就是一张会腐烂的名单
-  const stale = [...A4_CAPACITY_EXCEEDED.keys()].filter((f) => !overflow.some((r) => r.f === f));
+  const stale = [...SHEET_CAPACITY_EXCEEDED.keys()].filter((f) => !overflow.some((r) => r.f === f));
   ok(stale.length === 0, '登记表里没有「已经不再溢出」的过期项（名单不许腐烂）', stale.join(', '));
 }
 
 // 物理不可行的必须**明确列出**，不许安静地混过去
 if (impossible.length) {
   console.log('');
-  console.log(`  [info] ${impossible.length} 个设计的单个符号已超过 A4 可用高度的 `
+  console.log(`  [info] ${impossible.length} 个设计的单个符号（含边距）已超过选中图幅可用高的 `
     + `${Math.round(HUGE_RATIO * 100)}%（图纸物理约束，不是排版 bug）：`);
   for (const r of impossible) {
-    console.log(`    ${r.f.slice(0, 44).padEnd(46)} 最高单元占 ${Math.round(r.tallestRatio * 100)}%`
+    console.log(`    ${r.f.slice(0, 44).padEnd(46)} ${r.paper}  最高单元占 ${Math.round(r.tallestRatio * 100)}%`
       + `  padScale=${r.padScale}  溢出=${r.outside.length}`);
   }
-  console.log('    这些设计需要 A3 或更大图纸；但 EDA 未暴露纸张尺寸 API（见 out/_probe/SCHEMATIC-LAYOUT.md）。');
+  console.log('    这些设计要更大的图纸；它们仍不许丢件（上面第 1 条断言覆盖全部设计）。');
 }
 
 // ── 3. 边距不需要被压缩到「标志压符号」──────────────────────────────
@@ -296,8 +317,8 @@ const COMFORT = Math.max(0.25, 5 / K.STUB_BASE);
 const cramped = feasible.filter((r) => r.padScale < COMFORT);
 ok(cramped.length === 0,
   `**物理可行的设计都没把边距压到 ${COMFORT.toFixed(2)} 以下**（分母 ${feasible.length}；`
-    + `低于它标志会压到符号本体）`,
-  cramped.map((r) => `${r.f}(${r.padScale})`).join(', '));
+    + `低于它标志会压到符号本体；量的是选中图幅）`,
+  cramped.map((r) => `${r.f}(${r.paper}:${r.padScale})`).join(', '));
 const tightOnes = feasible.filter((r) => r.padScale < 0.85);
 if (tightOnes.length) {
   console.log(`  [info] ${tightOnes.length} 个可行设计边距偏紧（padScale 0.25–0.85，可读但密）：`
@@ -331,10 +352,12 @@ ok(bigCount >= 3, `20 件以上的板子有 ${bigCount} 个（≥3）—— 不�
 
 // ── 报表 ────────────────────────────────────────────────────────────
 console.log('');
+console.log(`  ── 图幅自动选择分布（与出货代码同源判据）── A4 ${paperDist.A4} / A3 ${paperDist.A3} / A2 ${paperDist.A2}`);
+console.log('');
 console.log('  ── 最大的 8 个设计 ──');
 for (const r of rows.slice().sort((a, b) => b.n - a.n).slice(0, 8)) {
   console.log(`    ${r.f.slice(0, 40).padEnd(42)} ${String(r.n).padStart(3)} 件  `
-    + `padScale=${String(r.padScale).padEnd(4)}  最高单元 ${Math.round(r.tallestRatio * 100)}%`
+    + `${r.paper}  padScale=${String(r.padScale).padEnd(4)}  最高单元 ${Math.round(r.tallestRatio * 100)}%`
     + `  溢出=${r.outside.length}`);
 }
 console.log('');
@@ -347,5 +370,5 @@ const total = pass + fail;
 if (!total) { console.log('  SCHCORPUS=FAIL  一条断言都没跑'); process.exit(1); }
 if (fail) { console.log(`  SCHCORPUS=FAIL  ${fail} / ${total} 条断言未过`); process.exit(1); }
 console.log(`  SCHCORPUS=PASS  ${total} 条断言全过（${rows.length} 个真实设计 · 最大 ${maxN} 件`
-  + ` · ${feasible.length} 个 A4 可行全部零溢出零压缩 · ${impossible.length} 个物理不可行已列明）`);
+  + ` · ${feasible.length} 个可行设计在**选中图幅**上全部零溢出零压缩 · ${impossible.length} 个物理不可行已列明）`);
 process.exit(0);

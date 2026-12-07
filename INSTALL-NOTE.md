@@ -24,7 +24,7 @@
 —— **这不是装坏了**：
 
 ```
-npm test                     # 38 道闸门
+npm test                     # 47 道闸门
 npm run test:ci
 npm run mutants
 npm run doc-links
@@ -41,13 +41,19 @@ npm run runall-fabcheck
 ## 这个包里**能用**的命令
 
 ```bash
-node cli/pcb.mjs list                 # 6 个 op 及其契约（effect / needsEda / exitCodes）
+node cli/pcb.mjs list                 # 全部 op 及其契约（effect / needsEda / exitCodes）；别记个数
 node cli/pcb.mjs describe build       # 单个 op 的完整契约
 node cli/pcb.mjs doctor               # 这台机器能不能跑（退出 0 就绪 / 1 有阻塞项 / 2 没能测）
 node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板，I2C 经排针引出" --dry
 node cli/pcb.mjs fabcheck examples/d1 # 能不能下单的唯一权威（退出码，不是 _run.json.ok）
+node cli/pcb.mjs review examples/d1   # 静态评审（只读；需要 Python ≥3.10，见下）
 npm run install-clients               # 列出 19 个客户端；默认只打印不写盘
 ```
+
+`review` 是唯一需要 Python 的操作：它 spawn `vendor/kicad-happy/` 里 vendored 的
+kicad-happy 分析脚本（Python ≥3.10，纯标准库，不用 `pip install`）。
+没装 Python 不影响 `build` / `fabcheck` / `census` / `verify` —— 那些失败时请先看 `doctor`。
+`review` 的 stage 依赖与边界见仓库里的 `.agents/skills/pcb-auto/references/REVIEW.md`。
 
 注意 `doctor` 在**没跑过 `npm install`** 的包里会报一条阻塞：缺 `acorn` / `eslint-scope`。
 那是 devDependencies，只有跑闸门才需要；`doctor` 报得对，不是误报。
@@ -57,7 +63,7 @@ npm run install-clients               # 列出 19 个客户端；默认只打印
 ```bash
 git clone https://github.com/XinwangTao/pcb-auto.git && cd pcb-auto
 npm install
-npm test                              # 38 道闸门
+npm test                              # 47 道闸门
 node tools/release-check.mjs          # 发布证据包的哈希与结论对账
 ```
 

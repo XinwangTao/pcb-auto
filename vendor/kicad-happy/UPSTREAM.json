@@ -1,0 +1,40 @@
+{
+  "repo": "https://github.com/aklofas/kicad-happy",
+  "tag": "v3.0.2",
+  "commit": "6b9767e19979cdef91631573753b1547efdbeab9",
+  "license": "MIT",
+  "copyright": "Copyright (c) 2025 Andrew Klofas",
+  "vendoredAt": "2026-12-07T16:58:34+08:00",
+  "tarballUrl": "https://codeload.github.com/aklofas/kicad-happy/tar.gz/refs/tags/v3.0.2",
+  "includedPaths": [
+    "LICENSE",
+    "skills/<11 skills>/SKILL.md",
+    "skills/<11 skills>/scripts/**",
+    "skills/<11 skills>/references/**",
+    "skills/<11 skills>/schemas/**",
+    "skills/<11 skills>/prompts/**",
+    "skills/datasheets/{datasheet_types,distributor_core,examples}/**",
+    "skills/kicad/review/{prompts,schemas,fixtures}/**"
+  ],
+  "excludedPaths": [
+    "skills/**/__pycache__/",
+    "skills/**/*.pyc",
+    "skills/**/*.pyo",
+    "skills/**/test_*.py",
+    "skills/**/_smoke_*.py",
+    ".agents/（指向上游 skills 的目录/链接；Windows 解包会炸）",
+    ".claude-plugin/",
+    ".codex-plugin/",
+    ".cursor/",
+    ".opencode/",
+    "action/",
+    "tools/",
+    "上游根目录散装 *.md（README/ARCHITECTURE/CHANGELOG 等；各 skill 的 SKILL.md 保留）",
+    "上游根目录的 .github/ 等 CI 配置与打包文件"
+  ],
+  "treeSha256": "63e25d6a2cb0f512a7e44384b9e8027c776cbbfd5aa9b412c79cb4b6d7f978cf",
+  "manifestFile": "MANIFEST.sha256",
+  "fileCount": 256,
+  "bytes": 5347383,
+  "note": "只 vendor skills/ 子树（11 个 skill）。原样保留 skills/<name>/scripts/ 两层：skills/*/scripts/_core_path.py 用 Path(__file__).resolve().parents[2] 往 sys.path 挂 kicad/scripts 与 datasheets/scripts，改层级会直接 import 断。MANIFEST.sha256 是 skills/ 下每个文件的 sha256 清单；treeSha256 = sha256(该清单文本)。任何字节篡改都会让 test/vendor-drift.mjs 变红。运行时必须设 PYTHONDONTWRITEBYTECODE=1，否则 python 会在 vendor 树下生成 __pycache__（会让 drift 闸门变红，也等于往检出的 vendored 树里写文件）。"
+}

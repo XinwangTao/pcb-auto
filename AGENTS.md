@@ -14,8 +14,8 @@
 2. **不许把「能不能下单」判成 `_run.json.ok`。**
    唯一的权威是 `fabcheck` 的退出码（0 可下单 / 1 阻断 / 2 调用错误）。
    `_run.json.ok` 回答的是「流水线自己跑完了没有」，这是另一个问题。
-   实测（2026-12-05T17:04:17+08:00 / `census --settle 180` / 分母 159 个产物目录）危险方向分歧 0 / 106、
-   悲观方向分歧 8 / 53 —— 但那是一次测量，不是保证。**现值一律去 `docs/MEASUREMENTS.md` 看，
+   实测（2026-12-07T18:50:05+08:00 / `census --settle 180` / 分母 237 个产物目录）危险方向分歧 0 / 150、
+   悲观方向分歧 24 / 87 —— 但那是一次测量，不是保证。**现值一律去 `docs/MEASUREMENTS.md` 看，
    别抄这一行的数字。**
 
 3. **不许写没有分母的数字。**
@@ -58,7 +58,7 @@ TEMP（shell）  F:\cache\temp          ← 两个不一样，别混
 ## 目录职责
 
 ```
-core/ops.mjs        ★ 唯一实现。6 个操作都在这（含只读自检 doctor）。改行为只改这里
+core/ops.mjs        ★ 唯一实现。全部操作都在这（含只读自检 doctor）。改行为只改这里
 cli/pcb.mjs         薄壳：通用 CLI（零依赖）
 mcp/server.mjs      薄壳：MCP stdio 服务器（零依赖）
 plugin/             薄壳：DSH Cordis bundle（运行时 import core）

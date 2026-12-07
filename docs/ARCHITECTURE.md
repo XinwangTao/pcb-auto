@@ -17,7 +17,7 @@
 | 流水线本体 | `scripts/` | CommonJS | 真正跟 EDA 打交道的步骤；只被 `build` / `fabcheck` / `census` 以子进程调用 |
 | 数据 | `designs/`、`out/` | JSON | 输入设计与产物目录；`out/_probe/` 是量具 |
 
-`core/ops.mjs` 里导出的表 `OPS` 是 6 个操作的自描述源（`core/ops.mjs:1098`）。CLI 的 `--help` / `list` / `describe` 与 MCP 的 `tools/list` 都从这张表生成，所以不存在「文档说有、接口里没有」。
+`core/ops.mjs` 里导出的表 `OPS` 是全部操作的自描述源（`core/ops.mjs:1277 "export const OPS = {"`；条数以 `node cli/pcb.mjs list` 为准，不在此记数）。CLI 的 `--help` / `list` / `describe` 与 MCP 的 `tools/list` 都从这张表生成，所以不存在「文档说有、接口里没有」。
 
 ## 2. 为什么这么分
 
@@ -37,7 +37,7 @@
 |---|---|---|---|
 | `idea-to-design` | `core/ops.mjs:288` | `node scripts/idea2design.js <想法>` | CLI、MCP、插件 |
 | `build` | `core/ops.mjs:381` | `pwsh -File run-all.ps1 -Design <abs>` | CLI、MCP、插件 |
-| `fabcheck` | `core/ops.mjs:433` | `node scripts/fabcheck.js <dir>` | CLI、MCP、插件 |
+| `fabcheck` | `core/ops.mjs:706` | `node scripts/fabcheck.js <dir>` | CLI、MCP、插件 |
 | `census` | `core/ops.mjs:470` | `python out/_probe/fab-census.py --quiet [--settle N]` | CLI、MCP、插件 |
 | `verify` | `core/ops.mjs:614` | `pwsh -File verify-delivery.ps1 [-SkipCensus]` | CLI、MCP、插件 |
 | `doctor` | `core/ops.mjs:888` | `node scripts/preflight.mjs` | CLI、MCP、插件 |
@@ -114,24 +114,24 @@ const isError = result.exitCode === 2
 
 | # | 阶段 | 位置 | 做什么 |
 |---|---|---|---|
-| 1 | `resolveParts` | `scripts/pipeline3.js:255` | 按 LCSC 号解析器件 |
-| 2 | `createProject` | `scripts/pipeline3.js:300` | 建工程 |
-| 3 | `createBoard` | `scripts/pipeline3.js:319` | 建板 |
-| 4 | `placeParts` | `scripts/pipeline3.js:382` | 放器件 / 应用 `_placement` |
-| 5 | `connect` | `scripts/pipeline3.js:2128` | 连线 + 网络符号 |
-| 6 | `netlistCheck` | `scripts/pipeline3.js:1043` | 网表一致性 |
-| 7 | `pcbImport` | `scripts/pipeline3.js:2534` | 原理图 → PCB |
-| 8 | `autoLayout` | `scripts/pipeline3.js:1112` | 自动布局 |
-| 9 | `preVia` | `scripts/pipeline3.js:1763` | 布线前打过孔 |
-| 10 | `copperPour` | `scripts/pipeline3.js:1883` | 铺铜（布线前一次） |
-| 11 | `autoRouting` | `scripts/pipeline3.js:2041` | 自动布线 |
-| 12 | `snapEnds` | `scripts/pipeline3.js:2491` | 端点吸附（1.5 mil 阈值，治浮点断连） |
-| 13 | `stitchGaps` | `scripts/pipeline3.js:2695` | 补线缝合 |
-| 14 | `fixClearance` | `scripts/pipeline3.js:2959` | 间距修复 |
-| 15 | `restitchEp` | `scripts/pipeline3.js:4830` | **条件执行**：`epViaRecs.length && left() > 120000` |
-| 16 | `patchDrc` | `scripts/pipeline3.js:4918` | 按 DRC 结果打补丁（会整轮撤回，见 `docs/FAILURES.md` 第 23 条） |
-| 17 | `drc` | `scripts/pipeline3.js:5312` | 详细 DRC + 布尔 DRC |
-| 18 | `export` | `scripts/pipeline3.js:7134` | Gerber / BOM / PnP / Netlist / TestPoints / PDF |
+| 1 | `resolveParts` | `scripts/pipeline3.js:357` | 按 LCSC 号解析器件 |
+| 2 | `createProject` | `scripts/pipeline3.js:402` | 建工程 |
+| 3 | `createBoard` | `scripts/pipeline3.js:421` | 建板 |
+| 4 | `placeParts` | `scripts/pipeline3.js:484` | 放器件 / 应用 `_placement` |
+| 5 | `connect` | `scripts/pipeline3.js:2705` | 连线 + 网络符号（首个 `sch_SourcePrimitiveWire.add`；网络符号 `addNetFlag` 在 2959 起。**注意**：当前源码无独立的 `phase('connect')` 标记，本行按内容锚在真正的画线调用上） |
+| 6 | `netlistCheck` | `scripts/pipeline3.js:3101` | 网表一致性 |
+| 7 | `pcbImport` | `scripts/pipeline3.js:3716` | 原理图 → PCB |
+| 8 | `autoLayout` | `scripts/pipeline3.js:3747` | 自动布局 |
+| 9 | `preVia` | `scripts/pipeline3.js:4398` | 布线前打过孔 |
+| 10 | `copperPour` | `scripts/pipeline3.js:4518` | 铺铜（布线前一次） |
+| 11 | `autoRouting` | `scripts/pipeline3.js:4676` | 自动布线 |
+| 12 | `snapEnds` | `scripts/pipeline3.js:5154` | 端点吸附（1.5 mil 阈值，治浮点断连） |
+| 13 | `stitchGaps` | `scripts/pipeline3.js:5358` | 补线缝合 |
+| 14 | `fixClearance` | `scripts/pipeline3.js:5664` | 间距修复 |
+| 15 | `restitchEp` | `scripts/pipeline3.js:7535` | **条件执行**：`epViaRecs.length && left() > 120000` |
+| 16 | `patchDrc` | `scripts/pipeline3.js:7623` | 按 DRC 结果打补丁（会整轮撤回，见 `docs/FAILURES.md` 第 23 条） |
+| 17 | `drc` | `scripts/pipeline3.js:8017` | 详细 DRC + 布尔 DRC |
+| 18 | `export` | `scripts/pipeline3.js:8386` | Gerber / BOM / PnP / Netlist / TestPoints / PDF |
 
 两点容易读错：
 
@@ -159,8 +159,8 @@ const isError = result.exitCode === 2
 
 | 环境变量 | 作用 | 定义处 |
 |---|---|---|
-| `PCB_AUTO_ROOT` | 覆盖仓库根。默认 `core/` 的上一级 | `core/ops.mjs:20`、`plugin/locate-root.mjs:42`、`install/install.mjs:40` |
-| `PCB_AUTO_NODE` | 指定 Node 可执行文件。默认就是跑 `core/ops.mjs` 的那个 | `core/ops.mjs:181`、`scripts/tool-paths.ps1:108` |
+| `PCB_AUTO_ROOT` | 覆盖仓库根。默认 `core/` 的上一级 | `core/ops.mjs:25`、`plugin/locate-root.mjs:42`、`install/install.mjs:40` |
+| `PCB_AUTO_NODE` | 指定 Node 可执行文件。默认就是跑 `core/ops.mjs` 的那个 | `core/ops.mjs:262 "export const nodeBin"`、`scripts/tool-paths.ps1:108` |
 | `PCB_AUTO_PWSH` | 指定 `pwsh`。`build` / `verify` 用 | `core/ops.mjs:184` |
 | `PCB_AUTO_PYTHON` | 指定 Python。`census` 用 | `core/ops.mjs:191`、`scripts/tool-paths.ps1:132` |
 | `PCB_AUTO_LCEDA` | 指向 `lceda-pro.exe`（与 `LCEDA_PRO_EXE` 同义，前者优先） | `scripts/tool-paths.ps1:91` |

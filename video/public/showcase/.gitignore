@@ -1,0 +1,16 @@
+# 总演示片（showcase）的派生素材：都能用两条命令重跑，所以不入库。
+#
+#   node video/modeling/prepare-modeling.mjs   → modeling/*.png + modeling.json
+#   node video/sim/prepare-sim.mjs             → sim.mp4 + sim.json
+#   node video/reel/make-showcase.mjs          → 另外三个 mp4/wav/props 也在这里生成
+#
+# 保留入库的只有 modeling.json / sim.json（章节清单，几 KB，方便核对帧计划）。
+
+modeling/
+sim.mp4
+assembly-chapter.mp4
+replay-916.mp4
+props.json
+*.wav
+modeling-real.mp4
+turntable-916.mp4

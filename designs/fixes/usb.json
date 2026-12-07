@@ -1,0 +1,81 @@
+{
+  "area": "usb",
+  "summary": "USB 入口补一颗 USBLC6-2SC6（C7519）：同一颗器件同时钳位 D+、D- 与 VBUS，堵上「D+/D- 与 VBUS 完全没有 ESD 防护」这个洞；串阻、保险丝、第二颗 TVS 均判定不加。",
+  "add": [
+    {
+      "des": "U6",
+      "lcsc": "C7519",
+      "value": "USBLC6-2SC6",
+      "pins": {
+        "1": "USB_DP",
+        "2": "GND",
+        "3": "USB_DN",
+        "4": "USB_DN_CONN",
+        "5": "5V",
+        "6": "USB_DP_CONN"
+      }
+    }
+  ],
+  "change": [
+    {
+      "what": "USB1 的 D+ 两个触点（A6/B6）改接新网 USB_DP_CONN；USB_DP 只留 U1.14(MCU 侧) 与 U6.1，让 D+ 从 U6 的 6 脚进、1 脚出（直通走线，不在器件处开叉）",
+      "remove": [
+        ["USB1", "A6", "USB_DP"],
+        ["USB1", "B6", "USB_DP"]
+      ],
+      "add": [
+        ["USB1", "A6", "USB_DP_CONN"],
+        ["USB1", "B6", "USB_DP_CONN"]
+      ]
+    },
+    {
+      "what": "USB1 的 D- 两个触点（A7/B7）改接新网 USB_DN_CONN；USB_DN 只留 U1.13(MCU 侧) 与 U6.3，让 D- 从 U6 的 4 脚进、3 脚出",
+      "remove": [
+        ["USB1", "A7", "USB_DN"],
+        ["USB1", "B7", "USB_DN"]
+      ],
+      "add": [
+        ["USB1", "A7", "USB_DN_CONN"],
+        ["USB1", "B7", "USB_DN_CONN"]
+      ]
+    }
+  ],
+  "placementNotes": [
+    "U6 必须放在 USB1 与 U1 之间的 D+/D- 通道上、距 USB1 本体 ≤200 mil（ESD 要在浪涌进芯片之前泄放）。本板可用的空位参考：USB1 本体占 x[55,345]、y[-396,-44]；R5 在 (340,-500)；C9 在 (499,-312)。候选中心 (430,-640)、rot=0，与上述器件间距均 >70 mil，但只是起点，最终以 check-placement / DRC 实测为准。",
+    "VBUS 钳位脚 5 就近接到连接器一侧的 5V 桩上（在 C1 之前），让 VBUS 的 ESD 电流在进 C1/U2 之前入地，而不是穿过 C1 的走线；不要接到 3V3。",
+    "GND 脚 2 用最短路径直接落到地平面，脚边就近 ≥2 个地过孔。ST 手册给了量化原因：10 mm × 0.5 mm 的走线约 6 nH，在 8 A/1 ns 的 ESD 边沿上仅寄生电感就能把钳位电压再抬约 144 V —— 布局直接决定这颗器件有没有用。",
+    "D+/D- 以 90 Ω 差分对穿过 U6：连接器侧进 4/6 脚，MCU 侧出 3/1 脚；U6 处不换层、不留残桩，两条线在 U6 附近等长（配对关系 1↔6、3↔4）。",
+    "U6 六个脚必须全部有连接（本 patch 已全部用上：1/3/4/6 数据、2 GND、5 5V），不要留 noConnect —— 一旦把某个 I/O 脚挂空，D+ 或 D- 会经过器件内部节点悬空，USB 可能直接不枚举。"
+  ],
+  "risks": [
+    "C7519 是 Extended Part（有上料费与最小包装），不是目录里的基础件；但本仓库 d12-usbc-typec 已用它跑通过流水线（out/USBC_Power_ESD-20261126-090912 的 _run.json：imported=true、routeState=completed、exportsOk 6/6，仅 DRC 未清零），EDA 库能解析（DeviceName=USBLC6-2SC6_C7519，FootprintName=SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BL），比换新料风险低。",
+    "电容预算要按 FS 算，别按 HS 套：ESP32-S3 只有 FS（12 Mbps）PHY，适用 USB 2.0 §7.1.6.1 的 UFP 预算（100 pF/线，其中收发器+连接器集总 ≤75 pF、走线 ≤25 pF、D+/D- 差 <10%）。USBLC6-2SC6 的 3.5 pF max 只占 75 pF 的约 5%、ΔC=0.015 pF 远优于 10%，所以防护本身几乎不占预算风险；但 ESP32-S3 PHY 引脚电容未公开，整链余量仍需实测枚举稳定性 / FS 信号质量。",
+    "最容易被实现错的一步：只改了 A6 没改 B6（或只改 A7 没改 B7）。那样会留下一条绕过钳位的直通路径，ESD 电流直接进 U1，而 DRC 完全不会报错。改完必须逐条核对四条连接（A6/B6/A7/B7 全部落到 *_CONN 新网）。",
+    "目录 _catalog.json 里 C2827625 的 package 记成 SOD-523，真实器件是 SOT-353(SC70-5)、5 脚（见其 datasheet）。本 patch 不用它，但该字段应顺手修正，否则将来有人照目录建封装必错。",
+    "没有 VBUS 过压保护：Type-C 合规源在没有 PD 协商时只给 5V（本板只有 Rd，无 PD 控制器），但非合规充电器若给 >6 V，U6 的 VBUS 钳位（VBR 6 V min）会持续导通并可能损坏。要防这个得加 OVP/eFuse，不在本次范围。",
+    "本 patch 只给电气与布局约束：改完必须重跑流水线，能否布通、DRC 是否清零、fabcheck 退出码是否为 0，都还没验证（本任务禁止跑 run-all）。",
+    "C7519 需要补进 _catalog.json（lcsc/name/class/role/pins/netHints），否则 audit-design 会报「未登记在 _catalog（无法校验引脚）」并跳过该器件的引脚检查。"
+  ],
+  "notChanged": [
+    {
+      "what": "D+/D- 串联电阻（Espressif 建议的 22/33 Ω 首版值）",
+      "why": "Espressif《ESP32-S3 Hardware Design Guidelines》USB 节原文是「reserve series resistors (initial value can be 22/33 Ω) and capacitors to ground on the traces (initially can be unpopulated)」，即预留焊盘、可不贴；原因是 ESP32-S3「has a full-speed USB OTG peripheral with integrated transceivers」。PHY 已集成，串联电阻不是必需件；现板也没有这组预留焊盘，硬加 22/33 Ω 会给 12 Mbps 的 FS 差分通路（以及未来可能的 HS）引入需要实测调参的变量，收益为 0。留给下一版改板时预留 0402 焊盘（贴 0 Ω）更合理。"
+    },
+    {
+      "what": "VBUS 保险丝 / 自恢复 PTC",
+      "why": "不划算，判定不加。连接器 C165948 的厂家图明明写 CURRENT RATING: 5A / VOLTAGE RATING: 20V，而 5V 网上只有一条支路：USB1 的 VBUS → C1 → AMS1117-3.3（U2.3）；AMS1117 datasheet 的电流限制是 900/1100/1500 mA（min/typ/max），并自带短路保护与 165 ℃ 热关断。所以要选 PTC，holding current 必须 >1.5 A 才不会在 LDO 限流时误跳；而 >1.5 A 的 PTC 对 5 A 的连接器和有自身限流的 LDO 提供不了额外保护。VBUS 对地短路的保护在源侧：USB 2.0 ECN《5V Short Circuit Withstand Requirement Change》明确「This is protected by the over-current mechanism」。加 PTC 只换来 BOM、占位和压降。若将来加电池/对外 5V 输出/认证要求，再重新评估。"
+    },
+    {
+      "what": "第二颗 VBUS TVS（目录里的 C2827625 / TPNSQA6V8AW5T2G）",
+      "why": "对数据线不划算、对 VBUS 则重复，故不加。其真实 datasheet 指标：4 线单向 TVS、SOT-353(SC70-5)、VRWM 5 V、VBR 6–9 V、Vclamp 11 V@4.5 A / 14 V@10 A、I/O–GND 结电容 typ 60 pF / max 90 pF @0 V 1 MHz。先别拿 HS 的 ≤10 pF 去套本板——ESP32-S3 只有 FS（12 Mbps）PHY，适用的是 FS 的 UFP 预算：100 pF/线，其中收发器+连接器集总 ≤75 pF、走线/线缆 ≤25 pF、D+ 与 D- 电容差 <10%。按这份预算，60 pF typ 就吃掉 75 pF 集总的 80%，max 90 pF 直接越界（再叠连接器与未知的 PHY 电容），且该 datasheet 没有任何 D+/D- 通道间匹配指标，与「差 <10%」这条硬要求相冲；4 通道/5 脚只服务两条线也浪费。用在 VBUS 上技术上可以（直流，60 pF 无影响），但 U6 的 5 脚已经带 VBUS 钳位（VBUS–GND 间 6 V Zener，IEC 61000-4-2 level 4），再加一颗纯属重复；另外目录 package 字段与实物不符（SOD-523 vs SOT-353），照目录建封装会错。"
+    },
+    {
+      "what": "CC1/CC2 上的 ESD 器件",
+      "why": "本次不加。CC 引脚后面只有 R4/R5 两颗 5.1 kΩ 0402 电阻到地，没有任何半导体，ESD 最坏结果是打坏一颗电阻（失效通常是开路，后果是该 CC 失效、源可能只给默认电流），风险显著低于 D+/D-/VBUS 上的 U1/U2。要保持 BOM 最小。若产品要做系统级 IEC 61000-4-2 认证，可再用 C2827625 的空闲通道保护 CC1/CC2（60 pF 在 CC 这种直流/低速脚上无害），但那是另一个决定，需要单独验证。"
+    },
+    {
+      "what": "CC1/CC2 的 5.1 kΩ 下拉（R4/R5）",
+      "why": "已正确，不用改。USB Type-C Spec R2.0 Table 4-25 Sink CC Termination (Rd) 规定：Rd = 5.1 kΩ 到 GND（±10% 档可做功率能力检测，±20% 档亦可，但不可做能力检测）。本板 R4/R5 = 0402WGF5101TCE（5.1 kΩ ±1%），分别单独把 CC1、CC2 拉到 GND，netlist 实测 CC1={R4.1, USB1.A5}、CC2={R5.1, USB1.B5}，两条 CC 各自独立悬挂、无任何 Rp 上拉、无 Rd 共用，是标准 UFP（受电方）接法。这也是本板能拿到 5V 供电的前提，本 patch 未触碰。"
+    }
+  ]
+}

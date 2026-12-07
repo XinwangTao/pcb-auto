@@ -1,0 +1,173 @@
+{
+  "schema": "pcb-auto.sim-chapter/1",
+  "source": {
+    "file": "esp32s3-mic-sim/video-material/stage-en/stage-en.mp4",
+    "sha256": "6d2090bc02149d111302d0069b758761711c9e29a3ebaaceb5045ab37f989626",
+    "captureSha256": "ea01fc42ae7dec90624f0bd9b2f3397e1d35c3b3bbf79ef6783732df2befc8af",
+    "fps": 30,
+    "srcFrames": 1056,
+    "srcSeconds": 35.2,
+    "marksBasis": "source-video-seconds (capture marks + 0.25 s trim, machine-written in capture.json.marksVideoTime)"
+  },
+  "fps": 30,
+  "frames": 204,
+  "seconds": 6.8,
+  "capturePolicy": "three event windows (feed0 recognition, feed1 recognition, feed4 rejection); idle time between feeds is cut",
+  "segments": [
+    {
+      "id": "ok0",
+      "kind": "command",
+      "eventIndex": 0,
+      "anchorMark": "feed0_got",
+      "anchorSrcFrame": 292,
+      "anchorLocalFrame": 30,
+      "srcFrom": 262,
+      "srcTo": 325,
+      "frames": 63,
+      "srcSecFrom": 8.733,
+      "srcSecTo": 10.833,
+      "localFrom": 0,
+      "localTo": 63,
+      "encodedFrames": 63
+    },
+    {
+      "id": "ok1",
+      "kind": "command",
+      "eventIndex": 1,
+      "anchorMark": "feed1_got",
+      "anchorSrcFrame": 453,
+      "anchorLocalFrame": 93,
+      "srcFrom": 423,
+      "srcTo": 486,
+      "frames": 63,
+      "srcSecFrom": 14.1,
+      "srcSecTo": 16.2,
+      "localFrom": 63,
+      "localTo": 126,
+      "encodedFrames": 63
+    },
+    {
+      "id": "reject",
+      "kind": "reject",
+      "eventIndex": 4,
+      "anchorMark": "feed4_got",
+      "anchorSrcFrame": 894,
+      "anchorLocalFrame": 156,
+      "srcFrom": 864,
+      "srcTo": 942,
+      "frames": 78,
+      "srcSecFrom": 28.8,
+      "srcSecTo": 31.4,
+      "localFrom": 126,
+      "localTo": 204,
+      "encodedFrames": 78
+    }
+  ],
+  "cuts": [
+    63,
+    126
+  ],
+  "staticBudgetFrames": 48,
+  "events": [
+    {
+      "index": 0,
+      "kind": "command",
+      "segment": "ok0",
+      "word": "kai_deng",
+      "expect": "kai_deng",
+      "heardOk": true,
+      "score": 0.93,
+      "durMs": 480,
+      "led": 1,
+      "line": "ASR: heard=kai_deng score=0.93 dur=480ms led=1",
+      "label": "heard = kai_deng",
+      "frame": 30,
+      "srcFrame": 292
+    },
+    {
+      "index": 1,
+      "kind": "command",
+      "segment": "ok1",
+      "word": "guan_deng",
+      "expect": "guan_deng",
+      "heardOk": true,
+      "score": 0.93,
+      "durMs": 530,
+      "led": 0,
+      "line": "ASR: heard=guan_deng score=0.93 dur=530ms led=0",
+      "label": "heard = guan_deng",
+      "frame": 93,
+      "srcFrame": 453
+    },
+    {
+      "index": 4,
+      "kind": "reject",
+      "segment": "reject",
+      "word": "",
+      "expect": "",
+      "heardOk": true,
+      "score": 0.47,
+      "durMs": 0,
+      "led": 0,
+      "line": "ASR: no-match best=? score=0.47",
+      "label": "no-match · best 0.47 · rejected as designed",
+      "frame": 156,
+      "srcFrame": 894
+    }
+  ],
+  "capture": {
+    "feeds": 5,
+    "recognised": 4,
+    "rejected": 1,
+    "passed": 5
+  },
+  "shown": {
+    "feeds": 3,
+    "recognised": 2,
+    "rejected": 1
+  },
+  "voice": {
+    "engine": "SAPI TTS",
+    "voice": "Huihui",
+    "source": "esp32s3-mic-sim/verify-asr.md"
+  },
+  "recognised": 2,
+  "rejected": 1,
+  "marks": {
+    "noise_floor_feed_start": 1.68,
+    "noise_floor_set": 7.09,
+    "intro_done": 7.09,
+    "feed0_start": 7.3,
+    "feed0_got": 9.73,
+    "feed0_end": 11.44,
+    "feed1_start": 11.66,
+    "feed1_got": 15.09,
+    "feed1_end": 16.86,
+    "feed2_start": 17.26,
+    "feed2_got": 19.88,
+    "feed2_end": 21.64,
+    "feed3_start": 22.1,
+    "feed3_got": 24.87,
+    "feed3_end": 26.59,
+    "feed4_start": 26.71,
+    "feed4_got": 29.8,
+    "feed4_end": 31.55,
+    "take_end": 33.77
+  },
+  "disclaimers": {
+    "emuRate": 0.715,
+    "threshold": 0.62,
+    "note": "THE FIRMWARE RUNS ON A WASM EMULATOR, NOT REALTIME · IDLE TIME CUT BETWEEN FEEDS"
+  },
+  "derivative": {
+    "file": "public/showcase/sim.mp4",
+    "bytes": 2145725,
+    "sha256": "0737243fc3b1467cd62f6b082431a0471b8666ed31bcbcf3bc10cd461493e506",
+    "frames": 204,
+    "width": 1080,
+    "height": 1920,
+    "pixFmt": "yuv420p",
+    "colorRange": "tv"
+  },
+  "generatedAt": "2026-11-30T10:58:05.192Z"
+}

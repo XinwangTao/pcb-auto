@@ -1,0 +1,67 @@
+{
+  "generatedAt": "2026-12-06T06:56:01.711Z",
+  "design": "AI_USB_C_入口板_8pvva6",
+  "page": "A4",
+  "sheet": {
+    "x0": 40,
+    "y0": 40,
+    "x1": 1101,
+    "y1": 756,
+    "titleBlock": {
+      "x0": 661,
+      "y1": 210
+    }
+  },
+  "components": 8,
+  "connections": 38,
+  "wires": 3,
+  "netflags": 5,
+  "powerSymbols": 24,
+  "netMismatches": [],
+  "netMismatchCount": 0,
+  "pinSnapErrors": 0,
+  "overlapCount": 0,
+  "counts": {
+    "wireSegments": 6,
+    "flagPins": 32,
+    "powerFlagPins": 24,
+    "netLabelPins": 8,
+    "netsTotal": 8,
+    "netsWired": 3,
+    "netsPowered": 2,
+    "netsLabeled": 3
+  },
+  "R": {
+    "R1_wireRate": 0.75,
+    "R1_numerator": 3,
+    "R1_denominator": 4,
+    "R3_blockGap": 120,
+    "R3_met": true,
+    "R4_flowOrder": null,
+    "R4_met": false,
+    "R4_blocks": [
+      {
+        "role": "usb",
+        "x0": 48,
+        "x1": 572
+      },
+      {
+        "role": "usb",
+        "x0": 690,
+        "x1": 990
+      },
+      {
+        "role": "usb",
+        "x0": 688,
+        "x1": 1070
+      }
+    ],
+    "R5_netMismatchCount": 0,
+    "R6_pinSnapErrors": 0,
+    "R9_hubCentered": true,
+    "R11_overlapCount": 0,
+    "R12_titleBlockFields": 6,
+    "schDrcErrors": 0,
+    "schDrcWarns": 27
+  }
+}

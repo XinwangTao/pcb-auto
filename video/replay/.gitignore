@@ -1,0 +1,5 @@
+# 渲染中间物与成片：从 public/replay/*.json 一条命令能重跑，所以不入库（同 reel/.gitignore）
+out/
+
+# check-replay.mjs 的确定性复跑临时目录（它自己创建、自己清理）
+.tmp/

@@ -1,0 +1,7 @@
+# 缓存与中间产物（都能用 `node condense-modeling.mjs` 重跑）
+#
+#   .cache/activity.json   整段录屏的逐帧活动度（4 fps 采样，37 KB）——省掉每次 1–2 分钟的分析
+#   .cache/windows/        切出来的 8 段窗口与 concat 清单
+#
+# 真正的产物不在这里：`video/public/showcase/modeling-real.mp4`（已由更上层的 .gitignore 忽略）
+.cache/

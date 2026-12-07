@@ -56,6 +56,9 @@ const SIZES = {
   C25804:   { w: 115, h: 58,   note: '电阻 0603 10k' },
   C2297:    { w: 176, h: 91,   note: 'LED 0805' },
   C2875567: { w: 143, h: 167,  note: 'MEMS 麦克风' },
+  // v6a 新增（尺寸取 EDA 3D 模型名换算，与 relayout.mjs 的 SIZES 同源同值）：
+  C7519:    { w: 118, h: 90,   note: 'USBLC6-2SC6 SOT-23-6L' },
+  C25076:   { w: 80,  h: 45,   note: '电阻 0402 (100Ω)' },
 };
 
 // ESP32-S3-WROOM-1 的内部结构（实测，见 docs/FAILURES.md 与 _v3Reason）：

@@ -23,7 +23,9 @@ const GND_RE = /^(GND|AGND|DGND|VSS|GROUND)$/i;
 // 从来不进检查 —— 旧版只认 VDD/VCC/3V3/5V/VBAT/VIN*/VOUT/AVDD/DVDD，
 // 于是 `1V1`（RP2040 内核轨）和 `SOLAR_IN`（充电板唯一能量入口）是**从来没被审过**的。
 // 不写 `.*_IN`：那会把 MISO_IN 之类的信号网误当电源轨。
-const PWR_RE = /^(VDD|VCC|3V3|5V|VBAT|VIN.*|VOUT|AVDD|DVDD|VBUS|SOLAR_IN|\d+V\d+|\+.*|.*_VCC)$/i;
+// `VM` = 电机功率电源（TB6612FNG 的 VM1/VM2/VM3）。同样是**必须能追溯到入口**的
+// 功率轨：悬空的 VM 不是"少接一根"，是电机根本转不动，而 DRC 只查几何查不出来。
+const PWR_RE = /^(VDD|VCC|VM|3V3|5V|VBAT|VIN.*|VOUT|AVDD|DVDD|VBUS|SOLAR_IN|\d+V\d+|\+.*|.*_VCC)$/i;
 const SOURCE_ROLE = /稳[压压]|ldo|regulator|充电|charger|电池管理|电[池池]|battery|连接器|connector|排针|header|座/;
 
 function audit(design, label) {

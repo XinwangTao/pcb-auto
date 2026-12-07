@@ -1,0 +1,113 @@
+{
+  "name": "AI_时钟源板_4pu2gj",
+  "friendly": "AI_时钟源板_4pu2gj",
+  "_idea": "做一个 12MHz 晶振板",
+  "_compiledBy": "idea2design.js",
+  "_complexity": "时钟源板",
+  "boardWidthMil": 1180,
+  "boardHeightMil": 700,
+  "components": [
+    {
+      "des": "X1",
+      "lcsc": "C9002",
+      "value": "12MHz"
+    },
+    {
+      "des": "C1",
+      "lcsc": "C1548",
+      "value": "15pF"
+    },
+    {
+      "des": "C2",
+      "lcsc": "C1548",
+      "value": "15pF"
+    },
+    {
+      "des": "H1",
+      "lcsc": "C9900192758",
+      "value": "8P"
+    }
+  ],
+  "connections": [
+    [
+      "X1",
+      "1",
+      "X1_OSC1"
+    ],
+    [
+      "X1",
+      "3",
+      "X1_OSC2"
+    ],
+    [
+      "X1",
+      "2",
+      "GND"
+    ],
+    [
+      "X1",
+      "4",
+      "GND"
+    ],
+    [
+      "C1",
+      "1",
+      "X1_OSC1"
+    ],
+    [
+      "C1",
+      "2",
+      "GND"
+    ],
+    [
+      "C2",
+      "1",
+      "X1_OSC2"
+    ],
+    [
+      "C2",
+      "2",
+      "GND"
+    ],
+    [
+      "H1",
+      "1",
+      "X1_OSC1"
+    ],
+    [
+      "H1",
+      "2",
+      "X1_OSC2"
+    ],
+    [
+      "H1",
+      "3",
+      "GND"
+    ],
+    [
+      "H1",
+      "4",
+      "GND"
+    ],
+    [
+      "H1",
+      "5",
+      "GND"
+    ],
+    [
+      "H1",
+      "6",
+      "GND"
+    ],
+    [
+      "H1",
+      "7",
+      "GND"
+    ],
+    [
+      "H1",
+      "8",
+      "GND"
+    ]
+  ]
+}

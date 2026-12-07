@@ -5,6 +5,92 @@
 > 每条都尽量给出**可复算的依据**（闸门名、提交、或仓库内的探针文档）。
 > 没有依据的结论不写进来 —— 那是口号，不是记录。
 
+## [v1.4.0] — 2026-12-07
+
+主题：**把「能不能下单」之外的两类判据补成可复跑的量具 —— 外部规则的静态评审（`review`）与
+布板质量的代理量具（`place-audit`），并把 vendored 上游代码的纯净性钉进闸门。**
+另附：原理图排版按实测指标自动选 A3 / A2 图幅、6 道原理图 / relayout 闸门改成「量出货代码选中的那一档」。
+
+### 新增
+
+- **`review`：外部规则的静态评审（新增只读 op）**（`core/kicad-runner.mjs` + `core/ops.mjs`）。
+  把上游 [kicad-happy](vendor/kicad-happy/UPSTREAM.json) **v3.0.2**（MIT，
+  commit `6b9767e19979cdef91631573753b1547efdbeab9`，2026-12-07 vendored，256 文件 / 5.32 MB）
+  原样 vendor 进 `vendor/kicad-happy/`，按 stage 跑 Gerber / 原理图 / 布局 / 交叉 / EMC / 热 / SPICE 检查。
+  本机读数：`node cli/pcb.mjs review examples/d1` → 退出 0、`status=warn`、1 条 warning
+  （`GR-003`：gerber 集合里没有钻孔文件）、7 个 stage 只跑了 `gerbers`、其余 6 个记 `skipped` 并写 `reason`。
+  **静默降级不许发生**：缺输入的 stage 必须在 `why` 里说清缺什么；显式 `--stages spice` 点名但跑不起来 ⇒ 退 2。
+  - **升级影响**：老客户端不会自动发现它（新增工具）；`describe` / `list` / MCP `tools/list` 从 `OPS` 表自动生成，
+    所以 CLI / MCP / 插件三个壳同时多出这一项，不需要改客户端配置。跑它需要 **Python ≥ 3.10**
+    （vendored 分析器是 Python），这与 `census` 的 Python 3 是两个不同的下限。
+- **`place-audit`：布板质量的代理量具（只读，不判定好坏）**（`core/place-audit.mjs`）。
+  Note 74 的 11 条原则落成能复算的读数：ratsnest MST 长度、交叉数 + 随机打乱基线、
+  去耦距离（电容↔IC 中心距）、courtyard 填充率；逐条落地方式与「没测的部分」写在
+  [docs/PLACEMENT-PRINCIPLES.md](docs/PLACEMENT-PRINCIPLES.md)。
+  本机读数（样本 `out/AI_闭环步进驱动板_58pha76-20261207-162230`，58 器件）：
+  MST 1985.949 mm / 53 条信号网 / 76 条边；交叉 45；三个 seed 的打乱基线 282 / 444 / 370
+  （中位 370，实际/基线 = 0.122）；去耦中位 28.033 mm（分母 51 对）；courtyard 631.752 / 8987.079 mm²
+  （只命中 32 / 58 个器件的 `SIZES`）。
+  - **升级影响**：只读 op，`effect:read`；**从不产生 exit 1**（量到了 → 0，缺输入 / 缺依赖 → 2），
+    所以把它挂进任何流水线都不会把「测量」读成「结论」。`examples/d1` 是退化输入 ⇒ 0 交叉是 0/0，
+    不是「完美布局」；这条由 `test/place-audit-gate.mjs` 专门断言。
+- **`--review` 可选挂载**：`fabcheck` / `verify` 可以附加一份评审，**不改变它们原有的结论与退出码**
+  （`test/review-gate.mjs` 把这条钉住）。
+  - **升级影响**：默认不挂；挂了也只多一段 `review` 字段，脚本里读 `exitCode` / `orderable` 的逻辑不受影响。
+- **`vendor/` 入包与纯净性闸门**：`package.json` 的 `files` 加 `vendor`（`review` 的运行时依赖），
+  `test/vendor-drift.mjs` 用 `MANIFEST.sha256`（每文件 sha256）+ `treeSha256` 钉住「被篡改就红」，
+  `UPSTREAM.json` 记 repo / tag / commit / LICENSE / 版权 / included-excluded 路径；`NOTICE.md` 补 MIT 归属段。
+  - **升级影响**：`npm pack` 体积从 1.12 MiB 涨到 3.68 MiB（vendor 5.3 MB 源文件是主因），
+    文件数从 394 涨到 790 —— 具体读数只在 [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)，不要抄。
+- **原理图排版自动选 A3 / A2 图幅**（`scripts/pipeline3.js` 的 `chooseSchematicPaper()`）：
+  按实测指标在 A4 / A3 / A2 三档里选，A2 只在 A3 已「挤」且 A2 明显更松时才用。
+  闸门只量**出货代码会选中的那一档**（与出货代码同源判据），不再把 A4 写死。
+  - **升级影响**：58 件级的设计会真的去改图幅（改图幅走 EDA，且不可逆）。**A2 是否被 EDA 接受尚未验证**；
+    改不成时按 `A2 → A3 → A4` 回退并写 `paperFallback` 日志，绝不静默变成「排不下」。
+- **机器可读的闸门编排**：`scripts/run-gates.mjs` 全跑 + 汇总 + 0/1/2 三分，
+  `scripts.test` 从 `&&` 短路改成一条编排命令。**现在共 47 道闸门**，由 `GATES` 清单定义。
+  - **升级影响**：以前 `&&` 链上第 2 道红就吞掉后面全部；现在每道都会跑并各自打印。
+    想看「只有哪几道红」不用再反复重跑。
+
+### 修复
+
+- **6 道原理图 / relayout 闸门量错了对象**（`sch-corpus-gate` / `sch-flag-anchor-gate` /
+  `sch-gap-gate` / `sch-paper-gate` / `sch-quality-gate` / `relayout-formfactor-gate`）：
+  它们把 A4（或 A4+A3）当「输出」量，而出货代码 2026-12-06 起已按指标升 A3 / A2 ——
+  于是闸门对「选 A2」这件事永远看不见。现在三档图框常量与判据都从源码抽，闸门与出货代码同源。
+  - **升级影响**：以前这些闸门的绿只说明「A4 上没问题」，不说明真出的那张图纸没问题；现在量的是真出的那张。
+- **dev-path-scan 的本机路径噪音**：功能级 0 处，历史级 95 处**逐条登记理由**（不是静默豁免）；
+  豁免表自带健康度检查，失效豁免会被列出来。
+  - **升级影响**：别人的克隆里不会因为作者机器路径炸；新增文件如果写了本机路径仍会红。
+- **`.gitignore` 把约 900 MB 视频中间产物挡在库外**：转台帧 / 一次录制的生产现场 /
+  逐次重切的中间件按「能不能一条命令重出」逐条点名，源头事实（`board.obj` / `materials.json` /
+  `textures/`）仍入库。
+  - **升级影响**：克隆体积显著变小；`git status` 不再被几百个可重跑帧刷屏。
+- **能力表补两条口径**：`capabilities.json` 加 `review_static_design_review` 与
+  `place_audit_proxy_metrics`（`pilot`），并注明「不是电气验证」「全是代理指标」。
+
+### 证据
+
+- `node cli/pcb.mjs census --settle 180` → `source=live`、
+  跑的是**本版提交里的** `scripts/fabcheck.js`（sha12 `FA5D001397BD`），as-of **2026-12-07T18:50:05+08:00**：
+  **237 个产物目录 → 174 个可下单（73.4 %）/ 63 个有阻断（26.6 %）/ 0 解析失败**。
+  危险方向分歧 **0 / 150**、悲观方向分歧 24 / 87（派生方式见 `docs/MEASUREMENTS.md`）。
+- `node test/cli-contract.mjs` → 25 项全过；`node test/plugin-harness.mjs` → 10 项全过；
+  `node test/mutants.mjs` → 16 / 16 命中（覆盖 15 / 72 = 20.8 %，自打印分母）。
+- `node cli/pcb.mjs review examples/d1` → 退出 0、`status=warn`、1 条 warning；
+  同一输入连跑两次 stdout 的 sha256_12 相同（`02DC81EF718F`，2026-12-07T17:58:34+08:00）。
+- `node cli/pcb.mjs place-audit out/AI_闭环步进驱动板_58pha76-20261207-162230` → 退出 0，
+  读数见上面「新增」条（as-of 2026-12-07T10:25:44.946Z）。
+- 全量 `npm test`：47 道闸门（`scripts/run-gates.mjs` 的 `GATES` 清单）。
+
+### 已知限制（本版未解）
+
+- **`review` 不是电气验证**：它不测短路 / 间距 / 连通性；`review` 退 0 不能把 `fabcheck` 的 1 改成 0。
+- **`place-audit` 全是代理指标**：交叉数不是布线成本，距离是器件中心→中心，courtyard 面积是碰撞盒近似的下界。
+- **A2 图幅是否被 EDA 接受未验证**：有 A2 → A3 → A4 回退并写日志，但没做过一次真实 A2 构建验收。
+- **没有任何一块板被制造过**；`build` 仍只支持 Windows + 嘉立创 EDA Pro 4.1.111。
+- 本版**仍不含**现场 EDA 构建验收（deferred，见 `docs/releases/`）。
+
 ## [v1.3.0] — 2026-12-05
 
 主题：**把「能跑」升级成「可交付」—— 能力状态页、数字单一权威、发布证据包、
@@ -43,9 +129,9 @@
   **先取 `SHA256SUMS.txt` 逐资产校验，通过才解包替换**；装完做版本对账（`list` 能跑、
   版本与校验和一致才算成功）；`PCB_AUTO_PRESERVE=1` 保留本地改动。
   `tools/pack-release.mjs` 打白名单包（确定性 ustar+gzip，零第三方依赖）。
-- **Agent Skill 包**：`.agents/skills/pcb-auto/`（入口 `.agents/skills/pcb-auto/SKILL.md` 97 行 + 5 个 references：
-  `contracts` / `pitfalls` / `gates` / `environments` / `examples`）。
-  任何支持 Agent Skills 的客户端可直接加载，不必先读 `AGENTS.md`（153 行）。
+- **Agent Skill 包**：`.agents/skills/pcb-auto/`（入口 `.agents/skills/pcb-auto/SKILL.md` + 5 个 references：
+  `contracts` / `pitfalls` / `gates` / `environments` / `examples`；行数随文档演进而变，别记）。
+  任何支持 Agent Skills 的客户端可直接加载，不必先读 `AGENTS.md`。
 - **`.github/workflows/release.yml`**：`push: tags: v*` 触发，先 `release-check` + `npm test`，
   再用 `if:` 条件挡住 draft / prerelease / 含 `-` 的 tag，最后附资产（tarball + `SHA256SUMS.txt`）。
 - **`.claude-plugin/marketplace.json`**：`install/install.mjs` 一直教用户
@@ -75,7 +161,7 @@
 
 ### 证据
 
-- `node cli/pcb.mjs census --settle 180` → `2026-12-05T17:04:17+08:00` / `source=live` /
+- `node cli/pcb.mjs census --settle 180` → `2026-12-07T18:50:05+08:00` / `source=live` /
   跑的是**本版提交里的** `scripts/fabcheck.js`（sha12 `30CBAC29A8FC`），快照已随本版入库：
   **159 目录 → 114 可打样（71.7 %）/ 45 有阻断（28.3 %）/ 0 解析错**。
   危险方向分歧 **0 / 106**、悲观方向分歧 8 / 53。（同日更早读数 156 → 158 → 159：新增的目录

@@ -1,0 +1,126 @@
+{
+  "generatedAt": "2026-12-06T10:42:08.211Z",
+  "plan": {
+    "ok": true,
+    "boardMm": {
+      "w": 29.972,
+      "h": 19.05
+    },
+    "outerMm": {
+      "w": 34.772,
+      "h": 23.85
+    },
+    "baseH": 16.6,
+    "lidH": 4,
+    "innerZMm": 14.6,
+    "maxCompH": 8.5,
+    "tallest": {
+      "des": "H1",
+      "footprint": "排针插件,P=2.54mm-黑色",
+      "hMm": 8.5,
+      "known": true
+    },
+    "usedFallback": false,
+    "post": {
+      "x": 11.486,
+      "y": 6.025
+    }
+  },
+  "formaProof": {
+    "ok": true,
+    "elapsed_ms": 25.365,
+    "parts": {
+      "base": {
+        "verts": 548,
+        "edges": 1638,
+        "faces": 1092,
+        "tris": 1092,
+        "euler": 2,
+        "genus": 0,
+        "watertight": true,
+        "consistent_winding": true,
+        "non_manifold_edges": 0,
+        "non_manifold_verts": 0,
+        "boundary_edges": 0,
+        "degenerate_faces": 0,
+        "nan_verts": 0,
+        "components": 1,
+        "signed_volume": 4889.493278036133,
+        "volume": 4889.493278036133,
+        "surface_area": 5304.385023385544,
+        "bbox_min": [
+          -17.386,
+          -11.925,
+          0
+        ],
+        "bbox_max": [
+          17.386,
+          11.925,
+          16.6
+        ],
+        "size": [
+          34.772,
+          23.85,
+          16.6
+        ],
+        "tags": {
+          "back": 2,
+          "bevel": 50,
+          "bottom": 274,
+          "front": 3,
+          "left": 3,
+          "right": 2,
+          "side": 536,
+          "top": 272
+        }
+      },
+      "lid": {
+        "verts": 40,
+        "edges": 114,
+        "faces": 76,
+        "tris": 76,
+        "euler": 2,
+        "genus": 0,
+        "watertight": true,
+        "consistent_winding": true,
+        "non_manifold_edges": 0,
+        "non_manifold_verts": 0,
+        "boundary_edges": 0,
+        "degenerate_faces": 0,
+        "nan_verts": 0,
+        "components": 1,
+        "signed_volume": 2244.385284412272,
+        "volume": 2244.385284412272,
+        "surface_area": 2235.00726990658,
+        "bbox_min": [
+          -17.386,
+          -11.925,
+          0
+        ],
+        "bbox_max": [
+          17.386,
+          11.925,
+          4
+        ],
+        "size": [
+          34.772,
+          23.85,
+          4
+        ],
+        "tags": {
+          "back": 4,
+          "bevel": 52,
+          "bottom": 26,
+          "front": 4,
+          "left": 4,
+          "right": 4,
+          "side": 24,
+          "top": 10
+        }
+      }
+    },
+    "diff": "+base (vol=4889.493); +lid (vol=2244.385)",
+    "warnings": [],
+    "text": "OK [25.36ms] parts=2 unit=mm\n- base: V=548 F=1092 WT=ok NM=0 B=0 g=0 vol=4889.493 bbox=[-17.39,-11.93,0.00]..[17.39,11.93,16.60] size=[34.77,23.85,16.60]\n  tags: back(2) bevel(50) bottom(274) front(3) left(3) right(2) side(536) top(272)\n- lid: V=40 F=76 WT=ok NM=0 B=0 g=0 vol=2244.385 bbox=[-17.39,-11.93,0.00]..[17.39,11.93,4.00] size=[34.77,23.85,4.00]\n  tags: back(4) bevel(52) bottom(26) front(4) left(4) right(4) side(24) top(10)\ndiff: +base (vol=4889.493); +lid (vol=2244.385)"
+  }
+}

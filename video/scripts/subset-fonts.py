@@ -36,9 +36,27 @@ def collect_chars() -> str:
         "src/**/*.jsx",
         "src/**/*.js",
         "src/data.json",
+        # PcbToSim（闭环片）的文案在 src/pts-beats.json（台词与画面标题），
+        # 屏幕上的出处/数字行在 src/pts-facts.json（由 pts-facts.mjs 从产物生成）。
+        # 这两处也是文案真源，不扫同样会静默变方框 —— 与 V11 的 timing.json 同一类。
+        "src/pts-beats.json",
+        "src/pts-facts.json",
         "public/v10/manifest.json",
         "public/v11/manifest.json",
         "public/voice_v11/timing.json",
+        # 总演示片（reel/Showcase）的文案有一部分不在 jsx 里，而在**数据**里：
+        #   reel/src/**            组件里的固定文案（kicker / 免责 / 章节号）
+        #   public/showcase/*.json modeling.json 的特征名（中文）、sim.json、run-receipt.json 的
+        #                          idea 原文（120 字中文）
+        #   public/replay/*.json   Agent 回放片的 idea / 阶段名
+        #   public/reel/*.json     板名、网络名
+        # 不扫这些 → 汉字静默变方框或静默回退到系统雅黑（渲染不报错）。
+        # 2026-11-30 实测缺「凸」「圆」（来自 modeling.plan[].feature），就是这条漏扫造成的。
+        "reel/src/**/*.jsx",
+        "reel/src/**/*.js",
+        "public/showcase/*.json",
+        "public/replay/*.json",
+        "public/reel/*.json",
     )
     for pattern in patterns:
         for path in glob.glob(os.path.join(BASE, pattern), recursive=True):

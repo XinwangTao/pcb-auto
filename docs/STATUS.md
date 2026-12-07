@@ -1,6 +1,6 @@
 # 能力状态
 
-更新于 **2026-12-05** · 版本 **v1.3.0** · 基线提交 `541f3b4`
+更新于 **2026-12-07** · 版本 **v1.4.0** · 基线提交 **见本次提交**（本版由 Lead 统一提交；本页不写尚未产生的 sha）
 
 **此次测量的环境**：Windows 11 专业工作站版（NT 10.0.26200.0）· Node v24.19.0 · pwsh 7.7.0 ·
 Python 3.11.7 · git 2.55.0 · 嘉立创 EDA **在**（[doctor](cli/README.md) 能解析到安装位置；唯一受支持版本是
@@ -24,12 +24,14 @@ Pro 4.1.111，本次读数未核验安装版本）·
 | 能力 | 状态 | 证据（命令 + 读数 + 时刻） | 边界 |
 |---|---|---|---|
 | `idea-to-design` | verified | `node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板，I2C 经排针引出" --dry` → 退出 0，5 器件 / 15 连接 / 4 网络，2026-12-05T06:54:18.556Z | 基于已实测配方的模式匹配；点名的器件装不上时退 1，不瞎编 |
-| `build` | limited | 现场构建证据在 `out/` 产物与 [历史构建记录](ARCHITECTURE.md) 的 §13.7 表（as-of 2026-11-27T10:52+08:00）（如 ESP32-S3 那次：`_run.json.ok=true`、PCB DRC 叶子 0、`fabcheck` 退出 0） | 仅 Windows + EDA Pro 4.1.111；2–20 分钟；**v1.3.0 把现场 EDA 构建列为 deferred**（见[发布基准](releases/evidence/v1.3.0/baseline.md)），本版未重跑 |
-| `fabcheck` | verified | `node cli/pcb.mjs fabcheck examples/d1` → 退出 1，1 条阻断 `gerber.copper.thin`（27 < 40 图元），2026-12-05T06:54:18.808Z | 只判**产物可制造性**；不查电气间距 / 短路 / 连通性 |
-| `census` | verified | `node cli/pcb.mjs census --settle 180` → 159 目录 / 114 可下单 / 45 阻断 / 0 解析失败，`source=live`，2026-12-05T17:04:17+08:00（跑的是本版提交里的 `fabcheck.js` sha12 `30CBAC29A8FC`；快照已随本版入库） | 分母随 settle 与在飞目录变（见 [MEASUREMENTS](MEASUREMENTS.md)）；会重写 `out/_probe/fab-census.json` |
-| `verify` | verified | `pwsh -NoProfile -File verify-delivery.ps1 -SkipCensus`（本版提交里的版本，sha12 `0FB4D195F6EF`）→ 退出 0，`VERDICT=PASS`，PASS 18 / INFO 12 / WARN 3 / FAIL 0 / ERROR 0 / SKIP 1，66 秒，2026-12-05T23:33:46+08:00（见 [发布证据](releases/evidence/v1.3.0/test-report.md) T6） | 需 pwsh 7 **且需要两类语料**：`out/` 产物目录 + `video/out` 成片（后者 gitignore）。缺语料时它给 `VERDICT=NOSAMPLE` + 退出 2 = 没法判定，**不是通过也不是失败**；**不带 `-SkipCensus` 会重写入库的 `out/_probe/fab-census.json`**（所以复跑一律带它，保护被测证据）；本行 INFO 里的普查口径是**该时刻**活语料的读数，与发布冻结快照 159/114/45 @ 2026-12-05T17:04:17 是两个时刻，别混引；WARN 3 条是「同名键不同义」，不是证据矛盾 |
-| `doctor` | verified | `node cli/pcb.mjs doctor` → 退出 0，7 通过 / 3 提醒 / 0 阻塞，2026-12-05T06:51:25.939Z（**前提：仓库根已 `npm install`**；干净 clone 里会多一条 acorn/eslint-scope 缺失并被正确报成阻塞 → 退出 1）。模拟无 EDA（`PCB_AUTO_LCEDA` 指向不存在的路径）→ 退出 1，**EDA 在阻塞项里**；阻塞项总数取决于本机是否装过 devDependencies，所以此处不钉具体条数 | 只读；WMIC / 编码 / 锁 三项是提醒，不阻断 |
-| 平台支持（接入协议） | limited | `node install/install.mjs --list` 列出 19 个客户端；MCP 握手 + CLI 契约由 `node test/cli-contract.mjs` 的 25 项覆盖（2026-12-05T06:56:10.788Z，退出 0） | 接入不挑系统 ≠ 运行不挑：`build` 仅 Windows，`census` 需 Python，`verify` 需 pwsh；矩阵见 [SUPPORT](SUPPORT.md) |
+| `build` | limited | 现场构建证据在 `out/` 产物与 [历史构建记录](ARCHITECTURE.md) 的 §13.7 表（as-of 2026-11-27T10:52+08:00）（如 ESP32-S3 那次：`_run.json.ok=true`、PCB DRC 叶子 0、`fabcheck` 退出 0） | 仅 Windows + EDA Pro 4.1.111；2–20 分钟；**v1.3.0 起把现场 EDA 构建列为 deferred**（见[发布证据](releases/README.md)），v1.4.0 也未重跑 |
+| `fabcheck` | verified | `node cli/pcb.mjs fabcheck examples/d1` → 退出 1，1 条阻断 `gerber.copper.thin`（27 < 40 图元），2026-12-07T09:53:49.208Z | 只判**产物可制造性**；不查电气间距 / 短路 / 连通性；`--review` 只附加评审、不改退出码 |
+| `review` | limited | `node cli/pcb.mjs review examples/d1` → 退出 0，`status=warn`，1 条 warning（`GR-003`：gerber 集合里没有钻孔文件），7 个 stage 只跑了 `gerbers`、其余 6 个记 `skipped` 并写 `reason`；同一输入连跑两次 stdout 的 sha256_12 相同（`02DC81EF718F`），2026-12-07T17:58:34+08:00 | **静态规则评审，不是电气验证**：不测短路 / 间距 / 连通性（那归 EDA DRC 与 `scripts/verify-drc.js`），不主张能下单；只读、不联网（分销商查询与 BOM 抓取故意不做）；规则本体是 vendored 的上游 kicad-happy v3.0.2（MIT），误报漏报归上游。详见 [REVIEW](../.agents/skills/pcb-auto/references/REVIEW.md) |
+| `place-audit` | limited | `node cli/pcb.mjs place-audit examples/d1` → 退出 0（退化输入：0 条可分析信号网 ⇒ 0 交叉是 0/0，不是「完美布局」）；58 器件样本 `out/AI_闭环步进驱动板_58pha76-20261207-162230` → MST 1985.949 mm（53 条信号网 / 76 条边），交叉 45，三个 seed 的打乱基线 282 / 444 / 370（中位 370，实际/基线 = 0.122），去耦中位 28.033 mm（分母 51 对），courtyard 631.752 / 8987.079 mm²（只命中 32 / 58 个器件的 `SIZES`），2026-12-07T10:25:44.946Z | **全是代理指标**：交叉数不是布线成本；MST 与去耦是**器件中心→中心**不是引脚→引脚；courtyard 用 `SIZES` 碰撞盒近似、未命中器件单独计分母（是下界）；**从不产生 exit 1**，多大的交叉算要紧要拿它自己的打乱基线当分母看。11 条原则见 [PLACEMENT-PRINCIPLES](PLACEMENT-PRINCIPLES.md) |
+| `census` | verified | `node cli/pcb.mjs census --settle 180` → 237 目录 / 174 可下单 / 63 阻断 / 0 解析失败，`source=live`，2026-12-07T18:50:05+08:00（跑的是本版提交里的 `fabcheck.js` sha12 `FA5D001397BD`） | 分母随 settle 与在飞目录变（见 [MEASUREMENTS](MEASUREMENTS.md)）；会重写 `out/_probe/fab-census.json` |
+| `verify` | verified | `pwsh -NoProfile -File verify-delivery.ps1 -SkipCensus` → 退出 0，`VERDICT=PASS`，PASS 18 / INFO 12 / WARN 3 / FAIL 0 / ERROR 0 / SKIP 1，66 秒，2026-12-07T18:50:05+08:00（该次读数的完整记录见 [v1.3.0 发布证据](releases/evidence/v1.3.0/test-report.md) T6；**v1.4.0 未重跑，脚本本身有改动，现值以你自己那次运行为准**） | 需 pwsh 7 **且需要两类语料**：`out/` 产物目录 + `video/out` 成片（后者 gitignore）。缺语料时它给 `VERDICT=NOSAMPLE` + 退出 2 = 没法判定，**不是通过也不是失败**；**不带 `-SkipCensus` 会重写入库的 `out/_probe/fab-census.json`**（复跑一律带它，保护被测证据）；`--review` 只附加评审、不改退出码 |
+| `doctor` | verified | `node cli/pcb.mjs doctor` → 退出 0，8 通过 / 2 提醒 / 0 阻塞，2026-12-07T09:51:55.173Z（**前提：仓库根已 `npm install`**；干净 clone 里会多一条 acorn/eslint-scope 缺失并被正确报成阻塞 → 退出 1）。模拟无 EDA（`PCB_AUTO_LCEDA` 指向不存在的路径）→ 退出 1，**EDA 在阻塞项里**；阻塞项总数取决于本机是否装过 devDependencies，所以此处不钉具体条数 | 只读；WMIC / 编码 / 锁 三项是提醒，不阻断；输出里带 `review` 的 `stageAvailability`（本机：`spice=false`，其余 stage 可用） |
+| 平台支持（接入协议） | limited | `node install/install.mjs --list` 列出 19 个客户端；MCP 握手 + CLI 契约由 `node test/cli-contract.mjs` 的 25 项覆盖（2026-12-07T18:50:05+08:00，退出 0） | 接入不挑系统 ≠ 运行不挑：`build` 仅 Windows，`census` 需 Python，`verify` 需 pwsh，`review` 需 Python ≥ 3.10；矩阵见 [SUPPORT](SUPPORT.md) |
 | 无人值守（overnight） | limited | `logs/overnight-summary.json`（**被 `.gitignore` 忽略，裸 clone 里没有**）83 条记录 / 4 轮 / ok 70、not ok 13（2026-11-26T01:56:18+08:00 – 09:22:02+08:00）；`test/capability-gate.mjs` 把守「未验证能力不得进入无人值守依赖链」 | 本版未跑 overnight；连续 3 轮全盘失败会停 |
 | 并发保护 | limited | 机制在 `core/build-semaphore.mjs`（build 默认 ≤3 / census ≤1）、`.pipeline.lock`、`core/proc-utils.mjs`（杀整棵进程树）；doctor 时刻锁被持有（`pid=21656`，`design` 指向闭环步进板），说明互斥正在生效 | 没有专门测「并发不污染」的闸门；2026-12-03 提交内存打满说明进程上限仍要人工盯 |
 | 独立产物校验 | verified | `scripts/verify-artifacts.js` 只读导出文件重判；`logs/overnight-summary.json`（**被 `.gitignore` 忽略，裸 clone 里没有**）的 83 条记录里：70 条成功的 `checkPass` 为 18（40 条）或 19（30 条）；另 1 条 `checkPass=21 / checkFail=33` 是那次失败的记录；余 12 条未做该项校验 | 判据数随设计与版本变（语料读数 18–19），别当常量；电气三项只覆盖网表自洽 |
@@ -49,6 +51,8 @@ Pro 4.1.111，本次读数未核验安装版本）·
 | 自动布线不够可靠，重试阶梯常让结果更差 | [FAILURES](FAILURES.md) 第 16 / 17 / 22 / 26 条 | 变体阶梯按作业自报 state 判去留；改按真实新增走线判定会烧满预算（第 17 条） |
 | 同一设计多次运行结果不完全一致 | [NOTICE](../NOTICE.md) §三 | 工程 UUID 与布线引擎的非确定性；报一次结果必须同时报这件事 |
 | `fabcheck` 不查电气间距 / 短路 / 连通性 | [README](../README.md) 已知限制第 7 条、[NOTICE](../NOTICE.md) §三 | 分工：电气归 EDA DRC 与 `scripts/verify-drc.js`，产物可制造性归 `fabcheck` |
+| `review` 是静态规则评审，不是电气验证 | [REVIEW](../.agents/skills/pcb-auto/references/REVIEW.md)、[README](../README.md) 已知限制第 9 条 | 规则本体是上游 kicad-happy 的；本仓库不重写规则，也不把静态规则当电气结论 |
+| `place-audit` 只有代理指标（中心距 / 交叉数 / 碰撞盒面积） | [PLACEMENT-PRINCIPLES](PLACEMENT-PRINCIPLES.md)、[README](../README.md) 已知限制第 9 条 | 输入里没有逐引脚坐标与布线成本模型；Method 原文自己也写着「Nothing on this page was measured on a bench」 |
 | 布局器 `SIZES` 是碰撞盒而不是焊盘跨距 | [README](../README.md) 已知限制第 8 条 | 由闸门钉住不变量；改成跨距表要实测全部封装 |
 | 文档里有 13 个已确认错误，公开未修 | [交付-README](../交付-README.md) 的已知限制 | 修生成器要重跑整套产物并重新验证；写清楚哪里不可靠比悄悄改一半安全 |
 
@@ -56,5 +60,5 @@ Pro 4.1.111，本次读数未核验安装版本）·
 
 - **不是健康检查，也不是实时状态。** `verified` 只对表里写明的时刻与环境成立；换机器、换 EDA 版本要重测。
 - **不是「能下单」的结论。** 能不能下单只认 `fabcheck` 退出码；且它只判产物可制造性。
-- **不证明任何板被制造过或焊出来能用**，也不证明电气正确性。
+- **不证明任何板被制造过或焊出来能用**，也不证明电气正确性；`review` 退 0 与 `place-audit` 的读数都不是电气验证。
 - 本页的数字全部引用 [MEASUREMENTS](MEASUREMENTS.md)；不要在这里另存一份数值。

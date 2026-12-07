@@ -21,8 +21,8 @@
 
 ## Thirty-second verdict
 
-- ✅ **You can use it to**: compile one Chinese sentence into a design JSON (deterministic: same sentence → identical bytes); check offline whether a product directory can be ordered; recompute the orderable rate over the whole corpus. The first two need only Node ≥ 18.17 and run on macOS / Linux / CI; `census` additionally needs Python 3.
-- ⚠️ **It cannot, today**: draw a new board without Windows + 嘉立创 EDA Pro 4.1.111; support any EDA other than LCEDA; prove electrical correctness itself (that belongs to EDA DRC plus independent review).
+- ✅ **You can use it to**: compile one Chinese sentence into a design JSON (deterministic: same sentence → identical bytes); check offline whether a product directory can be ordered; recompute the orderable rate over the whole corpus; run an outside-rules static review over a product directory; measure a few placement-quality proxies. `idea-to-design` / `fabcheck` / `review` / `place-audit` need only Node ≥ 18.17 (`review` also Python ≥ 3.10) and run on macOS / Linux / CI; `census` additionally needs Python 3.
+- ⚠️ **It cannot, today**: draw a new board without Windows + 嘉立创 EDA Pro 4.1.111; support any EDA other than LCEDA; prove electrical correctness itself (that belongs to EDA DRC plus independent review — `review` is a static rule review, not electrical validation, and `place-audit` is a proxy metric, not routing cost).
 - 🚫 **It explicitly does not claim**: no board here has ever been manufactured or electrically validated; no star counts, download counts or user testimonials. Per-capability status: [docs/STATUS.md](docs/STATUS.md); boundaries: [docs/FEATURES.md](docs/FEATURES.md).
 
 ## ▶ Demo: ESP32-S3 wireless microphone board
@@ -34,11 +34,11 @@
 > **No frame is an animation mock-up**: every frame shows real geometry on a real LCEDA Pro canvas — the pipeline calls EDA's own `getCurrentRenderedAreaImage()` at 9 milestones (schematic wiring → PCB import → auto-layout → copper pour → auto-routing → final), and all 11 segments live in [`video/public/v7/real/`](video/public/v7/real/) where `manifest.json` traces each one back to an exact run.
 > **It is not a screen recording either**: these are canvas frames rendered by EDA itself; the 6 genuine gdigrab desktop recordings are elsewhere in [`video/public/real/`](video/public/real/). I conflated the two once — see [video/README.md](video/README.md) for the itemised comparison.
 
-## Try it: six commands, `doctor` first
+## Try it: `doctor` first
 
 ```bash
 node cli/pcb.mjs doctor                   # read-only self-check: 0 ready / 1 blocked / 2 could not test (run this first on a new machine)
-node cli/pcb.mjs list                     # self-describing table of the 6 operations (args / exit codes / access metadata)
+node cli/pcb.mjs list                     # self-describing table of every operation (args / exit codes / access metadata)
 node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板，I2C 经排针引出" --dry
 node cli/pcb.mjs fabcheck examples/d1     # the exit code is the answer (sample board exits 1 on purpose: gerber.copper.thin 27 < 40 primitives)
 node cli/pcb.mjs census --settle 180      # orderable rate over the whole corpus, ~20 s
@@ -56,7 +56,7 @@ node cli/pcb.mjs build designs/d1-sht30.json   # Windows + EDA Pro 4.1.111 only,
 | **DSH plugin** (Cordis bundle) | [`plugin/`](plugin/) | `node test/plugin-harness.mjs` → **0** |
 | **Claude Code plugin + Skill pack** | [`.claude-plugin/`](.claude-plugin/), [`.agents/skills/pcb-auto/SKILL.md`](.agents/skills/pcb-auto/SKILL.md) | `claude plugin validate .claude-plugin/marketplace.json` → **0** |
 
-All 6 operations live in exactly one file ([core/ops.mjs](core/ops.mjs), the `OPS` table); `list` / `describe` / MCP `tools/list` are generated from it, so there is no "docs say A, plugin does B". Print the 19 client configurations with `node install/install.mjs --list` (prints only, writes nothing by default); full matrix and verification levels: [docs/AGENT-ENTRY.md](docs/AGENT-ENTRY.md) and [docs/SUPPORT.md](docs/SUPPORT.md).
+All operations live in exactly one file ([core/ops.mjs](core/ops.mjs), the `OPS` table); `list` / `describe` / MCP `tools/list` are generated from it, so there is no "docs say A, plugin does B". Print the 19 client configurations with `node install/install.mjs --list` (prints only, writes nothing by default); full matrix and verification levels: [docs/AGENT-ENTRY.md](docs/AGENT-ENTRY.md) and [docs/SUPPORT.md](docs/SUPPORT.md).
 
 **"Works with any platform" describes the access protocol, not runtime dependencies.** MCP and CLI are protocols, not platforms — any MCP 2025-06-18 client works today; drawing a board still needs Windows + EDA.
 
@@ -76,6 +76,37 @@ All 6 operations live in exactly one file ([core/ops.mjs](core/ops.mjs), the `OP
 
 This check caught a defect the pipeline could not see: at a 200×200 outline the pipeline reported `ok=True / DRC=0`, but at 2194×1675 the bottom-layer copper contained **only 9 primitives** — essentially no copper. Trusting the self-report would have shipped an empty board. It now triggers a self-healing retry and passes at 3291×2512.
 
+## Two new capabilities (v1.4.0): static review and placement proxies
+
+**`review` — an outside-rules static review, read-only.** Uses the vendored [kicad-happy](vendor/kicad-happy/UPSTREAM.json) v3.0.2 (MIT, upstream included verbatim; `test/vendor-drift.mjs` pins byte-for-byte integrity) to run rule checks over the Gerbers / schematic / layout found in a directory. It answers "what do **those static rules** see in these artifacts".
+
+```bash
+node cli/pcb.mjs review examples/d1              # exit 0: one warning (no drill file in the gerber set)
+node cli/pcb.mjs fabcheck examples/d1 --review   # attaches a review; fabcheck's verdict and exit code are unchanged
+```
+
+**Boundary**: it is a **static rule review, not electrical validation** — it does not test shorts / clearance / connectivity (those belong to EDA DRC and [`scripts/verify-drc.js`](scripts/verify-drc.js)), does not claim "orderable", and certainly not "manufactured". A `review` exit 0 cannot turn a `fabcheck` 1 into 0, and vice versa. The rules themselves are upstream's, so false positives / negatives belong to upstream. Usage and the three exit states: [`.agents/skills/pcb-auto/references/REVIEW.md`](.agents/skills/pcb-auto/references/REVIEW.md).
+
+**`place-audit` — placement-quality proxies, read-only, does not judge good or bad.** From `PnP.csv` part centres, the `Gerber.zip` outline, the netlist and the `SIZES` table it computes: ratsnest MST length, crossing count (with a shuffled-parts baseline as the denominator), decoupling distances, courtyard fill ratio.
+
+```bash
+node cli/pcb.mjs place-audit examples/d1         # degenerate input: one part, all nets are power ⇒ 0 crossings is 0/0, not a "perfect layout"
+```
+
+**Boundary**: these are **all proxy metrics**. The crossing count only says "how tangled this picture is", **not routing cost** (on a four-layer board a crossing usually becomes a via, not a detour); MST and decoupling distances use **part centres**, not pin-to-pin; courtyard area approximates with the `SIZES` collision box, and parts it cannot match are counted separately in the denominator (a lower bound, not the full area). It **never produces exit 1**: measured → 0, missing input / missing dependency → 2. How large a crossing count matters must be read against its own shuffled baseline. How each of Note 74's 11 principles lands — and which parts are **not measured** — is in [docs/PLACEMENT-PRINCIPLES.md](docs/PLACEMENT-PRINCIPLES.md).
+
+> **To run the checks / gates yourself, use `git clone`, not the Release `.tgz`.**
+> The release package follows a whitelist (`tools/pack-release.mjs`) and **deliberately excludes `test/`** —
+> it ships only what is needed to run. So inside the `.tgz`, `npm test` (47 gates), `npm run release-check`,
+> `npm run mutants` and similar scripts fail with `MODULE_NOT_FOUND` (see `INSTALL-NOTE.md` in the
+> package); **that is not a broken install**. The package suits "I only want to drive the CLI / MCP / plugin";
+> recomputing, verifying gates and checking evidence consistency all need a clone:
+>
+> ```bash
+> git clone https://github.com/XinwangTao/pcb-auto.git && cd pcb-auto
+> npm install && npm test        # 47 gates
+> ```
+
 ## Electrical sanity checks (items 15–17 of the 17)
 
 **Complete artifacts plus zero DRC violations still can be a scrap board.** The criteria read only `Netlist.json` (**not** the design file, **not** the pipeline's self-report): a ground net with ≥2 connection points, every power net ≥2, every signal net ≥2 (1 = dangling half-net), and any multi-pin IC that has power but no ground → suspected footprint mapping error.
@@ -89,20 +120,21 @@ The point: the first 14 items cross-check "design intent vs artifacts", and agre
 
 ## Numbers: maintained only in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)
 
-Headline (as-of **2026-12-05T17:04:17+08:00**, `census --settle 180`, `source=live`, produced by this release's `scripts/fabcheck.js` sha12 `30CBAC29A8FC`): **159 settled product directories → 114 orderable (71.7 %)**, 45 blocked (28.3 %), 0 parse errors. Recompute: `node cli/pcb.mjs census --settle 180`.
+Headline (as-of **2026-12-07T18:50:05+08:00**, `census --settle 180`, `source=live`, produced by this release's `scripts/fabcheck.js` sha12 `FA5D001397BD`): **237 settled product directories → 174 orderable (73.4 %)**, 63 blocked (26.6 %), 0 parse errors. Recompute: `node cli/pcb.mjs census --settle 180`.
 
 For a number to mean anything it needs three things together: **denominator, settle window, as-of** — the same `out/` yields three different, all-legitimate directory counts under settle 0 / 180 / live scan. **Orderability is only ever `fabcheck`'s exit code, never `_run.json.ok`**: the latter answers "did the pipeline finish", which is a different question.
 
 ## Honest limitations
 
 1. **No board produced here has ever been manufactured.** Every "orderable" claim is a statement about files, not about a working circuit.
-2. **`build` is Windows only** and requires 嘉立创 EDA Pro **4.1.111**. The other 5 operations are cross-platform, but they only cover design / check / statistics — they cannot draw a new board.
+2. **`build` is Windows only** and requires 嘉立创 EDA Pro **4.1.111**. The other operations are cross-platform, but they only cover design / check / statistics — they cannot draw a new board.
 3. **One EDA vendor only** — LCEDA (嘉立创 EDA), not KiCad / Altium / Eagle.
 4. **The autorouter is not reliable enough to trust blind**: the retry ladder (larger board frame each time) **often makes DRC worse** — one design went from 1 DRC group to 2 with SMD-pad violations rising from 1 to 46. Per-board readings and denominators: [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
 5. **Thirteen confirmed documentation errors are disclosed, not silently fixed** — listed verbatim in `交付-README.md` under 已知限制, with the reasoning.
 6. This repository asserts **no** star counts, download counts, or user testimonials.
 7. **Electrical criteria are not inside `fabcheck`.** This is a **scope statement, not a regret**: electrical clearance / shorts / netlist connectivity belong to EDA's own DRC and the independent recheck in [`scripts/verify-drc.js`](scripts/verify-drc.js) (which rebuilds copper pours in a fresh headless session); artifact manufacturability (layers / holes / rails / scale / outline / coordinate legality) belongs to `fabcheck`; **orderability = the conjunction of the two**. `fabcheck` output always carries a `scope.electrical` field stating it does not check those three things — **so its `PASS` must not be read as "no shorts"**. Conversely, if the pipeline's self-reported DRC still has leaves, `fabcheck` now blocks it (`drc.leaves.open`; one-way: only "present" vetoes, never "absent" endorses).
 8. **The placer's size table is a collision box, not a pad span**: `SIZES` in [`scripts/relayout.mjs`](scripts/relayout.mjs) must be ≥ the measured copper extent (and cover the body too); the invariant is pinned by a gate.
+9. **`review` is a static rule review, not electrical validation; `place-audit` is a proxy metric, not routing cost.** Neither produces an "orderable" verdict, and neither changes `fabcheck`'s exit code. The rules belong to upstream kicad-happy; the gauges do not judge good or bad.
 
 ## Concurrency protection: in-process semaphore + global lock + whole process tree
 
@@ -120,22 +152,22 @@ Every `run-all.ps1` shares one EDA headless session, so **concurrent runs contam
 - **Numbers →** [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) (single authority, with denominator / settle / as-of); **status →** [docs/STATUS.md](docs/STATUS.md) (five-state vocabulary; `not-run` is not a pass); **contracts →** [docs/cli/README.md](docs/cli/README.md) (arguments / exit codes / examples).
 - Architecture and runtime details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); why it claims to be better and where it is worse: [docs/WHY.md](docs/WHY.md); how the LCEDA CLI was reverse-engineered into something programmable: [docs/REVERSE-NOTES.md](docs/REVERSE-NOTES.md); offline API dump: [api/](api/) (584 types / 108 callable classes / 793 methods).
 
-## What's in v1.3.0
+## What's in v1.4.0
 
-- **`describe`**: `node cli/pcb.mjs describe <op>` prints one operation's full contract (`--human` adds copyable examples).
-- **Access metadata**: each op carries `effect` / `needsEda` / `needs` / `exitCodes` / `idempotent`, driving `list` / `describe` and MCP `readOnlyHint`.
-- **Structured error envelope**: `{"ok":false,"error":{code,message,detail},"nextAction"}`, stable enum `BAD_ARGS` / `UNKNOWN_OP` / `MISSING_INPUT` / `ENV_MISSING` / `NOT_A_DIR`.
-- **Release evidence pack**: `docs/releases/evidence/v1.3.0/` (four files); `tools/release-check.mjs` verifies hashes and independent review mechanically.
-- **One-click install**: `install/install.ps1` / `install/install.sh` — verify `SHA256SUMS.txt` first, only then unpack and replace.
-- **Skill pack**: `.agents/skills/pcb-auto/` (entry point + 5 references) for any client that supports Agent Skills.
+- **`review`**: runs the vendored kicad-happy v3.0.2 (MIT) static rule review over artifacts / a project directory; read-only and byte-deterministic (same input, byte-identical stdout twice, pinned by `test/review-gate.mjs`).
+- **`place-audit`**: placement-quality proxies (MST length / crossing count with a shuffled baseline / decoupling distances / fill ratio). It measures; it does not judge.
+- **`--review` opt-in attachment**: `fabcheck` / `verify` can attach a review **without changing their verdict or exit code**.
+- **Automatic A3/A2 schematic sheet selection**: picks one of A4 / A3 / A2 from measured metrics (`chooseSchematicPaper()`, shared with 4 schematic gates); **whether the EDA accepts A2 is not verified yet**, and a failure falls back A2 → A3 → A4 with a log line.
+- **6 schematic / relayout gates** now measure **the sheet the shipping code actually selects** instead of hard-coding A4.
+- **47 gates** run and aggregate through `scripts/run-gates.mjs` (no more `&&` short-circuit, so one red gate cannot swallow the rest).
 
-Details in [CHANGELOG.md](CHANGELOG.md) and [docs/releases/README.md](docs/releases/README.md). This release **does not** include live EDA build acceptance (deferred).
+Details in [CHANGELOG.md](CHANGELOG.md) and [docs/releases/README.md](docs/releases/README.md). This release **still does not** include live EDA build acceptance (deferred).
 
 ## Next steps
 
 1. More design types (buttons, regulators, more I2C parts); headers / connectors are mostly community-uploaded parts and need manual review before ordering.
 2. **Have a board actually manufactured and electrically validated** — the only way to overturn "no board has been manufactured"; until then every "orderable" claim is file-level.
-3. Complete the live-build acceptance deferred in this release (see [docs/releases/evidence/v1.3.0/baseline.md](docs/releases/evidence/v1.3.0/baseline.md)).
+3. Complete the live-build acceptance deferred in this release (see [docs/releases/README.md](docs/releases/README.md)).
 
 ## Repo size (read this if the clone looks big)
 

@@ -89,6 +89,10 @@ const RELEASE_ROOT_FILES = [
 // 整目录收录（只排除状态副本/缓存，见 EXCLUDE）
 const RELEASE_DIRS = [
   'core', 'cli', 'mcp', 'plugin', 'install', 'tools', '.claude-plugin',
+  // vendor/ 是 `review` 的运行时依赖（vendored kicad-happy 的 Python 脚本 + SKILL.md）。
+  // 不收它 = 发出去的包里 review 一定 ENOENT；而 core/kicad-runner.mjs 在 core/ 里，
+  // 已经随 core 整目录收录（这里显式记一笔，免得以后有人把它挪出去）。
+  'vendor',
 ]
 // 目录但只收特定扩展名
 //
@@ -124,6 +128,11 @@ const MUST_HAVE = [
   'cli/pcb.mjs',
   'mcp/server.mjs',
   'core/ops.mjs',
+  // review 的实现层与它所依赖的 vendored 树：缺一个，`review` 就是「装上了但跑不了」。
+  'core/kicad-runner.mjs',
+  'vendor/kicad-happy/UPSTREAM.json',
+  'vendor/kicad-happy/MANIFEST.sha256',
+  'vendor/kicad-happy/skills/kicad/scripts/analyze_gerbers.py',
   'scripts/fabcheck.js',
   'scripts/idea2design.js',
   'install/install.mjs',
@@ -403,4 +412,4 @@ console.log(`[pack-release]   sha256:  ${sha256}`)
 console.log(`[pack-release]   sums:    ${sumsPath}`)
 console.log(`[pack-release]   as-of:   ${generated}`)
 for (const w of warnings) console.log(`[pack-release]   WARN ${w}`)
-console.log(`[pack-release] OK — 自检：系统 tar 读回 ${listedSet.size}/${entries.length} 条，package.json + 6 个 op 入口齐全`)
+console.log(`[pack-release] OK — 自检：系统 tar 读回 ${listedSet.size}/${entries.length} 条，package.json + 各 op 入口齐全（含 review 的 vendor 树）`)

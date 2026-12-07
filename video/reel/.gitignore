@@ -1,0 +1,6 @@
+# 渲染中间物与成片：都能从 `video/public/reel/*.json` 一条命令重跑出来，
+# 所以不入库（和 `/video/out/` 同一条规矩）。
+out/
+
+# 一次性的度量脚本（`--out` 指向这里的临时 JSON）
+*.tmp.json

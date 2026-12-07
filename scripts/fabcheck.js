@@ -34,6 +34,71 @@ const COPPER_LAYERS = ['GTL', 'GBL', 'GTS', 'GBS', 'GTP'];
 const SILK_LAYERS = ['GTO', 'GBO'];
 const EPS_MM = 0.02;   // 坐标容差（Gerber 4.5 格式 + 线宽中心线取整）
 
+/* ============================ 修复指引 ============================ */
+/**
+ * 每条阻断项附带「下一步该动哪里」。
+ *
+ * ## 为什么需要它
+ *
+ * 原来的输出只说「什么地方不对」，不说「该改什么」。对人是够的，对**自动修复**
+ * 不够：无人值守循环里，一个只会说「板框未闭合」的闸门只能让人工介入，
+ * 或者让 agent 去猜 —— 猜错的代价是重跑一次 90~300 秒的流水线。
+ *
+ * 实测来源（2026-12-05，反推 heypcb.ai）：它的 `fabReadiness.text` 是
+ * `BLOCKER: <问题> … FIX: <工具 + 参数>` 的形状，agent 因此能自己收敛。
+ * 本表把同样的形状补进 `fabcheck` 的 JSON 输出（`blockers[].fix`）。
+ *
+ * ## 使用方式
+ *
+ * 只读地附加在**输出**上，不参与任何判定：
+ *   - 不改 `verdict` / `exit`（阻断还是阻断，一条都不会因为「有修复指引」而放过）
+ *   - 不改 `summary.line`（下游有按它解析的消费者）
+ *   - 表里没有的 id 就不加这个字段（向后兼容：旧消费者看不出差别）
+ *
+ * 约定：`fix` 只有两种形状 ——
+ *   1. 改人工/流水线参数（哪个脚本、哪个参数）
+ *   2. 改设计（`designs/*.json` 的哪个字段）
+ * 刻意不写「再试一次」：重试阶梯在本仓库实测**会让结果变差**（AGENTS.md 记着这条）。
+ */
+const FIX = {
+  'file.missing': '流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。',
+  'file.empty': '文件是 0 字节 —— 通常是导出中途被杀或磁盘满，不是格式问题。重跑该 run，先看 _run.json 的耗时与退出码。',
+  'file.magic': '文件头不对。Gerber 应为 %PDF/RS-274X 开头、zip 应为 PK：多半是导出器写错了扩展名，查 scripts/verify-artifacts.js 的产物归一化。',
+  'drc.leaves.open': '流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。',
+  'gerber.zip.invalid': 'Gerber.zip 解不开或为空。查导出段是否在压缩前就已失败（run-all.ps1 的 cam 步骤），别在这里改解析器。',
+  'gerber.layer.missing': '缺整层。查 designs/<d>.json 的层设置与导出模板；JLCPCB 2 层板至少要 GTL/GBL/GTS/GBS/GTO/GBO/GTP/GKO。',
+  'gerber.outline.empty': 'GKO 层没有任何坐标 —— 板框没画出来。查 designs/<d>.json 的 boardWidth/boardHeight 是否为正，以及流水线的板框步骤。',
+  'gerber.outline.d01': '板框段数不足，形状没成形。多半是板框被写成单点或断线；查流水线生成板框的代码路径。',
+  'gerber.outline.closed': '板框未闭合，板厂无法铣外形。查 designs/<d>.json 的板框定义是否为完整闭合多边形（矩形四角都要有段）。',
+  'gerber.coord.outside': '图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。',
+  'antenna.keepout.box': '_antennaKeepout 盒子倒置或非数。修 designs/<d>.json 的 _antennaKeepout（x0<x1、y0<y1、全为数字）。',
+  'antenna.keepout.unmeasured': '铜层无 D01 线段，净空带没法量。这条不是「通过」—— 先解决「铜层为空」，再看净空。',
+  'antenna.keepout.copper': '天线净空带里有铜（走线/铺铜/焊盘）。改布局把该区域清空，或用 keepout 禁止铺铜进入。',
+  'gerber.copper.empty': '顶层铜 0 图元 = 板上没铜。查布线是否根本没跑，或导出时漏了铜层。',
+  'gerber.traces.empty': '只有焊盘没有走线 = 未布线。查 DRC/路由阶段的退出码；未布线的板不该走到导出。',
+  'gerber.copper.thin': '总铜图元过少，疑似零铜/近零铜。这条在历史上抓到过「DRC=0 但底层仅 9 图元」的空板，别当误报。',
+  'drill.empty': '有钻孔文件但零个孔。查导出模板是否包含钻孔，以及板上有无通孔/过孔。',
+  'drill.tool.missing': '孔坐标没有有效刀具定义，孔打不出来。查 NC 文件的 T 定义段是否完整（导出器问题，不是设计问题）。',
+  'drill.outside': '孔落到板框外。查布局与过孔位置：node scripts/audit-placement.mjs；槽按两个端点都要在框内判。',
+  'drill.parse': 'NC 钻孔解析失败。先确认文件确实是 Excellon；解析器崩了会归到这条，别直接改设计。',
+  'bom.parse': 'BOM.xlsx 不是嘉立创模板或缺 Designator 表头。查导出模板，并确认 openpyxl 能读到（scripts/verify-artifacts.js 里也有同类判断）。',
+  'bom.empty': 'BOM 没有任何位号。查导出是否在读空的 Netlist，或模板列名不匹配。',
+  'bom.duplicate': '同一位号在 BOM 出现多次，装配会重复贴。查 designs/<d>.json 是否给了重复 des。',
+  'pnp.header': 'PnP 缺 Designator/Mid X/Mid Y 列。查导出模板的列名映射。',
+  'pnp.nan': '坐标不是数字（空值/单位混入）。查导出是否把带单位的字符串写进了坐标列。',
+  'pnp.outside': '器件中心在板框外，贴不上。改布局：node scripts/audit-placement.mjs；或先缩布局再缩板框（不能反过来）。',
+  'pnp.overlap': '两个器件坐标完全重合。查布局是否把器件叠放；改 designs/<d>.json 或跑 relayout。',
+  'pnp.parse': 'PnP 解析失败。先确认是 CSV 不是 xlsx（file.magic 会先拦），再看分隔符/编码。',
+  'netlist.parse': 'Netlist.json 解析失败。查导出是否写出了非法 JSON；这条会阻断后续所有网表比对。',
+  'bom.pnp.missing': 'BOM 有但 PnP 没有 = 这些器件不会贴片。查两者是否来自同一次导出（一次 run 内必须同源）。',
+  'pnp.bom.missing': 'PnP 有但 BOM 没有 = 没料可贴。同上：查是否同源导出。',
+  'gerber.mask.top.empty': '顶层阻焊 0 图元 = 焊盘全被盖油，焊不上。查导出是否漏了 GTS。',
+  'gerber.silk.top.empty': '顶层丝印 0 图元 = 位号/极性不可辨认。查导出是否漏了 GTO。',
+  'gerber.mask.bottom.empty': '有底面器件但底层阻焊为空。查导出是否漏了 GBS。',
+  'gerber.silk.bottom.empty': '有底面器件但底层丝印为空。查导出是否漏了 GBO。',
+  'pdf.pages': 'Board.pdf 没有页面对象。查 PDF 导出（多半是打印时无内容或直接写坏了文件）。',
+};
+
 /* ============================ ZIP（只读 + 只存写） ============================ */
 
 const CRC_TABLE = (() => {
@@ -988,7 +1053,9 @@ function check(dir, opts) {
         ? `不能下单：${blockers.length} 项阻断 / ${warns.length} 项警告`
         : `可打样：0 阻断 / ${warns.length} 项警告 / ${notes.length} 项说明`,
     },
-    blockers,
+    // 只附加 `fix`，不新增/删除条目，不改 verdict/exit。
+    // 表里没有的 id 原样输出（旧消费者看不出差别）。
+    blockers: blockers.map((b) => (FIX[b.id] ? { ...b, fix: FIX[b.id] } : b)),
     warnings: warns,
     notes,
     passes,

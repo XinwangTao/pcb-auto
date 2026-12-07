@@ -15,6 +15,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { killTree, spawnTree } from './proc-utils.mjs'
 import { buildLimiter, censusLimiter, limiterStats } from './build-semaphore.mjs'
+import { probeReview, runReview } from './kicad-runner.mjs'
+import { exitCodeFor as placeExitCode, placeAudit } from './place-audit.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 /** 仓库自身的位置：`core/` 的上一级。版本号只从这里读，不受 `PCB_AUTO_ROOT` 影响。 */
@@ -566,17 +568,144 @@ export async function build(args, opt = {}) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 操作 3：目录 → 能不能下单（唯一的可下单权威）
+// 操作 3：静态评审（vendored kicad-happy；只读）
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** review 信封的 schema 版本。改了字段语义就要升它 —— 调用方按它分支。 */
+export const REVIEW_SCHEMA_VERSION = '1.0'
+
+/**
+ * `--stages` 解析：`"gerbers,pcb"` → `['gerbers','pcb']`。
+ *
+ * 返回 `null` = 没给（走默认 stage 集），返回 `[]` = 给了但内容为空（调用错误）。
+ * 这两种情况**不能**合并成一个空数组：前者是「没点名」，后者是「点名了空集合」。
+ *
+ * @param {unknown} raw
+ * @returns {string[]|null}
+ */
+function parseStages(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null
+  return raw.split(',').map((s) => s.trim()).filter(Boolean)
+}
+
+/** 构造 review 的 exit 2 信封：与成功信封同形（有 asOf、无 at）。
+ *
+ * 为什么不直接用 invocationError：它会带一个 wall-clock `at`。review 的**成功**信封
+ * 只有 `asOf`（输入文件的时刻），因为要满足「同一输入两次 stdout 逐字节相同」；
+ * 如果失败信封带 now()，同一类结果就会有两种时间字段，调用方得先判断类型再读时间。
+ */
+function reviewInvocationError(code, message, detail, nextAction) {
+  const env = invocationError(code, message, detail, nextAction)
+  delete env.at
+  return env
+}
+
+/**
+ * `review` 操作的实现（信封由本函数拼，stage 执行在 `core/kicad-runner.mjs`）。
+ *
+ * 退出码：0 所有执行的 stage 完成且没有 error 级发现（warning 允许）；
+ *         1 有 error 级发现，或 `--strict` 下 warning>0，或有 stage 失败；
+ *         2 环境/输入问题（缺 Python、目标目录不存在、显式点名的 stage 跑不起来）。
+ *
+ * @param {{dir?: string, stages?: string, strict?: boolean, online?: boolean}} args
+ * @param {{signal?: AbortSignal, root?: string, timeoutMs?: number}} [opt]
+ */
+export async function review(args = {}, opt = {}) {
+  const root = opt.root || ROOT
+  const envelope = (body) => ({ op: 'review', schemaVersion: REVIEW_SCHEMA_VERSION, ...body })
+  const bad = (code, message, detail, nextAction, target) => envelope({
+    ...reviewInvocationError(code, message, detail, nextAction),
+    status: 'error',
+    target: target || (typeof args.dir === 'string' ? args.dir : ''),
+    asOf: null,
+    summary: { stagesRequested: 0, stagesRun: 0, stagesSkipped: 0, stagesFailed: 0, findings: 0, errors: 0, warnings: 0, infos: 0 },
+    findings: [], stages: {}, capability: {}, normalized: [], artifacts: [], notes: [],
+  })
+
+  if (!args || typeof args.dir !== 'string' || !args.dir.trim()) {
+    return bad('BAD_ARGS', '必须给 dir（产物目录或含 KiCad 源文件的目录）', { arg: 'dir' },
+      '传一个目录，例如：node cli/pcb.mjs review examples/d1')
+  }
+  const dir = resolve(root, args.dir)
+  if (!existsSync(dir)) {
+    return bad('MISSING_INPUT', `目录不存在：${dir}`, { dir, root },
+      '先跑 pcb build <设计.json> 产出目录，或检查路径拼写（相对路径按仓库根解析）', args.dir)
+  }
+  if (!statSync(dir).isDirectory()) {
+    return bad('NOT_A_DIR', `不是一个目录：${dir}`, { path: dir },
+      'review 要的是目录（含 .kicad_sch / .kicad_pcb / Gerber zip 的那一层），不是单个文件', args.dir)
+  }
+  const stages = parseStages(args.stages)
+  if (stages && stages.length === 0) {
+    return bad('BAD_ARGS', '--stages 给了但解析出空列表', { arg: 'stages', raw: args.stages },
+      '写逗号分隔的 stage 名，例如：--stages gerbers,pcb；或干脆不写走默认集', args.dir)
+  }
+
+  const result = await runReview(dir, {
+    root,
+    stages,
+    strict: Boolean(args.strict),
+    online: Boolean(args.online),
+    signal: opt.signal,
+    timeoutMs: opt.timeoutMs,
+  })
+  return envelope(result)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 布板质量代理量具（process exit code 由 `placeExitCode()` 决定，薄壳统一取值）
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * @param {{dir: string}} args
+ * `place-audit` 的薄封装：只做「路径按仓库根解析 + seeds 字符串解析」这两件
+ * 属于**外壳层**的事，其余全部在 `core/place-audit.mjs` 里。
+ *
+ * 为什么退出码由 `placeExitCode(env)` 统一算而不是在这里 `process.exit`：
+ * core 层不退出，退出码是薄壳（CLI / MCP / 插件）的职责 —— 一处判定，
+ * 三种外壳才不会各说各话。
+ *
+ * 这个量具**没有 exit 1**：它给读数，不判好坏（与 `census` 同口径）。
+ * 「交叉 45 次」是多是少要拿它自己的打乱基线当分母看，不能由量具替你下结论。
+ *
+ * @param {{dir?: string, seeds?: string|number[], maxNets?: number}} args
+ */
+export async function placeAuditOp(args = {}, opt = {}) {
+  const root = opt.root || ROOT
+  const rawDir = typeof args.dir === 'string' ? args.dir.trim() : ''
+  const dir = rawDir ? resolve(root, rawDir) : rawDir
+
+  // seeds：CLI 传字符串，MCP 可能传数组；两种都收。解析不出来就交给 core 用默认值，
+  // 但**不静默丢掉用户的输入** —— 有非整数的项就原样转成 Number（NaN 会被 core 过滤）。
+  let seeds
+  if (typeof args.seeds === 'string' && args.seeds.trim()) {
+    seeds = args.seeds.split(',').map((s) => Number(s.trim()))
+  } else if (Array.isArray(args.seeds)) {
+    seeds = args.seeds.map((s) => Number(s))
+  }
+
+  const env = await placeAudit({ dir, seeds, maxNets: args.maxNets })
+  // 把「这不是判定」写进信封本身，而不是只写在文档里：读的人一定会先看 JSON。
+  return {
+    ...env,
+    exitCode: placeExitCode(env),
+    verdict: 'readings-only',
+    note: env.ok === true
+      ? '这是**读数**，不是判定：交叉数与它的打乱基线一起看才有意义；MST 用器件中心连，不是引脚到引脚。'
+      : undefined,
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 目录 → 能不能下单（唯一的可下单权威）
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * @param {{dir: string, review?: boolean}} args
  * @param {{signal?: AbortSignal, root?: string}} [opt]
  */
 export async function fabcheck(args, opt = {}) {
   const root = opt.root || ROOT
-  // exit 2 的所有分支都带稳定 `error.code`，同时保留旧字段（`orderable` / `raw` / `blockers`）：
-  // 已有闸门和文档按旧形状读，语义没变 —— 变的只是「失败为什么失败」现在能机器判。
+  // 旧字段（`orderable` / `raw` / `blockers`）保留：已有闸门和文档按旧形状读。
   const legacy = { orderable: false, dir: '', blockerCount: 0, warningCount: 0, blockers: '' }
   if (!args || typeof args.dir !== 'string' || !args.dir.trim()) {
     return {
@@ -613,7 +742,7 @@ export async function fabcheck(args, opt = {}) {
   try { j = JSON.parse(r.out) } catch { /* 退出码 2 时不保证是 JSON */ }
   const blockers = j && Array.isArray(j.blockers) ? j.blockers : []
   const warnings = j && Array.isArray(j.warnings) ? j.warnings : []
-  return {
+  const out = {
     orderable: r.code === 0,
     exitCode: typeof r.code === 'number' ? r.code : 2,
     at: now(),
@@ -623,6 +752,41 @@ export async function fabcheck(args, opt = {}) {
     blockerIds: [...new Set(blockers.map((b) => (b && b.id) || '?'))],
     blockers: blockers.map((b) => `${(b && b.id) || '?'}: ${((b && b.msg) || '').slice(0, 200)}`).join('\n'),
     raw: j ? '' : tail((r.out + r.err).trim(), 1200),
+  }
+  // `--review` 只**附加**一份评审结果。fabcheck 的退出码仍只由它自己的判据决定：
+  // review 跑不起来（缺 Python / 没有可评审产物）也绝不能把 0 改成 1、把 1 改成 0。
+  // 这两件事回答的是不同问题 —— 「能不能下单」与「静态评审看到了什么」。
+  if (args.review) out.review = await reviewForAttach(args.dir, { root, signal: opt.signal })
+  return out
+}
+
+/**
+ * 给 `fabcheck --review` / `verify --review` 用：跑一次 review，**任何失败都折成数据**。
+ *
+ * 为什么不允许它抛：这两个操作的退出码/结论必须与不带 `--review` 时完全一致
+ * （闸门第 ⑧ 条钉着）。评审是附加信息，不是它们的主判据。
+ *
+ * @param {string} dirArg 传给 review 的目录参数
+ * @param {{root: string, signal?: AbortSignal}} opt
+ */
+async function reviewForAttach(dirArg, opt) {
+  try {
+    return await review({ dir: dirArg }, opt)
+  } catch (e) {
+    // 带 ok/exitCode 的数据形态，不是「空集合」：调用方仍然能看出这次评审没跑成。
+    return {
+      op: 'review',
+      schemaVersion: REVIEW_SCHEMA_VERSION,
+      ok: false,
+      exitCode: 2,
+      status: 'error',
+      target: dirArg,
+      asOf: null,
+      summary: { stagesRequested: 0, stagesRun: 0, stagesSkipped: 0, stagesFailed: 0, findings: 0, errors: 0, warnings: 0, infos: 0 },
+      findings: [], stages: {}, capability: {}, normalized: [], artifacts: [], notes: [],
+      error: { code: 'MEASUREMENT_FAILED', message: String(e && e.message ? e.message : e) },
+      nextAction: '这是 review 自己抛错，不是 fabcheck 的判据；带这条消息报 issue',
+    }
   }
 }
 
@@ -826,7 +990,7 @@ export async function census(args = {}, opt = {}) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * @param {{skipCensus?: boolean}} args
+ * @param {{skipCensus?: boolean, review?: boolean}} args
  * @param {{signal?: AbortSignal, root?: string}} [opt]
  */
 export async function verify(args = {}, opt = {}) {
@@ -838,7 +1002,7 @@ export async function verify(args = {}, opt = {}) {
   const all = r.out + '\n' + r.err
   const line = /PASS\s+(\d+)\s+INFO\s+(\d+)\s+WARN\s+(\d+)\s+FAIL\s+(\d+)\s+ERROR\s+(\d+)/.exec(all)
   const notStarted = explainNotStarted(r, PWSH_WHAT)
-  return {
+  const out = {
     ok: r.code === 0,
     exitCode: typeof r.code === 'number' ? r.code : 2,
     at: now(),
@@ -865,6 +1029,11 @@ export async function verify(args = {}, opt = {}) {
     // 同 build：`spawn pwsh ENOENT` 是事实，不是说明书。
     raw: line ? '' : (notStarted || tail(all.trim(), 1500)),
   }
+  // `--review` 是附加信息：评审的是**仓库根**（verify 判据的语料范围），
+  // 退出码仍只由 verify-delivery.ps1 决定。没有可评审产物时 review.status='error'，
+  // 这是数据，不是 verify 的失败 —— 见 REVIEW.md。
+  if (args.review) out.review = await reviewForAttach('.', { root, signal: opt.signal })
+  return out
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -929,6 +1098,15 @@ export async function doctor(args = {}, opt = {}) {
   const warns = j.checks.filter((c) => c && c.status === 'warn').map((c) => c.message)
   const oks = j.checks.filter((c) => c && c.status === 'ok').map((c) => c.message)
   const exitCode = typeof r.code === 'number' ? r.code : 2
+  // review 通道的**信息行**（不是阻塞项）：Python 版本、vendored 树是否完整、哪些 stage 可用。
+  // 它只影响 `review`，不影响 build / fabcheck / verify —— 所以绝不能进 blockers/warns，
+  // 否则一台「主线全能跑、只是没装 ngspice」的机器会被 doctor 判成不可用。
+  let reviewInfo = null
+  try {
+    reviewInfo = await probeReview({ signal: opt.signal })
+  } catch (e) {
+    reviewInfo = { error: String(e && e.message ? e.message : e) }
+  }
   return {
     ok: exitCode === 0,
     exitCode,
@@ -939,6 +1117,7 @@ export async function doctor(args = {}, opt = {}) {
     okCount: oks.length,
     blockers: blockers.join('\n'),
     warns: warns.join('\n'),
+    review: reviewInfo,
     // 「有阻塞项」是有结论的「否」（1），不是调用错误（2）。这两者处置相反。
     ...(exitCode === 1
       ? {
@@ -1146,6 +1325,7 @@ export const OPS = {
     example: 'node cli/pcb.mjs fabcheck examples/d1',
     args: {
       dir: { type: 'string', required: true, description: '产物目录（相对仓库根或绝对路径）' },
+      review: { type: 'boolean', description: '附加一份静态评审（kicad-happy），写在结果信封的 review 字段里；不改变 fabcheck 自己的结论/退出码' },
     },
     access: {
       effect: 'read',
@@ -1156,6 +1336,55 @@ export const OPS = {
         0: '可下单（0 条阻断）',
         1: '不可下单（≥1 条阻断）—— 这是结论，不是错误',
         2: '调用错误：缺 dir / 目录不存在 / 给的不是目录',
+      },
+    },
+  },
+  'place-audit': {
+    fn: placeAuditOp,
+    summary: '布板质量代理量具：MST 长度 / 交叉数（含随机打乱基线）/ 去耦距离 / 填充率（只读，不判定好坏）',
+    summaryEn: 'Placement quality proxies: ratsnest MST length, crossing count with a shuffled baseline, decoupling distances, fill ratio (read-only; it measures, it does not judge).',
+    example: 'node cli/pcb.mjs place-audit out/AI_按键板_4p4rpj-20261206-122419',
+    args: {
+      dir: { type: 'string', required: true, description: '产物目录（含 _design.snapshot.json 或 Netlist.json + PnP.csv + Gerber.zip）' },
+      seeds: { type: 'string', description: '逗号分隔的整数 seed（随机打乱基线用；默认 1,2,3）' },
+      maxNets: { type: 'integer', description: '最多分析多少条信号网（默认 200；截断会写进 notes）' },
+    },
+    access: {
+      // 只读；它不写任何文件，也不改产物目录。
+      effect: 'read',
+      needsEda: false,
+      needs: ['node'],
+      idempotent: true,
+      exitCodes: {
+        // 与 census 同口径：这个量具**不产生「结论为否」**——它给读数，好/坏要人（或下游闸门）判。
+        // 所以 1 保留不用，绝不用它兼职「读数不好看」。
+        0: '量具跑完，读数在信封里（0 条交叉也要看分母：可分析信号网为 0 时它是 0/0，不是「完美布局」）',
+        1: '保留不用：place-audit 不产生「结论为否」',
+        2: '没能测：缺输入（没有设计/NList、没有 PnP.csv、没有 Gerber.zip 板框）/ 目录不存在 / 读不到 SIZES 表',
+      },
+    },
+  },
+  review: {
+    fn: review,
+    summary: '静态评审：对产物/工程目录跑 kicad-happy 的 Gerber / 原理图 / 布局 / 交叉 / EMC / 热 / SPICE 检查（只读）',
+    summaryEn: 'Static review of a board directory with vendored kicad-happy analyzers (read-only).',
+    example: 'node cli/pcb.mjs review examples/d1',
+    args: {
+      dir: { type: 'string', required: true, description: '目标目录：含 .kicad_sch / .kicad_pcb / 含 Gerber 的 zip / 散装 Gerber+钻孔' },
+      stages: { type: 'string', description: '逗号分隔的 stage 名（gerbers,schematic,pcb,cross,emc,thermal,spice,bom）；不写 = 默认集' },
+      strict: { type: 'boolean', description: '严格模式：warning>0 也退 1（默认只让 error 级发现退 1）' },
+      online: { type: 'boolean', description: '允许 online 组（bom）跑；默认离线，不联网' },
+    },
+    access: {
+      effect: 'read',
+      needsEda: false,
+      // Python 是硬依赖（≥3.10）；SPICE 模拟器与分销商 key 是可选能力，缺了不算失败。
+      needs: ['node', 'python>=3.10'],
+      idempotent: true,
+      exitCodes: {
+        0: '所有执行的 stage 完成，且 error 级发现 0（warning 允许；status 为 pass/warn）',
+        1: '有 error 级发现 / --strict 下 warning>0 / 有 stage 失败 —— 这是结果，不是错误',
+        2: '没能测：缺 Python≥3.10 / 目录不存在 / 没有可评审产物 / 显式点名的 stage 跑不起来（缺模拟器或 --online）',
       },
     },
   },
@@ -1187,6 +1416,7 @@ export const OPS = {
     example: 'node cli/pcb.mjs verify --skipCensus',
     args: {
       skipCensus: { type: 'boolean', description: '跳过 DFM 普查（约 17 s → 6 s）' },
+      review: { type: 'boolean', description: '附加一份对仓库根的静态评审（写在结果信封的 review 字段里）；不改变 verify 自己的结论/退出码' },
     },
     access: {
       effect: 'read',

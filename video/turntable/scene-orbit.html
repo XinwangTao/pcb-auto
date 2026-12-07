@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ESP32-S3 无线麦克风 PCB — 3D 环绕镜头（turntable，three.js）</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05070a; overflow: hidden; }
+  canvas { display: block; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../../../../esp32s3-mic-sim/vendor/three/lib/build/three.module.js" } }
+</script>
+</head>
+<body>
+<script type="module">
+/*
+ * Photorealistic 3D reconstruction of the ASSEMBLED ESP32-S3 wireless-microphone PCB.
+ *
+ *   geometry : board-classified.obj -- the board's own EasyEDA Pro 3D export (57,413 faces,
+ *              30 materials, every component separate geometry).  Copied verbatim
+ *              from esp32s3-mic-sim/vendor/board/board.obj, which is the same archive
+ *              as pcb-auto/out/ESP32S3_Wireless_Mic_V6a_V4-20261127-204837/Board.obj.
+ *   artwork  : textures/top-*.png -- colourised from Board.pdf page 4 (assembly /
+ *              silkscreen plot, 1200 dpi, shipped by the sim project as
+ *              board-dark.png + board-hi-p4.png).  Real traces + real silkscreen.
+ *   materials: materials.json -- the measured 30-material classification table.
+ *
+ * This is NOT a photograph and NOT a vendor render: a 3D reconstruction built from
+ * the real EDA 3D export + the real board artwork.  U4 (MEMS mic) and H1 (2-pin
+ * connector) have NO 3D model in the EDA export (Netlist 3D Model = None); they are
+ * reconstructed from the board's own footprint/silk/pad geometry and are flagged as
+ * approximate in the scene info and REPORT.md.  No component outside the 36-part BOM
+ * is added.
+ *
+ * Serve the workspace root over http (three.js lives offline in the workspace):
+ *   python -m http.server 8000
+ *   open http://127.0.0.1:8000/pcb-auto/video/out/mic-board-3d/scene.html
+ */
+import * as THREE from 'three';
+import { OBJLoader } from '../../../../esp32s3-mic-sim/vendor/three/lib/jsm/loaders/OBJLoader.js';
+
+const HERE = new URL('.', import.meta.url);
+// The board assets are NOT copied: they are read from the existing read-only reconstruction.
+// scene-orbit.html lives at pcb-auto/video/turntable/, the reconstruction at
+// pcb-auto/video/out/mic-board-3d/ -- one level down, same origin (workspace root served).
+const MESH = new URL('../out/mic-board-3d/', HERE);
+// sha256 of the source scene.html this file is derived from (copy + orbit API only;
+// the render pipeline below is unchanged). Verified by render-orbit.py, not trusted blindly.
+const SOURCE_SCENE_SHA256 = '90b82ba6bb32fe2d2222b788ed077c97cc15735b635ddbe6f612853138f9c907';
+
+// board-local OBJ extents (measured): X 0.0127..33.007, Y -100.627..-0.0127, Z -1.750..3.247
+const BOARD_CX = 16.5099, BOARD_CY = -50.3199;
+const BOARD_TRANSLATE = [-BOARD_CX, -BOARD_CY, 0];   // board centred in XY, top face stays z=0
+
+// texture calibration: Board.pdf page-4 board outline stroke centres, 1200 dpi
+const TEX_W = 1705, TEX_H = 4940;
+const TEX_X0 = 72.174, TEX_Y0 = 72.000, TEX_SX = 47.281, TEX_SY = 47.258;
+
+const VIEW_SPECS = {
+  hero:    { az: 138, el: 41, margin: 0.98, tiltX: -5.0, tiltY: 1.0, exposure: 1.02 },
+  low:     { az: 207, el: 10, margin: 0.86, tiltX: -2.0, tiltY: -3.0, exposure: 0.66 },
+  closeup: { az: 156, el: 27, margin: null, target: [0, 40.0, 1.10], dist: 41, fov: 24, exposure: 0.90 },
+};
+
+// ------------------------------------------------------------------ renderer / scene
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.18;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = makeBackdrop();
+scene.fog = new THREE.Fog(0x090c10, 260, 900);
+
+const camera = new THREE.PerspectiveCamera(22, 16 / 9, 1, 6000);
+camera.up.set(0, 0, 1);
+
+const anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+// ------------------------------------------------------------------ procedural studio env
+function makeEnvTexture() {
+  const W = 256, H = 128;
+  const data = new Float32Array(W * H * 4);
+  const boxes = [
+    { dir: [-0.52, -0.60, 0.61], size: 0.52, power: 3.6, tint: [1.0, 0.97, 0.92] }, // key softbox
+    { dir: [0.74, -0.16, 0.62], size: 0.38, power: 1.5, tint: [0.84, 0.91, 1.0] },   // fill
+    { dir: [0.14, 0.92, 0.36], size: 0.46, power: 1.9, tint: [1.0, 0.98, 0.93] },   // rim
+  ];
+  const v = new THREE.Vector3();
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const theta = ((x + 0.5) / W) * Math.PI * 2;
+      const phi = ((y + 0.5) / H) * Math.PI;
+      const dx = Math.sin(phi) * Math.cos(theta);
+      const dy = Math.sin(phi) * Math.sin(theta);
+      const dz = Math.cos(phi);
+      let r = 0.014, g = 0.017, b = 0.021;
+      const up = Math.max(0, dz);
+      r += 0.05 * up * up; g += 0.055 * up * up; b += 0.065 * up * up;
+      for (const box of boxes) {
+        v.set(box.dir[0], box.dir[1], box.dir[2]).normalize();
+        const d = Math.acos(Math.min(1, Math.max(-1, v.x * dx + v.y * dy + v.z * dz)));
+        const spot = Math.exp(-(d * d) / (2 * box.size * box.size)) * box.power;
+        r += spot * box.tint[0]; g += spot * box.tint[1]; b += spot * box.tint[2];
+      }
+      const i = (y * W + x) * 4;
+      data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 1;
+    }
+  }
+  const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.LinearSRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeBackdrop() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, '#12171c');
+  grad.addColorStop(0.52, '#090c10');
+  grad.addColorStop(1.0, '#090c10');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+pmrem.compileEquirectangularShader();
+scene.environment = pmrem.fromEquirectangular(makeEnvTexture()).texture;
+
+// ------------------------------------------------------------------ lights (three point)
+const keyLight = new THREE.DirectionalLight(0xfff1dd, 3.6);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.left = -110;
+keyLight.shadow.camera.right = 110;
+keyLight.shadow.camera.top = 110;
+keyLight.shadow.camera.bottom = -110;
+keyLight.shadow.camera.near = 1;
+keyLight.shadow.camera.far = 900;
+keyLight.shadow.bias = -0.00032;
+keyLight.shadow.normalBias = 0.035;
+keyLight.shadow.radius = 5;
+scene.add(keyLight);
+scene.add(keyLight.target);
+
+const fillLight = new THREE.DirectionalLight(0xb9d2f5, 0.38);
+scene.add(fillLight);
+const rimLight = new THREE.DirectionalLight(0xffe2bf, 1.20);
+scene.add(rimLight);
+scene.add(new THREE.HemisphereLight(0x9fc2e8, 0x161c22, 0.24));
+
+// ------------------------------------------------------------------ ground / contact shadow
+const groundMat = new THREE.MeshStandardMaterial({
+  color: 0x101317, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.35,
+});
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), groundMat);
+ground.position.z = -1.82;
+ground.receiveShadow = true;
+scene.add(ground);
+{
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(256, 256, 16, 256, 256, 250);
+  grad.addColorStop(0, 'rgba(0,0,0,0.60)');
+  grad.addColorStop(0.5, 'rgba(0,0,0,0.26)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 512, 512);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const disc = new THREE.Mesh(new THREE.PlaneGeometry(74, 116),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+  disc.position.z = -1.80;
+  scene.add(disc);
+}
+
+// ------------------------------------------------------------------ materials from materials.json
+const matsDoc = await (await fetch(new URL('./materials.json', MESH))).json();
+const SPECS = new Map(matsDoc.materials.map(m => [m.mtl, m]));
+const anisotropyCfg = anisotropy;
+
+const textureLoader = new THREE.TextureLoader();
+function loadTex(name, srgb) {
+  return new Promise((res, rej) => {
+    textureLoader.load(new URL(`./textures/${name}`, MESH).href, (t) => {
+      t.anisotropy = anisotropyCfg;
+      t.flipY = true;                        // image row 0 sits at v=1
+      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      t.needsUpdate = true;
+      res(t);
+    }, undefined, rej);
+  });
+}
+const [topColor, topRough, topMetal, topNormal] = await Promise.all([
+  loadTex('top-color.png', true), loadTex('top-rough.png', false),
+  loadTex('top-metal.png', false), loadTex('top-normal.png', false),
+]);
+
+const MATS = new Map();
+function buildMaterial(spec) {
+  const name = spec.mtl, role = spec.role, p = spec.three;
+  const color = new THREE.Color(p.color);
+  let mat;
+  if (name === 'mtl29') {
+    // soldermask: colourised Board.pdf artwork carries the real traces / silk / pads.
+    // specularIntensity < 1 tames the grazing-angle sheen so the green stays green.
+    mat = new THREE.MeshPhysicalMaterial({
+      map: topColor, roughnessMap: topRough, metalnessMap: topMetal, normalMap: topNormal,
+      metalness: 1.0, roughness: 1.0, color: 0xffffff,
+      normalScale: new THREE.Vector2(0.16, 0.16), envMapIntensity: p.env,
+      specularIntensity: 0.30, ior: 1.45,
+    });
+  } else if (role === 'led_lens') {
+    mat = new THREE.MeshPhysicalMaterial({
+      color, emissive: new THREE.Color(0x57d47c), emissiveIntensity: 1.6,
+      roughness: 0.10, metalness: 0.0, clearcoat: 0.8, clearcoatRoughness: 0.06,
+      transmission: 0.20, thickness: 0.4, envMapIntensity: p.env,
+    });
+  } else if (role === 'led_body') {
+    mat = new THREE.MeshPhysicalMaterial({
+      color, emissive: new THREE.Color(0x2f7a3a), emissiveIntensity: 0.45,
+      roughness: p.rough, metalness: 0.0, clearcoat: 0.8, clearcoatRoughness: 0.10,
+      transmission: 0.28, thickness: 0.6, envMapIntensity: p.env,
+    });
+  } else {
+    mat = new THREE.MeshStandardMaterial({
+      color, metalness: p.metal, roughness: p.rough, envMapIntensity: p.env,
+    });
+  }
+  mat.name = name;
+  return mat;
+}
+for (const spec of matsDoc.materials) MATS.set(spec.mtl, buildMaterial(spec));
+
+// ------------------------------------------------------------------ load + place the board
+const boardGroup = new THREE.Group();
+boardGroup.position.set(...BOARD_TRANSLATE);
+boardGroup.rotation.order = 'ZYX';
+scene.add(boardGroup);
+
+// OBJLoader emits one mesh per `usemtl` block; keep them all for the coverage pass.
+const boardMeshes = [];
+let boardMesh = null, triCount = 0;
+const obj = await new Promise((resolve, reject) => {
+  new OBJLoader().load(new URL('./board-classified.obj', MESH).href, resolve, undefined, reject);
+});
+obj.traverse((child) => {
+  if (!child.isMesh) return;
+  boardMesh = child;
+  boardMeshes.push(child);
+  const geo = child.geometry;
+  triCount += (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
+  // UV for the board artwork, generated from the real board coordinates
+  const pos = geo.attributes.position;
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i);
+    uv[i * 2] = (TEX_X0 + x * TEX_SX) / TEX_W;
+    uv[i * 2 + 1] = 1.0 - (TEX_Y0 + (-y) * TEX_SY) / TEX_H;   // image row 0 (USB end) at v=1
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.computeBoundingBox();
+  const src = Array.isArray(child.material) ? child.material : [child.material];
+  child.material = src.map(m => MATS.get(m.name) || m);
+  for (const m of child.material) { m.side = THREE.FrontSide; }
+  child.castShadow = true;
+  child.receiveShadow = true;
+  child.frustumCulled = false;
+});
+if (!boardMesh) throw new Error('board-classified.obj produced no mesh');
+boardGroup.add(obj);
+
+// raw OBJ bbox (before placement), in mm
+const rawBox = new THREE.Box3().setFromBufferAttribute(boardMesh.geometry.attributes.position);
+const rawSize = rawBox.getSize(new THREE.Vector3());
+
+// ------------------------------------------------------------------ procedural reconstructed parts
+// U4 -- DMM-4026-B-I2S-R MEMS microphone.  NOT in the EDA 3D export (no 3D model);
+// reconstructed from the board's own page-4 footprint: silk body outline 3.10 x 4.10 mm,
+// acoustic pad centred at (16.74, -6.37) board-local.  Documented as approximate.
+const PROC = [];
+const PROC_GROUPS = [];
+{
+  const UNITS = 1.0;
+  const matCan = new THREE.MeshStandardMaterial({
+    color: 0x5f6468, metalness: 0.72, roughness: 0.50, envMapIntensity: 0.30,
+  });
+  const matLid = new THREE.MeshStandardMaterial({
+    color: 0x545a5e, metalness: 0.72, roughness: 0.44, envMapIntensity: 0.34,
+  });
+  const matPort = new THREE.MeshStandardMaterial({
+    color: 0x0a0b0c, metalness: 0.0, roughness: 0.62, envMapIntensity: 0.25,
+  });
+  const g = new THREE.Group();
+  const cx = 16.51, cy = -5.38;                           // OBJ board-local silk-outline centre
+  g.position.set(cx, cy, 0.0);
+  g.rotation.z = 0;
+  const body = new THREE.Mesh(roundedBoxGeo(3.10, 4.10, 1.02, 0.16), matCan);
+  body.position.z = 0.52; body.castShadow = body.receiveShadow = true;
+  g.add(body);
+  const lid = new THREE.Mesh(roundedBoxGeo(2.86, 3.86, 0.10, 0.14), matLid);
+  lid.position.z = 1.06; lid.castShadow = lid.receiveShadow = true;
+  g.add(lid);
+  // acoustic port, placed over the board's real large acoustic pad
+  const port = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.03, 32), matPort);
+  port.rotation.x = Math.PI / 2;
+  port.position.set(16.74 - 16.51, -6.37 - (-5.38), 1.115);
+  g.add(port);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.055, 12, 32), matLid);
+  ring.rotation.x = 0; ring.position.copy(port.position); ring.position.z = 1.118;
+  g.add(ring);
+  boardGroup.add(g);
+  PROC_GROUPS.push(g);
+  PROC.push({ des: 'U4', kind: 'MEMS microphone can', approx: true,
+              size_mm: [3.10, 4.10, 1.11] });
+}
+// H1 -- 2.54-2P connector.  Also absent from the EDA 3D export; reconstructed as a
+// standard 2.54 mm 2-pin header (the footprint name says exactly that).  Approximate.
+{
+  const matPlastic = new THREE.MeshStandardMaterial({
+    color: 0x16171a, metalness: 0.05, roughness: 0.52, envMapIntensity: 0.6,
+  });
+  const matPost = new THREE.MeshStandardMaterial({
+    color: 0xc9a24a, metalness: 1.0, roughness: 0.28, envMapIntensity: 1.0,
+  });
+  const matSolder = new THREE.MeshStandardMaterial({
+    color: 0xc3c7c9, metalness: 0.95, roughness: 0.34, envMapIntensity: 1.0,
+  });
+  const g = new THREE.Group();
+  const cx = 16.51, cy = -59.69;                           // OBJ board-local (2 pads at x 15.26 / 17.76)
+  g.position.set(cx, cy, 0);
+  // 2.54 mm 2-pin wire-to-board connector: the board's own page-4 silk outline around H1 is
+  // 7.75 x 7.22 mm, so the housing is modelled at that footprint (body height approximate).
+  const housing = new THREE.Mesh(roundedBoxGeo(6.80, 4.20, 4.00, 0.18), matPlastic);
+  housing.position.z = 2.00; housing.castShadow = housing.receiveShadow = true;
+  g.add(housing);
+  // top-entry socket mouth + latch
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(3.40, 1.60, 0.60), matPlastic);
+  mouth.position.set(0, 0.60, 4.05); g.add(mouth);
+  const cavity = new THREE.Mesh(new THREE.BoxGeometry(3.80, 2.10, 0.30),
+    new THREE.MeshStandardMaterial({ color: 0x070808, roughness: 0.85 }));
+  cavity.position.set(0, 0.10, 4.02); g.add(cavity);
+  for (const dx of [-1.27, 1.27]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.64, 3.2), matPost);
+    post.position.set(dx, -0.30, 4.20 - 1.6 + 1.6);
+    post.castShadow = post.receiveShadow = true;
+    g.add(post);
+    // through-hole solder fillets at the board surface
+    const fil = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.72, 0.24, 20), matSolder);
+    fil.rotation.x = Math.PI / 2;
+    fil.position.set(dx, 0, 0.12);
+    g.add(fil);
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 20),
+      new THREE.MeshStandardMaterial({ color: 0x070808, roughness: 0.8 }));
+    hole.rotation.x = Math.PI / 2;
+    hole.position.set(dx, 0, 0.02);
+    g.add(hole);
+  }
+  // pin-1 marker on the housing (standard silk square is on the board; this is the moulded notch)
+  const notch = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.35, 0.35), matSolder);
+  notch.position.set(-2.9, 2.0, 4.05); g.add(notch);
+  boardGroup.add(g);
+  PROC_GROUPS.push(g);
+  PROC.push({ des: 'H1', kind: '2.54 mm 2-pin connector (reconstruction)', approx: true,
+              size_mm: [6.80, 4.20, 4.40] });
+}
+
+// ------------------------------------------------------------------ geometry helpers
+function roundedRectPath(shape, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  shape.moveTo(x + r, y);
+  shape.lineTo(x + w - r, y);
+  shape.quadraticCurveTo(x + w, y, x + w, y + r);
+  shape.lineTo(x + w, y + h - r);
+  shape.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  shape.lineTo(x + r, y + h);
+  shape.quadraticCurveTo(x, y + h, x, y + h - r);
+  shape.lineTo(x, y + r);
+  shape.quadraticCurveTo(x, y, x + r, y);
+  return shape;
+}
+function roundedBoxGeo(w, d, h, r = 0.08) {
+  const s = roundedRectPath(new THREE.Shape(), -w / 2, -d / 2, w, d, r);
+  const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 6 });
+  g.translate(0, 0, -h / 2);
+  return g;
+}
+
+// ------------------------------------------------------------------ scene info / verification
+window.__sceneInfo = {
+  three: THREE.REVISION,
+  objFaces: triCount,
+  objMaterialCount: matsDoc.materials.length,
+  objMeshes: boardMeshes.length,
+  expectedComponents: 36,
+  exported3DBodies: 34,
+  reconstructed: PROC,
+  bbox: {
+    min: rawBox.min.toArray().map(v => +v.toFixed(4)),
+    max: rawBox.max.toArray().map(v => +v.toFixed(4)),
+    size: rawSize.toArray().map(v => +v.toFixed(4)),
+  },
+  materialNonWhite: matsDoc.materials.filter(m => m.three.color.toLowerCase() !== '#ffffff').length,
+  renderer: renderer.getContext().getParameter(
+    renderer.getContext().getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? 0x1F01),
+  // provenance: this file is a copy of the reconstruction's scene.html (sha pinned) plus the
+  // orbit API; the board assets are loaded from the read-only reconstruction directory.
+  sourceSceneSha256: SOURCE_SCENE_SHA256,
+  meshBase: MESH.href,
+  orbitApi: ['__setCamera', '__renderFrame', '__frameInfo', '__measureCoverage', '__orbitInfo'],
+};
+
+// ------------------------------------------------------------------ camera / framing
+function applyLayout(spec) {
+  boardGroup.rotation.set(THREE.MathUtils.degToRad(spec.tiltX || 0),
+                          THREE.MathUtils.degToRad(spec.tiltY || 0), 0);
+  boardGroup.position.set(BOARD_TRANSLATE[0], BOARD_TRANSLATE[1], 0);
+  boardGroup.updateMatrixWorld(true);
+}
+
+// ------------------------------------------------------------------ orbit API (turntable)
+// Deterministic, parameter-driven camera for the frame-sequence renderer.
+//
+//   __setCamera({azimuthDeg, elevationDeg, distanceScale, fovDeg, targetZmm, rollDeg,
+//                exposure, tiltXDeg, tiltYDeg, fitElevationDeg})  -> camera state, no render
+//   __renderFrame(opts)                                          -> __setCamera + 1 render + stats
+//
+// Nothing here depends on wall-clock time or Math.random: the same opts object always puts
+// the camera at the same place and the same pixels in the drawing buffer.  That is what lets
+// the frame sequence be reproducible (render-orbit.py compares sha256 of re-rendered frames).
+//
+// distance is NOT passed in millimetres: it is `fitDistance * distanceScale`, where fitDistance
+// is solved once per (viewport, fov, fitElevationDeg) so the whole board fits with margin.
+// The solver only touches the camera, never the scene, so it cannot perturb the image.
+const ORBIT_DEFAULTS = {
+  azimuthDeg: 138, elevationDeg: 30, distanceScale: 1.0, fovDeg: 30,
+  targetZmm: 0.0, rollDeg: 0.0, exposure: 1.02, tiltXDeg: 0.0, tiltYDeg: 0.0,
+  fitElevationDeg: 34,
+};
+// frame margins used by the fit: fraction of the half-frame each side may occupy
+const ORBIT_FIT = { marginX: 0.96, marginY: 0.92, elevationMaxDeg: 34, azimuthSamples: 72 };
+let ORBIT_FIT_CACHE = null;
+let ORBIT_LAST = null;
+
+function orbitDir(azDeg, elDeg) {
+  const az = THREE.MathUtils.degToRad(azDeg);
+  const el = THREE.MathUtils.degToRad(elDeg);
+  return new THREE.Vector3(Math.sin(az) * Math.cos(el),
+                           -Math.cos(az) * Math.cos(el),
+                           Math.sin(el)).normalize();
+}
+
+function orbitFitDistance(w, h, fovDeg, fitElevationDeg) {
+  const key = `${w}x${h}|fov${fovDeg}|el${fitElevationDeg}|m${ORBIT_FIT.marginX}/${ORBIT_FIT.marginY}`;
+  if (ORBIT_FIT_CACHE && ORBIT_FIT_CACHE.key === key) return ORBIT_FIT_CACHE;
+  applyLayout({ tiltX: 0, tiltY: 0 });
+  const { pts, bbox } = assemblyPoints();
+  const target = bbox.getCenter(new THREE.Vector3());
+  target.z = bbox.min.z + (bbox.max.z - bbox.min.z) * 0.45;
+  const tmp = new THREE.Vector3();
+  camera.fov = fovDeg; camera.aspect = w / h; camera.updateProjectionMatrix();
+  // A long board swings its long edge towards and away from the camera during the orbit.
+  // Fitting one azimuth would let the board grow (or clip) at the others, so the distance is
+  // solved over a full turn: the largest distance any azimuth needs wins. Deterministic:
+  // the sample set is fixed (every 5 deg), not dependent on the frame count or the curve.
+  const samples = ORBIT_FIT.azimuthSamples;
+  let d = 120;
+  for (let it = 0; it < 16; it++) {
+    let need = 0;
+    for (let k = 0; k < samples; k++) {
+      const dir = orbitDir((360 * k) / samples, fitElevationDeg);
+      camera.position.copy(target).addScaledVector(dir, d);
+      camera.lookAt(target); camera.updateMatrixWorld(true);
+      let mx = 0, my = 0;
+      for (const p of pts) {
+        tmp.copy(p).project(camera);
+        mx = Math.max(mx, Math.abs(tmp.x)); my = Math.max(my, Math.abs(tmp.y));
+      }
+      need = Math.max(need, mx / ORBIT_FIT.marginX, my / ORBIT_FIT.marginY);
+    }
+    d *= Math.max(need, 0.05);
+  }
+  ORBIT_FIT_CACHE = { key, distance: d, target: target.clone(), azimuthSamples: samples };
+  return ORBIT_FIT_CACHE;
+}
+
+window.__setCamera = (opts) => {
+  const o = Object.assign({}, ORBIT_DEFAULTS, opts || {});
+  const w = renderer.domElement.width, h = renderer.domElement.height;
+  // fit runs with the board level (tilt 0) and leaves applyLayout's state behind, so it must
+  // happen BEFORE the real layout is applied -- otherwise the board would stay untilted.
+  const fit = orbitFitDistance(w, h, o.fovDeg, o.fitElevationDeg);
+  applyLayout({ tiltX: o.tiltXDeg, tiltY: o.tiltYDeg });
+  boardGroup.updateMatrixWorld(true);
+  const target = new THREE.Vector3(fit.target.x, fit.target.y, o.targetZmm);
+  const dir = orbitDir(o.azimuthDeg, o.elevationDeg);
+  const distance = fit.distance * o.distanceScale;
+  camera.up.set(0, 0, 1);
+  camera.fov = o.fovDeg;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  camera.position.copy(target).addScaledVector(dir, distance);
+  camera.lookAt(target);
+  if (o.rollDeg) camera.rotateZ(THREE.MathUtils.degToRad(o.rollDeg));   // roll about the view axis
+  camera.updateMatrixWorld(true);
+  renderer.toneMappingExposure = o.exposure;
+  placeLights(o.azimuthDeg, target);   // key/fill/rim follow the azimuth: no fixed hotspot
+  ORBIT_LAST = {
+    azimuthDeg: o.azimuthDeg, elevationDeg: o.elevationDeg, distanceScale: o.distanceScale,
+    fovDeg: o.fovDeg, targetZmm: o.targetZmm, rollDeg: o.rollDeg, exposure: o.exposure,
+    tiltXDeg: o.tiltXDeg, tiltYDeg: o.tiltYDeg, fitElevationDeg: o.fitElevationDeg,
+    distanceMm: +distance.toFixed(4),
+    fitDistanceMm: +fit.distance.toFixed(4),
+    targetMm: [+target.x.toFixed(4), +target.y.toFixed(4), +target.z.toFixed(4)],
+    positionMm: camera.position.toArray().map(v => +v.toFixed(4)),
+    up: camera.up.toArray(),
+    aspect: +camera.aspect.toFixed(6),
+  };
+  return ORBIT_LAST;
+};
+
+// Luminance / black / non-background statistics straight from the drawing buffer that
+// __renderFrame just rendered -- the same buffer Playwright's screenshot captures.
+function orbitPixelStats(buf, w, h) {
+  const n = w * h;
+  let sum = 0, sum2 = 0, black = 0, nonBg = 0;
+  for (let i = 0, p = 0; p < n; p++, i += 4) {
+    const r = buf[i], g = buf[i + 1], b = buf[i + 2];
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    sum += lum; sum2 += lum * lum;
+    if (r < 12 && g < 12 && b < 12) black++;
+    if (r > 26 || g > 34 || b > 40) nonBg++;
+  }
+  const mean = sum / n;
+  return {
+    mean: +mean.toFixed(3),
+    std: +Math.sqrt(Math.max(0, sum2 / n - mean * mean)).toFixed(3),
+    blackRatio: +(black / n).toFixed(5),
+    nonBgRatio: +(nonBg / n).toFixed(5),
+    pixels: n,
+  };
+}
+
+// Board framing geometry: the board outline's top-face rectangle (board-local bbox read from
+// the OBJ, translated exactly like boardGroup) projected through the *actual* camera matrices.
+// This is the measured "how much of the frame is board" number, and it comes from the same
+// projection the renderer used for this very frame -- not from a hardcoded estimate.
+const BOARD_QUAD_LOCAL = [
+  [rawBox.min.x, rawBox.min.y], [rawBox.max.x, rawBox.min.y],
+  [rawBox.max.x, rawBox.max.y], [rawBox.min.x, rawBox.max.y],
+];
+
+function clipPolyToNdc(poly) {            // Sutherland-Hodgman against the NDC square
+  const axisOf = [0, 0, 1, 1], valOf = [-1, 1, -1, 1];
+  const insideOf = [
+    (p) => p[0] >= -1, (p) => p[0] <= 1, (p) => p[1] >= -1, (p) => p[1] <= 1,
+  ];
+  const interp = (a, b, axis, value) => {
+    const t = (value - a[axis]) / (b[axis] - a[axis]);
+    return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+  };
+  let out = poly;
+  for (let k = 0; k < 4 && out.length; k++) {
+    const inside = insideOf[k], axis = axisOf[k], val = valOf[k], res = [];
+    for (let i = 0; i < out.length; i++) {
+      const a = out[i], b = out[(i + 1) % out.length];
+      const ain = inside(a), bin = inside(b);
+      if (ain) res.push(a);
+      if (ain !== bin) res.push(interp(a, b, axis, val));
+    }
+    out = res;
+  }
+  return out;
+}
+
+function orbitBoardFraming() {
+  const v = new THREE.Vector3();
+  const ndc = [];
+  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  for (const [x, y] of BOARD_QUAD_LOCAL) {
+    v.set(x + BOARD_TRANSLATE[0], y + BOARD_TRANSLATE[1], 0).project(camera);
+    ndc.push([v.x, v.y]);
+    xmin = Math.min(xmin, v.x); xmax = Math.max(xmax, v.x);
+    ymin = Math.min(ymin, v.y); ymax = Math.max(ymax, v.y);
+  }
+  const clipped = clipPolyToNdc(ndc);
+  let area2 = 0;
+  for (let i = 0; i < clipped.length; i++) {
+    const a = clipped[i], b = clipped[(i + 1) % clipped.length];
+    area2 += a[0] * b[1] - b[0] * a[1];
+  }
+  return {
+    boardAreaRatio: +(Math.abs(area2) / 2 / 4).toFixed(5),   // NDC area 4 == whole frame
+    ndcBBox: [+xmin.toFixed(4), +ymin.toFixed(4), +xmax.toFixed(4), +ymax.toFixed(4)],
+    cornersNdc: ndc.map((p) => [+p[0].toFixed(4), +p[1].toFixed(4)]),
+    clippedVertices: clipped.length,
+  };
+}
+
+window.__frameInfo = null;
+window.__frames = 0;
+window.__lastFrameDone = false;
+
+window.__renderFrame = (opts) => {
+  const o = opts || {};
+  const w = Math.max(2, o.width || renderer.domElement.width || 1280);
+  const h = Math.max(2, o.height || renderer.domElement.height || 800);
+  if (renderer.domElement.width !== w || renderer.domElement.height !== h) {
+    renderer.setSize(w, h, false);
+    renderer.domElement.style.width = w + 'px';
+    renderer.domElement.style.height = h + 'px';
+  }
+  const t0 = performance.now();
+  const set = window.__setCamera(o);
+  window.__lastFrameDone = false;
+  renderer.render(scene, camera);
+  const gl = renderer.getContext();
+  const buf = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  const stats = orbitPixelStats(buf, w, h);
+  ORBIT_MAIN = { w, h, luma: bufLuma(buf, w, h) };   // kept for __measureCoverage()
+  window.__frames += 1;
+  window.__frameInfo = {
+    frame: window.__frames - 1,
+    width: w, height: h,
+    camera: set,
+    pixels: stats,
+    board: orbitBoardFraming(),
+    drawCalls: renderer.info.render.calls,
+    triangles: renderer.info.render.triangles,
+    renderMs: +((performance.now() - t0).toFixed(1)),
+    readPixels: true,
+  };
+  window.__lastFrameDone = true;
+  return window.__frameInfo;
+};
+
+window.__orbitInfo = {
+  defaults: ORBIT_DEFAULTS,
+  fit: ORBIT_FIT,
+  sourceSceneSha256: SOURCE_SCENE_SHA256,
+  meshBase: MESH.href,
+};
+
+// Per-frame pixel coverage of the board, measured against the SAME camera with the board
+// hidden ("floor-only reference").  The studio floor is lit, so a brightness threshold cannot
+// tell board from background; a difference against the board-hidden render can.  Coverage
+// includes the board's contact shadow/reflection (documented), which is why it is reported
+// separately from the pure geometric boardAreaRatio.
+function bufLuma(buf, w, h) {
+  const out = new Float32Array(w * h);
+  for (let i = 0, p = 0; p < w * h; p++, i += 4) {
+    out[p] = 0.2126 * buf[i] + 0.7152 * buf[i + 1] + 0.0722 * buf[i + 2];
+  }
+  return out;
+}
+
+let ORBIT_MAIN = null;
+
+window.__measureCoverage = (opts) => {
+  if (!ORBIT_MAIN) throw new Error('__measureCoverage: no __renderFrame() buffer yet');
+  const o = opts || {};
+  const thr = o.threshold === undefined ? 6 : o.threshold;         // luma units
+  const strongThr = o.strongThreshold === undefined ? 20 : o.strongThreshold;
+  const { w, h, luma: main } = ORBIT_MAIN;
+  const prev = boardGroup.visible;
+  boardGroup.visible = false;
+  renderer.render(scene, camera);
+  const gl = renderer.getContext();
+  const floor = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, floor);
+  boardGroup.visible = prev;
+  // no restore render: the next __renderFrame() draws the next frame anyway, and the caller
+  // takes its screenshot BEFORE calling this.
+  const floorLuma = bufLuma(floor, w, h);
+  let cover = 0, strong = 0;
+  for (let p = 0; p < w * h; p++) {
+    const d = Math.abs(floorLuma[p] - main[p]);
+    if (d > thr) cover++;
+    if (d > strongThr) strong++;
+  }
+  const n = w * h;
+  ORBIT_COVERAGE = {
+    coverRatio: +(cover / n).toFixed(5),
+    coverBodyRatio: +(strong / n).toFixed(5),
+    threshold: thr, strongThreshold: strongThr, pixels: n,
+  };
+  return ORBIT_COVERAGE;
+};
+let ORBIT_COVERAGE = null;
+
+function assemblyPoints() {
+  const box = new THREE.Box3().setFromObject(boardGroup);
+  const pts = [];
+  for (const x of [box.min.x, box.max.x])
+    for (const y of [box.min.y, box.max.y])
+      for (const z of [box.min.z, box.max.z])
+        pts.push(new THREE.Vector3(x, y, z));
+  return { pts, bbox: box };
+}
+
+function frameCamera(spec, w, h) {
+  const az = THREE.MathUtils.degToRad(spec.az);
+  const el = THREE.MathUtils.degToRad(spec.el);
+  const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), -Math.cos(az) * Math.cos(el), Math.sin(el)).normalize();
+  if (spec.target) {
+    camera.fov = spec.fov || 20;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    const target = new THREE.Vector3(...spec.target);
+    camera.position.copy(target).addScaledVector(dir, spec.dist);
+    camera.lookAt(target);
+    camera.updateMatrixWorld(true);
+    return { target, d: spec.dist };
+  }
+  camera.fov = 22;
+  const { pts } = assemblyPoints();
+  const bbox = new THREE.Box3().setFromPoints(pts);
+  const target = bbox.getCenter(new THREE.Vector3());
+  target.z = bbox.min.z + (bbox.max.z - bbox.min.z) * 0.45;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  let d = 320;
+  const tmp = new THREE.Vector3();
+  for (let it = 0; it < 10; it++) {
+    camera.position.copy(target).addScaledVector(dir, d);
+    camera.lookAt(target);
+    camera.updateMatrixWorld(true);
+    let maxNdc = 0;
+    for (const p of pts) {
+      tmp.copy(p).project(camera);
+      maxNdc = Math.max(maxNdc, Math.abs(tmp.x), Math.abs(tmp.y));
+    }
+    d *= maxNdc / spec.margin;
+  }
+  camera.position.copy(target).addScaledVector(dir, d);
+  camera.lookAt(target);
+  camera.updateMatrixWorld(true);
+  return { target, d };
+}
+
+function placeLights(azDeg, target) {
+  const az = THREE.MathUtils.degToRad(azDeg);
+  const t = target || new THREE.Vector3(0, 0, 0);
+  const a = az + THREE.MathUtils.degToRad(34);
+  const key = new THREE.Vector3(Math.sin(a) * 0.70, -Math.cos(a) * 0.70, 0.86).normalize();
+  keyLight.position.copy(key).multiplyScalar(260).add(t).add(new THREE.Vector3(0, 0, 14));
+  keyLight.target.position.copy(t);
+  keyLight.target.updateMatrixWorld();
+  const fa = az - THREE.MathUtils.degToRad(74);
+  fillLight.position.set(t.x + Math.sin(fa) * 230, t.y - Math.cos(fa) * 230, t.z + 120);
+  const ra = az + THREE.MathUtils.degToRad(178);
+  rimLight.position.set(t.x + Math.sin(ra) * 240, t.y - Math.cos(ra) * 240, t.z + 150);
+}
+
+// ------------------------------------------------------------------ render API
+window.__renderView = (name, w, h) => {
+  const spec = VIEW_SPECS[name] || VIEW_SPECS.hero;
+  renderer.setSize(w, h, false);
+  renderer.domElement.style.width = w + 'px';
+  renderer.domElement.style.height = h + 'px';
+  applyLayout(spec);
+  const cam = frameCamera(spec, w, h);
+  renderer.toneMappingExposure = spec.exposure || 1.0;
+  placeLights(spec.az, cam.target);
+  window.__lastRenderDone = false;
+  renderer.render(scene, camera);
+  requestAnimationFrame(() => {
+    renderer.render(scene, camera);
+    requestAnimationFrame(() => {
+      renderer.render(scene, camera);
+      window.__lastRenderDone = true;
+    });
+  });
+};
+
+const q = new URLSearchParams(location.search);
+// ?frame -> orbit mode: no initial hero framing (the renderer sets every camera itself, so
+// that frame 0 is exactly the camera the manifest describes, not a warm-up variant).
+window.__orbitMode = q.has('frame');
+const initial = VIEW_SPECS[q.get('view')] ? q.get('view') : 'hero';
+if (window.__orbitMode) {
+  renderer.setSize(window.innerWidth || 1280, window.innerHeight || 800, false);
+} else {
+  window.__renderView(initial, window.innerWidth || 1280, window.innerHeight || 800);
+}
+
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  if (window.__orbitMode) { window.__sceneReady = true; return; }
+  const t0 = performance.now();
+  const check = () => {
+    if (window.__lastRenderDone || performance.now() - t0 > 4000) window.__sceneReady = true;
+    else requestAnimationFrame(check);
+  };
+  check();
+}));
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

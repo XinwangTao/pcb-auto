@@ -1,0 +1,8 @@
+# 转台帧与 3D 资产里可重跑的部分：
+#   turn/   —— 由 turntable_v5.py 一条命令渲出来（120 帧，约 2 分钟）
+#   raw/    —— crop_frames.py 保留的未裁剪原帧
+# 保留入库的只有：materials.json（材质分类表，人工判断的成果）、
+# textures/*.png（由 Board.pdf 反解，重跑需要 EDA 导出）、turntable.json（参数记录）。
+turn/
+raw/
+board-classified.obj

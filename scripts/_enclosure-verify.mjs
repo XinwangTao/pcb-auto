@@ -15,6 +15,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { planAntenna } from './enclosure.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -358,6 +359,33 @@ try {
           `wallSource=${c.wallSource}（USB-C 且已知 rotation 时必须走腔口朝向）`);
       }
     }
+  }
+}
+
+// ── 6.5 天线朝外（用户 2026-12-07 硬规则）────────────────────────────
+//
+// 为什么必须进闸门：埋在板内的天线**能通过此前所有判据** —— 外壳几何算得再准、
+// 开口开得再对，只要天线前方压着 13mm 板料，装进壳里就断连。而现有 DRC、
+// fabcheck 都不看射频朝向，所以这类缺陷会一路绿灯走到"可下单"。
+//
+// 判据来源：scripts/enclosure.mjs 的 planAntenna()，模组几何按封装查表
+// （表里的数是 EDA 导出 OBJ 实测的，见 MODULE_GEOM 注释）。
+{
+  const ant = planAntenna({ pnp: pnpRows, boardMm: plan.boardMm });
+  if (!ant.modules.length) {
+    checks.push({ name: '天线朝外', ok: true, detail: '本板无带天线模组' });
+  }
+  for (const m of ant.modules) {
+    if (m.verdict === 'unknown') {
+      // 读不到就红，不许沉默 —— 模组在板上却判不出天线位置，等于没检
+      chk(`天线 ${m.des} 朝向可判定`, false, m.why);
+      continue;
+    }
+    // tipToEdge > 0 = 天线端埋在板内；< 0 = 悬出板外（Espressif 推荐）
+    const insidePortion = Math.max(0, m.tipToEdge);
+    chk(`天线 ${m.des} 朝外（朝 ${m.antennaSide}）`, m.verdict !== 'buried',
+      `天线端到板边 ${m.tipToEdge} mm（>0 埋在板内，<0 悬出板外）；`
+      + `${insidePortion} mm 板料挡在天线前面 —— Espressif 要求天线区无铜、无器件`);
   }
 }
 

@@ -1,0 +1,73 @@
+{
+ "kind": "pipeline",
+ "ok": false,
+ "boardWidthMil": 1500,
+ "boardHeightMil": 1100,
+ "designName": "AI_USB_C_入口板_8pvva6",
+ "idea": "做一个带 USB ESD 的板子",
+ "components": 8,
+ "connections": 38,
+ "elapsedMs": 177774,
+ "projectUuid": "a28fb917efa91c6befef49306eb55bdffa8ade80ec3682a3d7e80333e2b66a55",
+ "generatedAt": "2026-12-06T06:55:34.410Z",
+ "gates": {
+  "errors": 0,
+  "errorList": [],
+  "envFaults": 0,
+  "envFaultList": [],
+  "warns": 2,
+  "warnList": [
+   "low-trust part C9900192758 for H1 (社区上传件，无原厂/datasheet，下单前建议人工复核)",
+   "valueCodeMismatch USB1(C165948): 设计写 TYPE-C-16P，器件实际 TYPE-C-31-M-12"
+  ],
+  "mismatches": 0,
+  "netlistFinal": {
+   "source": "pcb_Net.getNetlist",
+   "measurable": true,
+   "components": 8,
+   "mismatches": 0,
+   "list": [],
+   "listSample": []
+  },
+  "outlineOk": true,
+  "routeState": "completed",
+  "routeRecovered": false,
+  "layoutState": "completed",
+  "imported": true,
+  "placementMode": "auto",
+  "placementOk": true,
+  "placements": null,
+  "antennaKeepout": null,
+  "copperVoids": {
+   "declared": 0,
+   "built": 0,
+   "skipped": 0,
+   "list": []
+  },
+  "drcPassed": false,
+  "drcLeafCount": 2,
+  "drcTotalCount": 4,
+  "schDrcErrors": 0,
+  "exportsOk": 6,
+  "exportsTotal": 6,
+  "addExportsTotal": 2,
+  "addExportsOk": 2,
+  "addExports": [
+   {
+    "name": "Schematic.zip",
+    "ok": true,
+    "size": 128155
+   },
+   {
+    "name": "Board.step",
+    "ok": true,
+    "size": 13052762
+   }
+  ],
+  "artifacts": 8,
+  "pourRebuildOk": true,
+  "pouredCount": 2,
+  "clearanceRevertOk": null,
+  "clearanceRevertDangling": []
+ }
+}

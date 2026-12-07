@@ -55,6 +55,48 @@ const PWSH = findPwsh();
 if (!PWSH) { console.log('  RUNALLEXIT=ENVSKIP  找不到 pwsh 7'); process.exit(2); }
 if (!fs.existsSync(RUNALL)) { console.log('  RUNALLEXIT=ENVSKIP  缺 run-all.ps1'); process.exit(2); }
 
+/**
+ * ## 有一把活的流水线锁时，这个闸门必须退 2，不能报红
+ *
+ * 实测（2026-12-07T18:44Z，作者机器上三轮并行 EDA 构建）：`run-all.ps1` 的
+ * `Acquire-Lock` 会在锁被占时**最多等 90 分钟**（见 `run-all.ps1` 的 `$deadline`），
+ * 而本闸门给 `spawnSync` 的超时是 180 秒 —— 于是子进程被 kill，
+ * `spawnSync().status` 是 `null`，下面三条断言拿 `null === 2` 直接失败。
+ *
+ * 这是**「没能测量」被记成「发现了失败」**，正是本仓库退出码契约明令禁止的那类错：
+ * 处置完全相反（前者要等构建结束再跑，后者要改代码）。所以：
+ *   - 锁存在且持有者进程**还活着** ⇒ 退 2，并说清是谁在占、要等多久；
+ *   - 锁存在但持有者已死 / 锁超过 90 分钟 ⇒ 视为陈旧锁，继续跑（run-all 自己也会清）；
+ *   - `status === null`（超时/被杀）⇒ 退 2，不当成断言失败。
+ */
+function activePipelineLock() {
+  const lockPath = path.join(ROOT, '.pipeline.lock');
+  if (!fs.existsSync(lockPath)) return null;
+  let pid = null;
+  try {
+    const first = fs.readFileSync(lockPath, 'utf8').split(/\r?\n/)[0] || '';
+    const m = /pid=(\d+)/.exec(first);
+    if (m) pid = Number(m[1]);
+  } catch { /* 读不到就当没有 pid，下面按 mtime 判 */ }
+  let alive = false;
+  if (pid) {
+    try { process.kill(pid, 0); alive = true } catch { alive = false }
+  }
+  let mins = 0;
+  try { mins = (Date.now() - fs.statSync(lockPath).mtimeMs) / 60000 } catch { /* ignore */ }
+  // 持有者活着**且**锁不陈旧，才算「真的有另一条流水线在跑」。
+  if (alive && mins <= 90) return { pid, mins };
+  return null;
+}
+
+const lock = activePipelineLock();
+if (lock) {
+  console.log(`  RUNALLEXIT=ENVSKIP  流水线锁被占用（pid=${lock.pid}，已持有 ${Math.round(lock.mins)} 分钟）——`)
+  console.log('  run-all.ps1 会等锁最多 90 分钟，而本闸门只等 180 秒；那会把「没量成」记成「失败」。')
+  console.log('  等那轮构建结束（.pipeline.lock 消失）后重跑本闸门。')
+  process.exit(2)
+}
+
 // ── 1. 静态：三态那段在、默认 2、顶层 catch 在 ──────────────────────
 {
   const src = fs.readFileSync(RUNALL, 'utf8');
@@ -83,12 +125,20 @@ if (!fs.existsSync(RUNALL)) { console.log('  RUNALLEXIT=ENVSKIP  缺 run-all.ps1
 }
 
 // ── 2. 行为：两条必然「没能开工」的路径必须退 2 ──────────────────────
+/**
+ * 跑一次 `run-all.ps1`。
+ *
+ * `timedOut` 是**第三态**，必须单独传出来：`spawnSync` 在自己的超时里会
+ * `SIGTERM` 子进程并把 `status` 置成 `null` —— 那既不是 0/1/2，也不是「被测脚本
+ * 返回了 null」。把它混进断言里，就会把「这台机器太慢 / 锁被占」记成「代码有缺陷」。
+ */
 function runAll(args, env) {
   const r = spawnSync(PWSH, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', RUNALL, ...args], {
     cwd: ROOT, encoding: 'utf8', timeout: 180_000, windowsHide: true,
     env: { ...process.env, ...env },
   });
-  return { code: r.status, out: String(r.stdout || '') + String(r.stderr || '') };
+  const timedOut = r.status === null && (r.signal != null || r.error?.code === 'ETIMEDOUT')
+  return { code: r.status, timedOut, signal: r.signal, out: String(r.stdout || '') + String(r.stderr || '') }
 }
 
 {
@@ -99,14 +149,26 @@ function runAll(args, env) {
   const env = { PCB_AUTO_LCEDA: fakeCli, PCB_AUTO_PWSH: PWSH };
 
   const r1 = runAll(['-Design', path.join(tmp, '__nope__.json'), '-MaxAttempts', '1'], env);
-  ok(r1.code === 2, '设计文件不存在 ⇒ exit 2（不是 1）', `实际 ${r1.code}`);
+  // 超时 / 被 kill ⇒ 这一条**没量成**，不是「跑出了非 2 的退出码」。
+  // 用 ok(!timedOut && ...) 会把两件事混成一个红；分开报才是三态。
+  if (r1.timedOut) { console.log('  [SKIP] 设计文件不存在 ⇒ exit 2（子进程 180s 超时被杀，没量成）') }
+  else ok(r1.code === 2, '设计文件不存在 ⇒ exit 2（不是 1）', `实际 ${r1.code}`);
 
   const bad = path.join(tmp, 'bad.json');
   fs.writeFileSync(bad, '{ this is not json', 'utf8');
   const r2 = runAll(['-Design', bad, '-MaxAttempts', '1'], env);
-  ok(r2.code === 2, '设计 JSON 坏 ⇒ exit 2（不是 1）', `实际 ${r2.code}`);
-  ok(/未捕获异常|Exception|JSON/.test(r2.out), '坏 JSON 的原因写出来了（不是静默退 1）',
-    r2.out.slice(0, 120));
+  if (r2.timedOut) { console.log('  [SKIP] 设计 JSON 坏 ⇒ exit 2（子进程 180s 超时被杀，没量成）') }
+  else {
+    ok(r2.code === 2, '设计 JSON 坏 ⇒ exit 2（不是 1）', `实际 ${r2.code}`);
+    ok(/未捕获异常|Exception|JSON/.test(r2.out), '坏 JSON 的原因写出来了（不是静默退 1）',
+      r2.out.slice(0, 120));
+  }
+
+  // 两条动态断言都没跑成（都被超时掐掉）⇒ 这是环境问题，退 2，不许报成「失败」。
+  if (r1.timedOut && r2.timedOut) {
+    console.log('  RUNALLEXIT=ENVSKIP  两条行为断言都因超时没量成（多半是并行构建占着 EDA）—— 不当成失败')
+    process.exit(2)
+  }
 
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { }
 }

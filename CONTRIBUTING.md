@@ -15,7 +15,7 @@
 ## 三条命令先跑通
 
 ```bash
-node cli/pcb.mjs list                    # 6 个操作（含只读自检 doctor）
+node cli/pcb.mjs list                    # 全部操作（含只读自检 doctor；清单以 OPS 表为准，不记个数）
 node cli/pcb.mjs fabcheck examples/d1    # 退出码 0 可下单 / 1 阻断 / 2 调用错误
 node cli/pcb.mjs census --settle 180     # 全语料普查（需要 Python）
 ```
@@ -35,7 +35,7 @@ node test/concurrency.mjs    # 本次并发加固的回归：峰值≤上限、�
 
 | 目录 | 职责 | 规矩 |
 |---|---|---|
-| `core/ops.mjs` | **唯一实现**：6 个操作（含只读自检 `doctor`） | 行为只改这里；`cli/` `mcp/` `plugin/` 是薄壳 |
+| `core/ops.mjs` | **唯一实现**：全部操作（含只读自检 `doctor`；个数见 `OPS` 表，不记死） | 行为只改这里；`cli/` `mcp/` `plugin/` 是薄壳 |
 | `scripts/` | 流水线本体（CommonJS） | **禁止**加 `import`/`export`；新 ESM 用 `.mjs` |
 | `out/_probe/` | 量具（可复算的测量脚本） | 读不到输入时**不许沉默**；报告要能说明来源 |
 | `test/` | 闸门与契约测试 | 退出码 0 过 / 1 发现失败 / 2 环境问题 |

@@ -1,5 +1,23 @@
 # pcb-auto 演示视频（Remotion）
 
+> **现状（2026-11-30 更新）**：这个目录里有**三代**东西，别混：
+>
+> | 代 | 位置 | 是什么 | 怎么跑 |
+> |---|---|---|---|
+> | **新** | `reel/` | **板子发布片**：从一次真实构建的 Gerber 导出反推几何 → 16.8 s 按网络顺序点亮的片子（4 画幅）+ 配乐 + 成片闸门 + 一条命令；`reel/src/Showcase.jsx` 还把它拼成 **78.40 s / 2352 帧 / 9 章**的总演示片（teaser → title → **input** → board → modeling → assembly → sim → replay → end，含 3D 环绕与 Agent 回放；`--voice` 另出 8 段人声版） | `node video/reel/make-reel.mjs` / `node video/reel/make-showcase.mjs` |
+> | **新** | `reel/src/chapters/Input.jsx` | **输入章（`01 / 06`）**：120 字中文原文逐字打出 + 一次跑通的回执（36 器件 / 135 连接 / 0 错误 / 6/6 独立闸门 / Gerber 119.7 KB），数据来自 `public/showcase/run-receipt.json` | `node video/reel/prepare-receipt.mjs` |
+> | **新** | `reel/`（配套脚本） | **回执 / 字体 / 人声**：`prepare-receipt.mjs`（跨文件一致性校验，`--self-test` 6 个反例）、`check-glyphs.mjs`（上屏字符必须都在裁剪字体子集里）、`narrate.py`（8 段中文旁白 → `voice-mix.wav`） | `node video/reel/prepare-receipt.mjs --check` / `node video/reel/check-glyphs.mjs` / `python video/reel/narrate.py --check` |
+> | 新 | `replay/` | **Agent 回放片**：读 `_run.json`/`_log.json`/真实画布帧，确定性重放「AI 操作 EDA」 | `node video/replay/make-replay.mjs` |
+> | 新 | `turntable/` | **3D 环绕帧序列**：离线 three.js + SwiftShader 的确定性机位曲线 | `python video/turntable/render-orbit.py` |
+> | 新 | `modeling/` | **AI 建模章素材**：36 张 SolidWorks 逐特征 iso 渲染 + 24 帧环绕 → 总片第 03 章 | `node video/modeling/prepare-modeling.mjs` |
+> | 新 | `sim/` | **嵌入式仿真章素材**：真固件 wasm 仿真实录（7.05–33.52 s）+ ASR 字幕事件 | `node video/sim/prepare-sim.mjs` |
+> | 新 | `assembly/` | **外壳 + 装配章**：真实板 OBJ + 真实壳 STL，爆开→合拢→X-ray 的确定性帧序列（390 帧） | `python video/assembly/capture-assembly.py` |
+> | 旧 | `src/` | V6/V7/V9/V10/V11/PcbToSim 等**早期成片**的 Remotion 合成（屏录/画布帧 + 数据卡） | 见本文件 §复现 |
+>
+> **规范归属**：`reel/README.md` 是发布片的唯一规范（含 v2 的分镜/配乐/成片闸门）；
+> 早期成片的配方（本文件下面的运镜、画布帧、录屏、踩坑）**冻结为历史来源**，不要在这里新增长期契约。
+> 分发侧（24 账号矩阵、字幕-配音联动、发布闸门）仍归 `..\video-matrix-pipeline\`。
+
 竖屏短视频，主题「AI 全自动接管 PCB 设计」。视频里所有数字都从 `pcb-auto` 的真实产物读取。
 
 > 要做**英文版**（英文字幕 + 英文配音、BGM 用原曲）先看 [LOCALIZE-EN.md](LOCALIZE-EN.md)：

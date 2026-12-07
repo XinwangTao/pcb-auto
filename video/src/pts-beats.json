@@ -1,0 +1,215 @@
+{
+  "_doc": [
+    "PcbToSim 的分镜表：只放**文案与画面指向**，不放任何数字。",
+    "所有数字/出处由 scripts/pts-facts.mjs 从产物抽进 src/pts-facts.json，再由 railKey/chipKey 引用；",
+    "台词（voice）与字幕是同一句，两者同源，TTS 时间轴由 scripts/pts-tts.py 按实测语速生成。",
+    "voice=null 的分镜不配音（钩子 3.0s 只有 BGM），fixedFrames 给它一个固定长度。",
+    "minFrames/maxFrames 是给 TTS 的呼吸区间，超了 pts-tts.py 会报警或直接失败，不会偷偷压语速。"
+  ],
+  "fps": 30,
+  "xfadeFrames": 8,
+  "leadSeconds": 0.3,
+  "tailSeconds": 0.45,
+  "minFrames": 96,
+  "maxFrames": 250,
+  "beats": [
+    {
+      "id": "hook",
+      "act": "01 · 闭环",
+      "title": "",
+      "voice": null,
+      "fixedFrames": 90,
+      "visual": {
+        "kind": "hook",
+        "asset": "pts/sim/03.png",
+        "srcW": 2160,
+        "srcH": 2700,
+        "crop": [30, 392, 810, 126],
+        "chipKey": "hz"
+      },
+      "railKey": null
+    },
+    {
+      "id": "make",
+      "act": "02 · AI 画板",
+      "title": "AI 画出来的板",
+      "voice": "从一句需求，到 28 个器件的板子",
+      "visual": {
+        "kind": "boardCard",
+        "asset": "pts/board/v5/board-p0.png",
+        "label": "Board.pdf · v5 构建产物的器件位号图",
+        "chipKey": "make"
+      },
+      "railKey": "make"
+    },
+    {
+      "id": "audit",
+      "act": "02 · AI 画板",
+      "title": "五个独立审计",
+      "voice": "五个独立审计，逐颗器件对数据表核",
+      "visual": { "kind": "chips", "chipKey": "audit", "bigSub": "个独立审计域" },
+      "railKey": "audit"
+    },
+    {
+      "id": "fixed",
+      "act": "02 · AI 画板",
+      "title": "修完的版本",
+      "voice": "补进 8 个器件，连接多了 20 条",
+      "visual": {
+        "kind": "boardCard",
+        "asset": "pts/board/board-p0.png",
+        "label": "Board.pdf · v6a 构建产物的器件位号图（多出的 8 颗全在里面）",
+        "chipKey": "fixed"
+      },
+      "railKey": "fixed"
+    },
+    {
+      "id": "def-i2c",
+      "act": "03 · 审计抓到什么",
+      "title": "缺陷一 · I2C",
+      "voice": "I2C 没有上拉，内部上拉慢 2.7 倍",
+      "visual": { "kind": "metric", "bigFrom": "i2c.overTimes", "bigUnit": "×", "bigSub": "超上升时间限值", "chipKey": "i2c" },
+      "railKey": "i2c"
+    },
+    {
+      "id": "def-cap",
+      "act": "03 · 审计抓到什么",
+      "title": "缺陷二 · 旁路电容",
+      "voice": "功放缺一颗十微法，最近的在 19 毫米外",
+      "visual": { "kind": "metric", "bigFrom": "power.requiredUf", "bigUnit": "µF", "bigSub": "数据表强制要求，板上没有就地那颗", "chipKey": "cap" },
+      "railKey": "cap"
+    },
+    {
+      "id": "def-led",
+      "act": "03 · 审计抓到什么",
+      "title": "缺陷三 · 指示灯",
+      "voice": "指示灯只有 0.45 毫安，太暗了",
+      "visual": { "kind": "metric", "bigFrom": "minor.ledMaTyp", "bigUnit": "mA", "bigSub": "远低于数据表特征点", "chipKey": "led" },
+      "railKey": "led"
+    },
+    {
+      "id": "fix",
+      "act": "03 · 审计抓到什么",
+      "title": "补丁怎么合进去",
+      "voice": "四条补丁合进去，每条都带断言",
+      "visual": { "kind": "list", "from": "merge.actions", "chipKey": "audit" },
+      "railKey": "fix"
+    },
+    {
+      "id": "place",
+      "act": "03 · 审计抓到什么",
+      "title": "摆放审计",
+      "voice": "摆放审计 14 条判据，全部通过",
+      "visual": { "kind": "bigStat", "numFrom": "placement.pass", "denFrom": "placement.total", "chipKey": "place" },
+      "railKey": "place"
+    },
+    {
+      "id": "drc",
+      "act": "03 · 审计抓到什么",
+      "title": "DRC 违规",
+      "voice": "DRC 违规组从 31 清零，可以下单了",
+      "visual": { "kind": "bars", "barsFrom": ["drc.before", "drc.after"], "barLabels": ["修复前", "修复后"], "chipKey": "drc" },
+      "railKey": "drc"
+    },
+    {
+      "id": "sim",
+      "act": "04 · 板子的固件",
+      "title": "离线仿真器",
+      "voice": "把这块板自己的固件，载进离线仿真器",
+      "visual": {
+        "kind": "plate",
+        "asset": "pts/sim/04.png",
+        "label": "离线仿真器本体：左侧选芯片、右侧载 merged bin",
+        "chipKey": "sim"
+      },
+      "railKey": "sim"
+    },
+    {
+      "id": "pins",
+      "act": "04 · 板子的固件",
+      "title": "板子自己的引脚",
+      "voice": "麦克风挂在 GPIO6，功放挂在 GPIO16",
+      "visual": { "kind": "wiring", "chipKey": "pins", "evidence": { "asset": "pts/sim/03.png", "srcW": 2160, "srcH": 2700, "crop": [30, 1632, 1100, 182], "label": "UART 原文 · I2S_ECHO 那几行" } },
+      "railKey": "pins"
+    },
+    {
+      "id": "hz440",
+      "act": "04 · 板子的固件",
+      "title": "解出 440 Hz",
+      "voice": "它解出 440 赫兹，功放在放同一个音",
+      "visual": {
+        "kind": "plate",
+        "asset": "pts/sim/02.png",
+        "crop": [30, 392, 810, 126],
+        "label": "固件自己打的两行：hears 440 Hz / amplifier plays 440 Hz",
+        "chipKey": "hz440"
+      },
+      "railKey": "hz"
+    },
+    {
+      "id": "hz880",
+      "act": "04 · 板子的固件",
+      "title": "点 Higher → 880 Hz",
+      "voice": "点一下 Higher，固件读到 880 赫兹",
+      "visual": {
+        "kind": "plate",
+        "asset": "pts/sim/03.png",
+        "crop": [30, 392, 810, 126],
+        "label": "点 Higher 之后：hears 880 Hz / amplifier plays 880 Hz",
+        "chipKey": "hz880"
+      },
+      "railKey": "hz"
+    },
+    {
+      "id": "offline",
+      "act": "04 · 板子的固件",
+      "title": "全程离线",
+      "voice": "页面、固件、器件模型，全部来自本机",
+      "visual": {
+        "kind": "plate",
+        "asset": "pts/sim/01.png",
+        "crop": [30, 40, 1120, 600],
+        "label": "页面自己的说明：Everything is served from 127.0.0.1",
+        "chipKey": "offline"
+      },
+      "railKey": "offline"
+    },
+    {
+      "id": "engine",
+      "act": "04 · 板子的固件",
+      "title": "同一个引擎",
+      "voice": "换一个 S3 固件，同一个引擎照样跑",
+      "visual": {
+        "kind": "plate",
+        "asset": "pts/sim/05.png",
+        "label": "另一颗 S3 固件（相机示例）· UART 里出现 app_main",
+        "chipKey": "engine"
+      },
+      "railKey": "engine"
+    },
+    {
+      "id": "loop",
+      "act": "05 · 收尾",
+      "title": "闭环成立",
+      "voice": "设计、审计、固件、仿真，闭合成环",
+      "visual": { "kind": "loop" },
+      "railKey": null
+    },
+    {
+      "id": "gaps",
+      "act": "05 · 收尾",
+      "title": "还没证明的",
+      "voice": "但没打样、没实测，电池版还卡在引脚",
+      "visual": { "kind": "gaps", "chipKey": "gaps" },
+      "railKey": "gaps"
+    },
+    {
+      "id": "end",
+      "act": "05 · 收尾",
+      "title": "",
+      "voice": "没有一块板子被制造，也没有实测",
+      "visual": { "kind": "end" },
+      "railKey": null
+    }
+  ]
+}

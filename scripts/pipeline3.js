@@ -245,6 +245,108 @@ async function waitJob(jobId, maxMs = 600000, tag = 'job') {
   }
   return { state: 'TIMEOUT', ms: Date.now() - t };
 }
+/**
+ * 进度感知的作业等待（用 API 自带的 progress，不用走线数）。
+ *
+ * ## 为什么需要它（实测，2026-12-06T00:01 那次 d14 构建）
+ *
+ * 同一块板（55 器件 / 204 连接）、同一份引擎配置：
+ *   - 成功：iter0 completed，**95 s**，1107 条走线
+ *   - 失败：iter0 TIMEOUT，**121.1 s**，**0** 条走线（连续两个变体都是 121.1 s）
+ * 全语料 `completed` 耗时上限 99.1 s、`TIMEOUT` 精确撞在 120.3~121.0 s（极差 <700 ms）
+ * ⇒ 120 s 这个常数正好切在分布中间。
+ *
+ * ## 为什么不能用「走线数增长」当进度
+ *
+ * 曾经想用 `countTracks()` 采样增长来判断"卡住没有"。**这是错的**：
+ * `cancelAutoJob` 是协作式取消，EDA 文档原话是「写回前被取消则已算出的几何不会落到画布」。
+ * 也就是说布线器**只在完成时把几何写回**，整个过程中走线数恒为基线值。
+ * 用它当进度会在 75 s 时判定"没进展"→取消→把已经算好的全部丢掉，比原来更糟。
+ *
+ * ## 正确信号：ISYS_JobStatus.progress / .partial
+ *
+ * `getAutoJobStatus` 返回 `{ state, progress(0-100 整数), error?, partial? }`，
+ * 文档原话：「返回指定作业的进度…**无需靠超时猜测状态**」。
+ *
+ * **实测（2026-12-06T00:35，EDA 4.1.111，ULTRA_FAST 作业，45 s 内 30 次采样）**：
+ *   返回的字段只有 `['jobId','state','progress']` —— **`partial` 不存在**。
+ *   `progress` 确实是数字且会推进（2 → 20，随后在 20 上停住 30 s+）。
+ * 所以：
+ *   · `progress` 可用 ⇒ 记进 `hist`，让「被砍时跑到哪了」成为可查的事实，
+ *     而不是只能靠耗时分布反推。
+ *   · `partial` 在本版本**拿不到** ⇒ 下面「partial===true 才早停」的分支
+ *     **当前永不触发**（`st?.partial === true` 恒 false）。这是有意的：
+ *     保留它是因为官方文档承诺该字段存在（required:false），升级后自动生效；
+ *     而在拿不到它的时候，代码的默认行为是**不早停** —— 拿不确定当证据去取消一个
+ *     可能正在干活的作业是不可逆的，取消会把已算几何全部丢掉（见上）。
+ *
+ *   · `progress` 在涨 ⇒ 继续等到 maxMs
+ *   · `progress` 停住 ⇒ 可能卡住；但**能不能取消要看 `partial`**：
+ *       `partial === true`  中间几何已提交 ⇒ 取消不丢工作，早停让预算给下一个变体
+ *       `partial !== true`  取消会丢光     ⇒ **不许早停**，宁可跑满 maxMs
+ *
+ * 后一条是本函数最重要的边界：早停的前提是"不丢东西"。丢东西的早停不如不早停。
+ *
+ * 不做的事：这个函数只决定"等多久"，**不参与任何通过判定**；
+ * 调用方照旧看 linesAdded / DRC 结果。
+ */
+async function waitJobProgress(jobId, maxMs, tag, stallMs = 75000, probeMs = 15000) {
+  const t0 = Date.now();
+  const hist = [];
+  let bestProgress = null;
+  let lastGrowAt = t0;
+  let nextProbe = t0 + probeMs;
+  let n = 0;
+  let sawPartial = false;
+  while (Date.now() - t0 < maxMs) {
+    let st = null;
+    try { st = await eda.pcb_Document.getAutoJobStatus(jobId); }
+    catch (e) { return { state: 'ERR', err: String(e && e.message), ms: Date.now() - t0, hist }; }
+    const s = String(st?.state ?? st?.status ?? '').toLowerCase();
+    if (st && st.partial === true) sawPartial = true;
+    if (['completed', 'failed', 'cancelled', 'canceled'].includes(s)) {
+      return { state: s, st, ms: Date.now() - t0, hist, reason: 'done',
+        progress: Number.isFinite(st?.progress) ? st.progress : null, partial: st?.partial };
+    }
+    if (REC && (++n % 6 === 0)) {
+      try { await shot(`${tag}-t${Math.round((Date.now() - t0) / 1000)}s`); } catch (e) { }
+    }
+    // ---- 进度探针（只读 status，不打画布）----
+    if (Date.now() >= nextProbe) {
+      nextProbe = Date.now() + probeMs;
+      const pr = Number.isFinite(st?.progress) ? st.progress : null;
+      if (pr !== null) {
+        if (bestProgress === null || pr > bestProgress) {
+          bestProgress = pr;
+          lastGrowAt = Date.now();
+          hist.push({ at: Math.round((Date.now() - t0) / 1000), progress: pr,
+            partial: st?.partial === true });
+        } else {
+          const stalled = Date.now() - lastGrowAt;
+          if (stalled >= stallMs) {
+            if (st?.partial === true) {
+              return { state: 'TIMEOUT', reason: 'stall', ms: Date.now() - t0, hist,
+                stalledMs: stalled, progress: pr, partial: true };
+            }
+            // 中间几何没提交 ⇒ 取消等于把已经算好的全丢掉。宁可继续等满 maxMs。
+            // 只在第一次决定不早停时记一条，避免每 15 s 刷屏。
+            if (!waitJobProgress._warned) {
+              waitJobProgress._warned = true;
+              try {
+                log('routeStallNoPartial', { ms: Date.now() - t0, stalledMs: stalled,
+                  progress: pr, partial: st?.partial === undefined ? null : st.partial,
+                  why: '进度停滞但中间几何未提交（partial!=true）⇒ 取消会丢光已算几何，继续等到上限' });
+              } catch (e) { }
+            }
+          }
+        }
+      }
+    }
+    await sleep(1200);
+  }
+  return { state: 'TIMEOUT', reason: 'cap', ms: Date.now() - t0, hist,
+    progress: bestProgress, partial: sawPartial };
+}
 function toBlob(d) {
   if (d instanceof Blob) return d;
   if (typeof d === 'string') return new Blob([d]);
@@ -474,45 +576,56 @@ log('symbolExtents', D.components.map((c, i) => ({ des: c.des, hw: Math.round(ex
 // 标题栏按 A4 实测的比例推：x0 ≈ W×0.565，y1 ≈ H×0.2545。
 const SHEET_A4 = { x0: 40, y0: 40, x1: 1101, y1: 756, titleBlock: { x0: 661, y1: 210 } };
 const SHEET_A3 = { x0: 40, y0: 40, x1: 1585, y1: 1100, titleBlock: { x0: 934, y1: 297 } };
-// 按设计规模选图幅：A4 上「最高单元 + 块间距」都排不下的就该上 A3。
-// 判据用**器件数**（简单可靠）：>20 件的板子 A4 上块间留不出 80 单位。
-let SCH_SHEET = SHEET_A4;
-let schPaper = 'A4';
-let layout = null;         // 选完图幅后在这里落地，后面直接复用（不再重算）
-// 【图幅选择：改成**按实测指标自动决定**，不再要人拍板（2026-12-01）】
-//
-// 之前的状态：A3 要显式传 `args.enableA3=true` 才开，默认走 A4。
-// 我一直把「要不要设成默认」当成需要用户决定的事 —— 其实**它是可测的**：
-// `planSchematicLayout` 是纯函数，把同一份设计在 A4 / A3 两套图框上各跑一遍，
-// 拿三个可量指标比一比就知道哪套更好。
-//
-//   1. `outside` 少者优（不能丢件）
-//   2. 块间距 ≥ 80（R3 达标）者优
-//   3. `padScale` 大者优（边距松、位号和值更清楚）
-//   4. 全平手 ⇒ **留 A4**（不必无谓放大纸张）
-//
-// 实测耗时（28 件）：A4 808ms + A3 653ms ≈ 1.5s，相对一轮 400s 的构建可忽略。
-//
-// `args.enableA3` 保留为**强制开关**（三态）：
-//   true  → 强制 A3（不看指标）
-//   false → 强制 A4
-//   不传  → 自动（下面这套判据）
-{
-  const A = (typeof __CLI__ !== 'undefined' && __CLI__.args) ? __CLI__.args : {};
+// 【A2：58 件以上的板子 A3 是不够的】单位同上，A2 = 594×420 mm = 2339×1654 单位。
+// 边距与标题栏比例沿用 A3 的实测比例（右/上留 69，标题栏宽 651、高 257）。
+// 为什么必须加这一档：2026-12-06 的 d14b（58 件 / 210 连接）在 A3 上搜索只能到
+// `padScale=0.35 / blockGap=32` —— 符号被压缩到 35%，相邻符号间距只剩 32 单位，
+// 于是一半以上的引脚既放不下导线、标签也只能挤在符号边上，这就是「图上字太乱」的根。
+// A3 的可用区 1545×1060 已被 58 件占满，问题不是排版算法，是**纸不够大**。
+const SHEET_A2 = { x0: 40, y0: 40, x1: 2339, y1: 1654, titleBlock: { x0: 1688, y1: 297 } };
+/**
+ * 纯函数：按**实测指标**在 A4 / A3 / A2 三档图幅里选一档。
+ *
+ * 【为什么要抽成纯函数（2026-12-07）】这段判据原来写死在流水线主流程的 `{ }` 块里，
+ * 于是 4 道闸门（sch-paper / sch-corpus / sch-gap / sch-quality）各自复制了一份
+ * 「哪个图幅」的推理，其中 3 份只知道 A4/A3、不知道 A2。代价是实测出来的：
+ * 58 件的 stepper 设计在 A4 上 19 件溢出、A3 上 padScale=0.26 —— 而**出货代码已经
+ * 按指标自动升到 A2**（padScale=0.85 / blockGap=80 / 零溢出）。闸门测的是
+ * 一张流水线根本不会产出的纸，于是红的不是排版，是闸门。抽成纯函数后，
+ * 闸门用 `new Function` 抽出**同一份源码**来复算（和提取 `planSchematicLayout` 同一手法），
+ * 判据不再有第二份实现。
+ *
+ * 判据（顺序即优先级）：
+ *   1. `outside` 少者优（不能丢件）
+ *   2. 块间距 ≥ 80（R3 达标）者优
+ *   3. `padScale` 大者优（边距松、位号和值更清楚）
+ *   4. 全平手 ⇒ **留 A4**（不必无谓放大纸张）
+ *   A3 已经「挤」（装得下但 padScale<0.4 或块间距<48）时才把 A2 纳入候选，
+ *   且 A2 必须**明显更松**（padScale 大 0.1 或块间距大 32）才真的用它。
+ *
+ * `opts.args.enableA3` 是**强制开关**（三态）：true 强制 A3 / false 强制 A4 / 不传自动。
+ * `opts.sheets` 允许调用方传自己的三档图框（闸门从源码里读同一组常量传进来）。
+ * 返回 { c4, c3, c2, pick, why }；每个候选都带 `r`（planSchematicLayout 的结果），
+ * 调用方直接复用，不用再跑一遍（58 件设计一次排版 ~0.8 s，重跑就是白花）。
+ * 实测耗时（28 件）：A4 808ms + A3 653ms ≈ 1.5s，相对一轮 400s 的构建可忽略。
+ */
+function chooseSchematicPaper(comps, ext, conns, opts) {
+  const A = (opts && opts.args) || {};
+  const sheets = (opts && opts.sheets) || { A4: SHEET_A4, A3: SHEET_A3, A2: SHEET_A2 };
   const force = A.enableA3;
   const candOf = (paper, sheet) => {
-    const r = planSchematicLayout(D.components, extents, D.connections, sheet);
+    const r = planSchematicLayout(comps, ext, conns, sheet);
     return { paper, sheet, r, outside: (r.outside || []).length,
       gap: Number(r.gapUsed) || 0, pad: Number(r.padScale) || 0 };
   };
-  const c4 = candOf('A4', SHEET_A4);
-  const c3 = candOf('A3', SHEET_A3);
-  log('paperCandidates', {
-    A4: { outside: c4.outside, gap: c4.gap, pad: c4.pad },
-    A3: { outside: c3.outside, gap: c3.gap, pad: c3.pad },
-    force: force === undefined ? 'auto' : force,
-  });
-  // 判定
+  const c4 = candOf('A4', sheets.A4);
+  const c3 = candOf('A3', sheets.A3);
+  // 【只在 A3 已经「挤」的时候才算 A2】判据：A3 能装下（outside=0）但 padScale < 0.4
+  // （符号被压到 40% 以下）或块间距 < 48。这样小设计仍留在 A4/A3（不无谓放大纸张），
+  // 只有真正装不下的才升级。不在所有设计上都算 A2 的原因：A3 的排版搜索一次就 ~95 s
+  // （58 件实测），多算一份会把这部分翻倍，对 58 件以下的板子是纯浪费。
+  const needA2 = (c3.outside === 0 && (c3.pad < 0.4 || c3.gap < 48));
+  const c2 = needA2 ? candOf('A2', sheets.A2) : null;
   let pick = c4;
   let why = 'tie(A4)';
   if (force === true) { pick = c3; why = 'forced-A3'; }
@@ -527,8 +640,46 @@ let layout = null;         // 选完图幅后在这里落地，后面直接复�
     pick = c3.pad > c4.pad ? c3 : c4;
     why = 'padScale';
   }
-  // 只有真的选 A3 才去改图幅（改图幅要走 EDA，且不可逆）
-  if (pick.paper === 'A3') {
+  // 【A2 只在「确实明显更松」时才用】要求：不丢件（outside 不多于现选中），且 padScale
+  // 至少大 0.1 或块间距至少大 32 —— 否则为了大纸而牺牲别的没有意义。
+  if (c2 && c2.outside <= pick.outside &&
+      (c2.pad >= pick.pad + 0.1 || c2.gap >= pick.gap + 32)) {
+    pick = c2;
+    why += '→A2(更松)';
+  }
+  return { c4, c3, c2, pick, why };
+}
+
+let SCH_SHEET = SHEET_A4;
+let schPaper = 'A4';
+let layout = null;         // 选完图幅后在这里落地，后面直接复用（不再重算）
+// 【图幅选择：按实测指标自动决定（2026-12-01 定的判据，2026-12-07 抽成纯函数）】
+// 判据本体在 `chooseSchematicPaper()` 里（理由见那个函数的注释）——抽出来的原因是
+// 4 道闸门必须和出货代码用**同一套判据**，否则就会出现「闸门测 A4/A3、出货走 A2」的
+// 两套推理（2026-12-06 的 58 件设计正是这样被误判成红）。
+// 这里只剩三件事：调纯函数 → 记遥测 → 真的去改图幅（改图幅要走 EDA，且不可逆）。
+{
+  const A = (typeof __CLI__ !== 'undefined' && __CLI__.args) ? __CLI__.args : {};
+  const force = A.enableA3;
+  const sel = chooseSchematicPaper(D.components, extents, D.connections,
+    { args: A, sheets: { A4: SHEET_A4, A3: SHEET_A3, A2: SHEET_A2 } });
+  const c4 = sel.c4, c3 = sel.c3, c2 = sel.c2;
+  let pick = sel.pick;
+  let why = sel.why;
+  log('paperCandidates', {
+    A4: { outside: c4.outside, gap: c4.gap, pad: c4.pad },
+    A3: { outside: c3.outside, gap: c3.gap, pad: c3.pad },
+    A2: c2 ? { outside: c2.outside, gap: c2.gap, pad: c2.pad } : 'not-tried',
+    force: force === undefined ? 'auto' : force,
+  });
+  // 只有真的选了 A3/A2 才去改图幅（改图幅要走 EDA，且不可逆）
+  if (pick.paper === 'A3' || pick.paper === 'A2') {
+    const wantPaper = pick.paper;
+    const wantSheet = wantPaper === 'A2' ? SHEET_A2 : SHEET_A3;
+    // 图幅属性三个字段：Size 是名字，Width/Height 是内部单位（A3=1654×1169，A2=2339×1654）
+    const wantDims = wantPaper === 'A2'
+      ? { Size: 'A2', Width: '2339', Height: '1654' }
+      : { Size: 'A3', Width: '1654', Height: '1169' };
     let applied = false;
     try {
       // 页面必须先就绪，标题栏属性才存在
@@ -544,7 +695,7 @@ let layout = null;         // 选完图幅后在这里落地，后面直接复�
       const comp = (attrs || []).find(a => String(a.key) === 'Company' && a.parentPrimitiveId);
       const tbId2 = comp ? comp.parentPrimitiveId : null;
       const tbList = tbId2 ? (attrs || []).filter(a => a.parentPrimitiveId === tbId2) : [];
-      const want = { Size: 'A3', Width: '1654', Height: '1169' };
+      const want = wantDims;
       let okCnt = 0;
       for (const [k2, v2] of Object.entries(want)) {
         const a = tbList.find(x => String(x.key) === k2);
@@ -559,11 +710,46 @@ let layout = null;         // 选完图幅后在这里落地，后面直接复�
         await sleep(2000);
         applied = true;
       }
-      log('paperSize', { want: 'A3', wrote: okCnt, applied });
+      log('paperSize', { want: wantPaper, wrote: okCnt, applied });
     } catch (e) {
       log('paperSizeFail', { m: String(e && e.message).slice(0, 160) });
     }
-    if (applied) { SCH_SHEET = SHEET_A3; schPaper = 'A3'; }
+    if (applied) { SCH_SHEET = wantSheet; schPaper = wantPaper; }
+    else if (wantPaper === 'A2') {
+      // 【A2 改不成 → 退 A3，绝不能退 A4】A4 只有 1061×716，58 件排上去 padScale 会被压到
+      // 0.22（实测：36 件就要 0.22 才勉强装下），比现在的 A3 差得多。退一步到 A3 至少
+      // 与本轮改动前的状态持平，不会更糟。
+      let applied3 = false;
+      try {
+        const a3 = { Size: 'A3', Width: '1654', Height: '1169' };
+        let ok3 = 0;
+        let attrs2 = [];
+        try { attrs2 = await eda.sch_PrimitiveAttribute.getAll(); } catch (e) { attrs2 = []; }
+        const comp2 = (attrs2 || []).find(a => String(a.key) === 'Company' && a.parentPrimitiveId);
+        const tb2 = comp2 ? (attrs2 || []).filter(a => a.parentPrimitiveId === comp2.parentPrimitiveId) : [];
+        for (const [k3, v3] of Object.entries(a3)) {
+          const a = tb2.find(x => String(x.key) === k3);
+          if (!a) continue;
+          try {
+            const r = await eda.sch_PrimitiveAttribute.modify(a.primitiveId, { value: v3 });
+            if (r !== undefined) ok3++;
+          } catch (e) { /* 见下：三道全成才算成 */ }
+        }
+        if (ok3 === 3) {
+          await eda.sch_SourceDocument.waitForPersistReady(projectUuid, 60000);
+          await sleep(1500);
+          applied3 = true;
+        }
+        log('paperSizeRetryA3', { wrote: ok3, applied: applied3 });
+      } catch (e) {
+        log('paperSizeRetryA3Fail', { m: String(e && e.message).slice(0, 140) });
+      }
+      if (applied3) { SCH_SHEET = SHEET_A3; schPaper = 'A3'; pick = c3; why += '+A2改了没用→A3'; }
+      else {
+        pick = c4; why += '+A2/A3都改不成→A4';
+        log('paperFallback', { why: 'A2 与 A3 图幅都改不成，退回 A4 排版（会比期望更挤）' });
+      }
+    }
     else {
       // 【改不成必须退回 A4 的坐标】不改图幅却用 A3 的坐标 = 器件全排到纸外
       pick = c4; why += '+applyFailed→A4';
@@ -575,9 +761,11 @@ let layout = null;         // 选完图幅后在这里落地，后面直接复�
     gap: pick.gap, pad: pick.pad, outside: pick.outside });
 }
 log('schSheet', { size: schPaper, sheet: SCH_SHEET,
-  note: schPaper === 'A3'
-    ? '按实测指标自动选中 A3（真实构建验证：netMismatches=[] / DRC 0 错 3 警）'
-    : 'A4（自动判定留 A4，或用 args.enableA3=false 强制）' });
+  note: schPaper === 'A2'
+    ? '按实测指标升级 A2（A3 上 padScale<0.4 或差距<48 ⇒ 挤；58 件以上才会走到这里）'
+    : schPaper === 'A3'
+      ? '按实测指标自动选中 A3（真实构建验证：netMismatches=[] / DRC 0 错 3 警）'
+      : 'A4（自动判定留 A4，或用 args.enableA3=false 强制）' });
 
 /**
  * 纯函数：给定器件、符号尺寸、连接关系，算出图框内的排版。
@@ -776,7 +964,27 @@ function routeWires(pins, boxes, conns, opts) {
   const whyFail = new Map();
 
   // 短的先布（越短越容易走通，也越不容易挡别人）
-  const todo = [...nets.entries()]
+  //
+  // 【长导线不布线：实测会断网，已关闭，保留开关供日后有条件地启用】
+  //
+  // 想解决的问题：19 条布线里有 5 条单段长 731~853pt（半页宽），加粗后变成
+  // 醒目的长直线横穿图纸 —— 用户看得见，也确实不像人画的原理图。
+  //
+  // 做过的尝试与实测结果（d14b / A2，三次真实构建）：
+  //   · 阈值 800 单位（≈580pt）：不布的网从 0 个增到 22 个，导线 19 → 12 根，
+  //     最长单段 853 → 421pt、超半页宽的 8 → 0 条。**长线问题确实解决了。**
+  //   · 但同一轮把这些网的引脚改挂「标签对」，多出 44 个标签位，
+  //     其中约 17 个位置的 addNetLabel 失败 → 回落电源符号，
+  //     结果网表出现 4 条 `got:""`（U3.7/ENC_B、R3.2/ENC_A、U4.9/CAN_TX、U4.12/ENC_A）。
+  //     **电气正确性坏了。**
+  //
+  // 结论：以「图好看」换「网表错」是不允许的。所以这里默认 **Infinity = 关闭**，
+  // 长导线问题保留为已知缺陷（已写进交付说明的「未解决」清单）。
+  // 真要修，正确做法是让布线器按「所属功能块」选通道、把长线拆成块间折线，
+  // 而不是干脆不布 —— 那属于布局器级别改动，不是调一个阈值。
+  // 若要重新实验，把它改成 800 并**先确认网表仍为 0 条不一致**再谈观感。
+  const MAX_WIRE_UNITS = Infinity;
+  const allTwoPin = [...nets.entries()]
     .filter(([net, arr]) => !isPwr(net) && arr.length === 2
       && pinOf.has(arr[0].des + '#' + arr[0].pin) && pinOf.has(arr[1].des + '#' + arr[1].pin))
     .map(([net, arr]) => {
@@ -785,6 +993,17 @@ function routeWires(pins, boxes, conns, opts) {
       return { net, a: A, b: B, d: Math.abs(A.x - B.x) + Math.abs(A.y - B.y) };
     })
     .sort((u, v) => u.d - v.d);
+  const tooFar = allTwoPin.filter((u) => u.d > MAX_WIRE_UNITS);
+  const todo = allTwoPin.filter((u) => u.d <= MAX_WIRE_UNITS);
+  // 【不许静默少布】少布的必须留下明细，否则「为什么这根线不在」永远查不到
+  if (tooFar.length) {
+    log('schWireTooFar', {
+      cap: MAX_WIRE_UNITS, skipped: tooFar.length, wired: todo.length,
+      note: '两端距离超过阈值，改挂标签对（专业图惯例）；不是失败',
+      list: tooFar.map((u) => ({ net: u.net, d: u.d,
+        a: u.a.des + '.' + u.a.pin, b: u.b.des + '.' + u.b.pin })).slice(0, 24),
+    });
+  }
 
   const norm = (pts) => pts.filter((p, i) => i === 0
     || Math.abs(p[0] - pts[i - 1][0]) > 0.5 || Math.abs(p[1] - pts[i - 1][1]) > 0.5);
@@ -825,6 +1044,24 @@ function routeWires(pins, boxes, conns, opts) {
         push([[x1, y1], [xm, y1], [xm, ym], [x2, ym], [x2, y2]]);
       }
     }
+    // ═══════════════════════════════════════════════════════════════════════
+    // 【候选评分：试过「给最长单段加惩罚」，实测无效且会破网表，已回退】
+    //
+    // 目标：消掉「绿线横贯整页」（19 条布线里 5 条单段 731~853pt ≈ 半页宽）。
+    // 做法：cost = 总长 + 1.5 × max(0, 最长段 − 260)，想让 4 段折线赢过 2 段的 L。
+    // 实测（d14b / A2，2026-12-07 run26）：
+    //   · 最长单段 1173 → 1145 单位（853 → 832pt），几乎没动；
+    //   · 但路径全变成 3~4 段（INDEX 1145 单位还敢走 4 段）—— 说明**惩罚只是让线多拐弯，
+    //     没让长段变短**。因为两个引脚相距 1100 单位时，无论怎么绕，总有一段要跨 1100；
+    //     问题从来不是「长段本身」，而是「长段落在图面的哪个位置」。
+    //   · 而且 smart-fit 那轮冒出 15 条 `got:""`（D2.2/C2.2/C3.2/U2.3 等全是 GND），
+    //     新增的绕行与其他网的线/标志发生了新的接触。**电气正确性坏了。**
+    //
+    // 结论：**改评分不是解法**。真正的根因在**块放置**：J2（电机输出）与 U2（驱动器）
+    // 由 OA1/OA2/OB1/OB2 四根网直连，却被摆到了图面对角；R1/R2（采样电阻）同理。
+    // 相邻的块之间不会有 800pt 的长线，把该相邻的块摆在一起，长线自然消失。
+    // 所以这里保持原样（纯按总长排），长线问题交给块顺序去解决。
+    // ═══════════════════════════════════════════════════════════════════════
     cands.sort((p, q) => lengthOf(p) - lengthOf(q));
 
     let chosen = null;
@@ -906,10 +1143,16 @@ function routeWires(pins, boxes, conns, opts) {
       flags.push({ des, pin, net, side: (p && p.side) || 'left' });
     }
   }
-
   return {
     wires, flags, routed: wires.length, fallback: flags.length,
     chanX: chanX.length, chanY: chanY.length,
+    // 【把「短网」的口径一起返回，R1 才能用同一个分母】
+    // 原来的 R1 = 布线数 / 所有两脚信号网。加了长网不布线之后，那个分母会把
+    // 「按惯例本来就不该画线的远距离网」算成失败，指标会假性变差。
+    // 正确的口径是：**该布的都布了没有** = 布线数 / 阈值内应布数。
+    routableWithinCap: todo.length,
+    tooFarCount: tooFar.length,
+    maxWireUnits: MAX_WIRE_UNITS,
     whyFail: [...whyFail.entries()],
   };
 }
@@ -1109,10 +1352,14 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     { id: 'usb', col: 0, re: /^(?:USB_?D[PNM]|USB_?ID|CC\d|DP|DM|D\+|D-)$/i },
     { id: 'pwr', col: 0, re: /^(?:VIN|VBUS|VBAT|5V|VOUT|VREG|SYS)/i },
     { id: 'mic', col: 0, re: /^(?:MIC_|I2S_|MCLK|BCLK|LRCLK|WCLK|PDM_|SD_?IN|SD_?OUT)/i },
-    { id: 'mcu', col: 1, re: /^(?:EN|BOOT|GPIO|IO\d|RST|NRST|SWCLK|SWDIO|TXD|RXD|RUN|RESET|XTAL)/i },
+    // 【EN 必须带右边界】否则 ENC_A / ENC_B / ENC_MODE 全被当成 MCU 语汇 —— 而这几根正是
+    // 磁编码器的网，会把 U3 判成主控角色。
+    { id: 'mcu', col: 1, re: /^(?:EN|BOOT|GPIO|IO\d|RST|NRST|SWCLK|SWDIO|TXD|RXD|RUN|RESET|XTAL)(?:_|$)/i },
     { id: 'amp', col: 2, re: /^(?:SPK_?[PN]?|AMP_|OUT[PN]|SPKR?|HP_?[LR]|AUDIO_)/i },
     { id: 'sensor', col: 2, re: /^(?:I2C|SDA|SCL|IMU_|ACC_|GYRO_|INT\d)/i },
-    { id: 'ui', col: 2, re: /^(?:SW_|BTN|KEY|LED|SW\d|GPIO_SW)/i },
+    // 【`SW_` 会吃掉 `SW_BUCK`（降压开关节点）】实测：稳压电路因此被判成「按键 / 指示灯」，
+    // 块名与内容对不上。收窄成 SW_数字 / SW数字。
+    { id: 'ui', col: 2, re: /^(?:SW_\d|SW\d|BTN|KEY|LED)/i },
   ];
 
   // 「主导 hub」= 信号网最多的那个 = MCU。它必须钉在中间列，
@@ -1170,6 +1417,82 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     if (!changed) break;
   }
   for (const h of hubs) if (!colOf.has(h)) { colOf.set(h, 2); roleOf.set(h, 'other'); }
+
+  // ── 3d. 块列归属的**只读**统计（曾经试着按它重定列，实测会短路，已回退） ──
+  // 【这段只写日志，不改 colOf —— 别再把 set 加回来】
+  //
+  // 目标：19 条布线里 5 条单段 731~853pt（≈半页宽），图上就是绿线横穿图纸。
+  //
+  // 走过的三条路，全部失败，全部实测过：
+  //   ①「长网不布线，改挂标签对」（阈值 800 单位）
+  //      最长段 853→421pt、超半页 8→0 条 —— 观感确实好了；
+  //      但多出 44 个标签位里 17 个 addNetLabel 失败，网表冒出 4~15 条 `got:""`。回退。
+  //   ②「给最长单段加惩罚，逼它绕行」
+  //      最长段几乎没变（1173→1145 单位），还多 15 条 GND 断网。回退。
+  //   ③「按实际连线重定块列」（本段原来的 set 逻辑）
+  //      列确实对了（U2 与 J2 都进 col 1），导线 19→22 根 —— 但网表报
+  //      **TMC_TX 被 TMCUART 并掉**（U4.7 / R24.1 want=TMC_TX got=TMCUART）。
+  //      机制：R24 那块离 U4 变远后，TMC_TX 的导线变长，从 U4.8 的 TMCUART
+  //      网络标签上穿过去 —— 而 `routeWires` 的调用点是 `avoidFlags: false`
+  //      （布线器**不避让网络标签/电源标志**），于是两根网被并成一根。回退。
+  //
+  // 【结论，写给下一个要改这里的人】
+  //   在 `routeWires` 不避让标志之前，**任何让导线变长的改动都是电气危险的** ——
+  //   不只是「图丑一点」，是会短路。所以要么先给布线器加标志避让（路线 A），
+  //   要么别动块位置（现状）。只调布线候选排序、只调阈值、只调列归属，都试过了，都不行。
+  //
+  // 为什么日志留着：这段统计能直接回答「哪几对块之间有几根要画的线」，
+  // 下次真要动列位置，先看这里的数据，别再从零量一遍。
+  {
+    const RAIL2 = /^(?:GND|VSS|AGND|DGND|VCC|VDD|3V3|3[.]3V|5V|5VOUT|VM|VBUS|VIN|VBAT|VOUT|VREG)$/i;
+    const netParts = new Map();
+    for (const c of (conns || [])) {
+      if (!c || c.length < 3) continue;
+      const net = String(c[2] == null ? '' : c[2]).trim();
+      if (!net) continue;
+      const i = idxOf.get(String(c[0]));
+      if (i == null) continue;
+      if (!netParts.has(net)) netParts.set(net, []);
+      netParts.get(net).push(i);
+    }
+    const blockOfPart = (i) => (isHubIdx.has(i) ? i : ownerOf.get(i));
+    const pairW = new Map();
+    for (const [net, ps] of netParts) {
+      if (RAIL2.test(net)) continue;
+      if (ps.length !== 2) continue;              // 只有 2 端网 routeWires 才画成导线
+      const a = blockOfPart(ps[0]), b = blockOfPart(ps[1]);
+      if (a == null || b == null || a === b) continue;
+      const k = a < b ? (a + '|' + b) : (b + '|' + a);
+      if (!pairW.has(k)) pairW.set(k, []);
+      pairW.get(k).push(net);
+    }
+    if (pairW.size) {
+      const rows = [...pairW.entries()].map(([k, nets]) => {
+        const [a, b] = k.split('|').map(Number);
+        return {
+          a: comps[a] ? comps[a].des : String(a),
+          b: comps[b] ? comps[b].des : String(b),
+          colA: colOf.get(a) | 0, colB: colOf.get(b) | 0,
+          n: nets.length, nets,
+        };
+      });
+      // 跨列程度最大的排前面：跨列数 × 根数越大，越可能产生横贯整页的长线
+      rows.sort((p, q) => (Math.abs(q.colA - q.colB) * q.n) - (Math.abs(p.colA - p.colB) * p.n));
+      // `typeof` 守卫：这个函数的源码会被五道闸门（sch-corpus / sch-flag-anchor /
+      // sch-gap / sch-paper / sch-quality）用 `new Function` 单独 eval，那时 `log` 是
+      // 未声明的自由变量 —— 直接调用会 ReferenceError，而对未声明变量取 `typeof` 是安全的。
+      // 本函数里的 schPerf / schOrient / pinAlign 早就这样包了；这一处漏了，于是同一个
+      // 根因让 5 道闸门一起红（实测 2026-12-07T16:13，报 `ReferenceError: log is not defined`）。
+      if (typeof log === 'function') {
+        log('schBlockWired', {
+          blocks: hubs.length, pairs: rows.length,
+          colSpanCost: rows.reduce((s, r) => s + Math.abs(r.colA - r.colB) * r.n, 0),
+          note: '只读统计：跨块要画的导线。colSpanCost 越大越容易产生横贯整页的长线。',
+          rows,
+        });
+      }
+    }
+  }
 
   // ── 3c. 块大小上限：超出的卫星拆成独立块，紧跟在 hub 块后面 ────────────
   // 【为什么】实测 2026-11-30：U1 一个人挂了 11 个卫星（5 个按键 + 5 个阻容 + 1 个 LED），
@@ -1242,18 +1565,43 @@ function planSchematicLayout(comps, ext, conns, sheet) {
   //
   // 旋转换算：实测 rotation=90 时 pin(-20,0) → (0,-20)，即 (x,y) → (-y,x)，
   // 所以「旋转后的 y」= 原来的 x。
+  // 【pinYOf 必须建索引，不能每次扫全表】
+  // 原实现每次调用都 `for (const c of conns)` 扫**全部**连接，逐条做 String() 比较。
+  // 而它在一个 attempt 里被调 ~2×卫星数（约 116 次），attempt 又要跑 7,392 次：
+  //   7,392 × 116 × 210 ≈ 1.8 亿次迭代，外加等量 String() 分配。
+  // 实测剖面（2026-12-06T10:01，d14b 58 件，`schPerf.splitMs`）：
+  //   compose 2.1% / **packX 86.0%** / yOpt 11.9%，packX 的 50.9 s 几乎全在这里。
+  // 它是 (器件, 网络) 的纯函数 —— 只读 ext / comps / conns / rotOf —— 所以可以预建索引。
+  // 按当前 ROTATE_SHUNT 状态惰性建一次（搜索会翻这个开关，两种状态各建一份）：
+  //   建索引成本 2 × n × 210 次，一次性；之后每次查是 O(1)。
+  // 等价性：仍取「第一条匹配 des+net 且有引脚」的那条，与原来的提前 return 一致。
+  const __pinYIdx = [null, null];   // [ROTATE_SHUNT=false, ROTATE_SHUNT=true]
   const pinYOf = (i, net) => {
-    const e = ext[i] || {};
-    const rot = rotOf(i);
-    for (const c of (conns || [])) {
-      if (!c || c.length < 3) continue;
-      if (String(c[0]) !== String(comps[i].des)) continue;
-      if (String(c[2] == null ? '' : c[2]).trim() !== net) continue;
-      const pin = (e.pins || []).find((q) => q.n === String(c[1]));
-      if (!pin) continue;
-      return rot === 90 ? pin.x : pin.y;
+    const slot = ROTATE_SHUNT ? 1 : 0;
+    let idx = __pinYIdx[slot];
+    if (!idx) {
+      idx = new Array(n);
+      for (let k = 0; k < n; k++) {
+        const e = ext[k] || {};
+        const r = rotOf(k);
+        const m = new Map();
+        for (const c of (conns || [])) {
+          if (!c || c.length < 3) continue;
+          if (String(c[0]) !== String(comps[k].des)) continue;
+          const nn = String(c[2] == null ? '' : c[2]).trim();
+          if (m.has(nn)) continue;          // 已经找到第一条 ⇒ 保持「首条优先」
+          const pin = (e.pins || []).find((q) => q.n === String(c[1]));
+          if (!pin) continue;
+          m.set(nn, r === 90 ? pin.x : pin.y);
+        }
+        idx[k] = m;
+      }
+      __pinYIdx[slot] = idx;
     }
-    return null;
+    const m = idx[i];
+    if (!m) return null;
+    const v = m.get(net);
+    return v === undefined ? null : v;
   };
   // 两个器件共享的第一个局部网（GND 已排除；电源轨算，因为去耦电容就是靠它挂上去的）
   const sharedNet = (a, b) => {
@@ -1858,6 +2206,8 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     return room(a) > room(b);
   };
   let best = null;
+  const __searchT0 = Date.now();
+  let __tries = 0;
   for (const ctr of [true, false]) {
   CENTER_HUB = ctr;
   for (const rot of [true, false]) {
@@ -1865,6 +2215,7 @@ function planSchematicLayout(comps, ext, conns, sheet) {
     for (const bg of BGAPS) {
       for (const cg of CGAPS) {
         for (const s of SCALES) {
+          __tries++;
           const r = attempt(s, bg, cg);
           const cand = { ...r, padScale: s, blockGap: bg, colGap: cg, rotate: rot, center: ctr };
           if (better(cand, best)) best = cand;
@@ -1872,6 +2223,22 @@ function planSchematicLayout(comps, ext, conns, sheet) {
       }
     }
   }
+  }
+  // 【排版搜索的剖面遥测】这是 530s 预算里最大的一项，但没有剖面就只能靠猜。
+  // 实测（2026-12-06T01:06，d14b 58 件）：从 symbolExtents 到第一次 schOrient 之间
+  // 94.4s，第二次 96.8s —— 两次 planSchematicLayout 合计 ~191s，占该次运行 268.7s 的 71%。
+  // 但离线用合成 ext 复现只要 1.5s（百倍差异），说明**耗时强烈依赖真实输入**。
+  // 这条日志把 n/hubs/orphans/tries/ms 一起记下来，才能回答"该削搜索空间还是削单次成本"。
+  if (typeof log === 'function') {
+    try {
+      log('schPerf', {
+        n, hubs: hubs.length, satellites: satOf.size, orphans: orphans.length,
+        tries: __tries, ms: Date.now() - __searchT0,
+        perTryMs: __tries ? Math.round((Date.now() - __searchT0) / __tries * 1000) / 1000 : null,
+        scales: SCALES.length, bgaps: BGAPS.length, cgaps: CGAPS.length,
+        hasNets: HAS_NETS,
+      });
+    } catch (e) { }
   }
   CENTER_HUB = best.center;
   ROTATE_SHUNT = best.rotate;
@@ -1966,6 +2333,21 @@ function planSchematicLayout(comps, ext, conns, sheet) {
       ? { hub: null, col: b.col, role: b.role, sats: (b.grid || []).map((x) => comps[x.i].des) }
       : { hub: comps[b.hub].des, col: b.col, role: b.role,
         sats: b.leftCols.concat(b.rightCols).reduce((acc, col) => acc.concat(col.map((x) => comps[x.i].des)), []) })),
+    // 【每个器件的占位外框（含**和排版同一套**的边距）】
+    // 边距模型是「只给会变成网络标志的引脚留地方」（见 padOf / flagFrac）：GND 族、
+    // 电源轨、≥3 脚的网才挂标志，其余引脚走导线、不需要标志位。
+    // 【为什么要把这个模型产出的外框返回给闸门】闸门自己再推一遍边距 = 第二份实现。
+    // 实测（2026-12-07）：sch-quality 的 R9 用「符号的全部引脚」留边距，把 esp32-mic 的
+    // U1（顶部 1 脚，2 脚信号网、不挂标志）算成 37 单位边距，于是 670+65+37=772 > 图框
+    // 756 —— 报了一个**排版自己不会犯**的假红。量具应该读模型的结果，而不是猜模型。
+    cellBoxes: positions.map((p, i) => {
+      if (!p) return null;
+      const cx = cellOf(i, padScale);
+      return { des: comps[i].des,
+        x0: p.x - cx.hw - cx.mL, y0: p.y - cx.hh - cx.mB,
+        x1: p.x + cx.hw + cx.mR, y1: p.y + cx.hh + cx.mT,
+        hw: cx.hw, hh: cx.hh, mL: cx.mL, mR: cx.mR, mT: cx.mT, mB: cx.mB };
+    }),
     outside,
     padScale,
     gapUsed: blockGap,
@@ -2254,7 +2636,16 @@ log('pinGeom', { pinGeoParts: Object.keys(pinGeo).length, placed: placed.length,
 // 覆盖率本来也只有 18%（另一个理由：严格避障下 L 型路径必然横穿中间元件），
 // 不值得拿开路去换那点点可视效果。**宁可用网络标志，也不能断开。**
 // 开关留在这里，下一个人要开就改 true 并先修端点。
-const WIRE_ROUTING_ENABLED = true;
+// 【逐设计可关】默认仍是开（既有 160+ 个设计的实测行为逐字节不变）。
+// 关掉的理由与实测（2026-12-05，AI_闭环步进驱动板_55p9fk4，55 器件 / 56 网络）：
+//   导线模式跑完后 netMismatches 里出现
+//   ——网表把 R18 两端并成了一根网（等于把 1k 串阻短路）。R18.1 与 R18.2 相距只有 56 mil，
+//   任何一条通往 STEP 网的导线从旁边过就会把两端标志拉成同一网。
+//   同一设计连跑两次，除这两条外还各自多出 2~4 条「got=""」（标志落空）——
+//   这类几何碰撞随布局微动变化，属于**这块板在这个图幅下的密度问题**，不是偶发噪声。
+//   全标志模式（上一代行为）不画导线，就没有"导线压标志"这一类失败。
+// 用法：设计 JSON 里写 "_noWireRouting": true。默认不写 = 行为不变。
+const WIRE_ROUTING_ENABLED = !(D && D._noWireRouting === true);
 let routed;
 if (WIRE_ROUTING_ENABLED) {
   // 标志避让只在 A3 上启用（理由见 routeWires 里 AVOID_FLAGS 的注释）
@@ -2284,7 +2675,45 @@ if (WIRE_ROUTING_ENABLED) {
 }
 log('schWiring', { nets: new Set(connList.map(c => c[2])).size,
   wires: routed.routed, flags: routed.fallback,
-  pts: routed.wires.reduce((s, w) => s + w.pts.length - 1, 0) });
+  pts: routed.wires.reduce((s, w) => s + w.pts.length - 1, 0),
+  // 被「导线压到别网标志」规则弃掉的线：不记就会静默少几根实线，读日志的人无从分辨
+  demoted: (routed.demoted || []).length });
+// 【长段必须可观测】「绿线横贯整页」这个问题之所以拖了几轮，就是因为没有指标能看。
+// 这里统计每根线的最长单段，直接给「最长单段」和「超过半页宽的段数」——
+// 905pt 是 A2 页宽（1700pt）的一半左右，超过它的单段在缩略图上就是一条横贯的长直线。
+// 判定标准：改了候选评分之后这个数字应当下降，且 `mismatches` 必须同时保持 0。
+{
+  const runs = [];
+  for (const w of routed.wires) {
+    let m = 0;
+    for (let i = 0; i + 1 < (w.pts || []).length; i++) {
+      m = Math.max(m, Math.abs(w.pts[i + 1][0] - w.pts[i][0]) + Math.abs(w.pts[i + 1][1] - w.pts[i][1]));
+    }
+    runs.push({ net: w.net, from: w.from, to: w.to, maxRun: Math.round(m), segs: (w.pts || []).length - 1 });
+  }
+  runs.sort((p, q) => q.maxRun - p.maxRun);
+  const HALF_PAGE = 905;
+  log('schWireRuns', {
+    wired: runs.length,
+    maxRun: runs.length ? runs[0].maxRun : 0,
+    overHalfPage: runs.filter((r) => r.maxRun > HALF_PAGE).length,
+    over600: runs.filter((r) => r.maxRun > 600).length,
+    top: runs.slice(0, 8),
+  });
+}
+// 【布线失败原因必须记日志，否则「少了几根实线」永远只能靠数】2026-12-06：
+// 35 个两脚信号网只有 19 根布通，我一开始完全不知道另外 16 个为什么不通 ——
+// routeWires 内部算好了 whyFail 却没往上传，等于白算。
+// 这里按原因分类计数，能直接看出是「没有通道」还是「会被短路」还是「引脚太密」。
+if (Array.isArray(routed.whyFail) && routed.whyFail.length) {
+  const byReason = {};
+  for (const [net, why] of routed.whyFail) {
+    const k = String(why || 'unknown').slice(0, 60);
+    byReason[k] = (byReason[k] || 0) + 1;
+  }
+  log('schWireFail', { n: routed.whyFail.length, byReason,
+    sample: routed.whyFail.slice(0, 12) });
+}
 
 // 画导线（每条可能多段）
 const wireOkBy = new Map();
@@ -2337,6 +2766,52 @@ for (const w of routed.wires) {
     if (!byParent.has(a.parentPrimitiveId)) byParent.set(a.parentPrimitiveId, []);
     byParent.get(a.parentPrimitiveId).push(a);
   }
+  // ---------- 每个元件只留「位号 + 值」两处文字 ----------
+  // 【为什么】PDF 矢量实测（d14b / A3，2026-12-06）：每个元件在图上都有**两处**可见文字
+  // —— 一处是流水线写进去的 Value，另一处是符号库自带的元件名。后者就是图上那些
+  // `LF221M1HBKJ1013VGN`、`220UF+-20%6.3VSMD`、`Inductor_33uH/功率电感`、
+  // `KF301-2P接线端子` 的来源：不是电气值，只是料名，放在图上既没人读又占地方。
+  // 专业原理图里器件旁只有「位号 + 值」。
+  //
+  // 【为什么先探测再隐藏，而不是直接按白名单关】我不知道这个版本里位号属性的 key 到底
+  // 叫 `Designator` 还是 `Reference`。按白名单硬关，一旦叫错就把**位号**也关了 ——
+  // 那比多几行料名严重得多。所以先把「所有可见属性的 key」收集出来，
+  // 只有确认白名单里的 key 真的在图上（说明认识这批属性）才动手，否则整段跳过并留痕。
+  // **只隐藏不删除**：Value 属性仍被 DRC 的 ATTRMATCHCODE 规则引用。
+  const KEEP_VISIBLE = new Set(['Designator', 'Reference', 'Value']);
+  const visibleKeys = new Map();
+  for (const p of placed) {
+    for (const a of (byParent.get(p.primitiveId) || [])) {
+      if (a.valueVisible !== true) continue;
+      const k = String(a.key);
+      visibleKeys.set(k, (visibleKeys.get(k) || 0) + 1);
+    }
+  }
+  const keyList = [...visibleKeys.entries()].sort((x, y) => y[1] - x[1]);
+  const known = keyList.filter(([k]) => KEEP_VISIBLE.has(k));
+  let hidAttr = 0;
+  const hidSample = [];
+  if (!known.length) {
+    // 认不出位号/值属性 ⇒ 宁可不动，也不要把位号关掉
+    log('attrCleanupSkipped', { why: '没找到 Designator/Reference/Value 这类可见属性', visibleKeys: keyList.slice(0, 12) });
+  } else {
+    for (const p of placed) {
+      for (const a of (byParent.get(p.primitiveId) || [])) {
+        if (a.valueVisible !== true) continue;
+        const k = String(a.key);
+        if (KEEP_VISIBLE.has(k)) continue;
+        try {
+          const r = await eda.sch_PrimitiveAttribute.modify(a.primitiveId, { valueVisible: false });
+          if (r !== undefined) {
+            hidAttr++;
+            if (hidSample.length < 8) hidSample.push(p.des + '.' + k + '=' + String(a.value).slice(0, 18));
+          }
+        } catch (err) { /* 单个关不掉不阻断：多一行字而已，不值得让整张图失败 */ }
+      }
+    }
+    log('attrCleanup', { hidden: hidAttr, keep: [...KEEP_VISIBLE],
+      visibleKeys: keyList.slice(0, 12), sample: hidSample });
+  }
   let shown = 0, already = 0;
   const failed = [];
   for (const p of placed) {
@@ -2348,13 +2823,27 @@ for (const w of routed.wires) {
     const e = extRotOf(idx);
     const pos = idx >= 0 ? positions[idx] : null;
     if (!pos) { failed.push(p.des + ':noPos'); continue; }
+    // 【Value 属性里装的是符号库自带的串，不是我们的声明值】2026-12-06 实测（d14b / A3）：
+    // 图上出现 `贴片电解电容220UF+-20%6.3VSMD直径6.3MM高度5.4MM`、`LF221M1HBKJ1013VGN`、
+    // `DS-04P-RF`、`Inductor_33uH/功率电感`、`KF301-2P接线端子` —— 全是**器件名/料名**，
+    // 不是电气值。原代码只把 `valueVisible` 置真，从没写过 `value`，所以显示的就是库里那串。
+    // 声明值本身是短的（本设计 58 件：最长 20 字符 / 中位 5 / 平均 5.5），写回去即可。
+    //
+    // 【字号必须与位号同量级】原 fontSize:15，而位号是符号库默认小字（实测约 7~8），
+    // 于是「22nF」比「C4」大两三倍 —— 整页视觉重量全压在值上，还会压到相邻器件。
+    // 取 9：比位号略大以突出电气参数，又不至于盖住邻居。
+    const shortVal = String((D.components[idx] && D.components[idx].value) || '').trim();
     try {
-      const r = await eda.sch_PrimitiveAttribute.modify(val.primitiveId, {
+      const patch = {
         valueVisible: true,
         x: pos.x,
         y: pos.y - e.hh - 12,     // 放在符号下方，避开位号
-        rotation: 0, alignMode: 5, fontSize: 15,
-      });
+        rotation: 0, alignMode: 5, fontSize: 9,
+      };
+      // 只在声明值非空、且不比符号里那串更长时才覆写：短值一定更好读；
+      // 万一声明值反而更长（有人手写了长注释），保留原样，不把图搞得更糟。
+      if (shortVal && shortVal.length <= 24) patch.value = shortVal;
+      const r = await eda.sch_PrimitiveAttribute.modify(val.primitiveId, patch);
       if (r === undefined) failed.push(p.des + ':noEffect'); else shown++;
     } catch (err) { failed.push(p.des + ':' + String(err && err.message).slice(0, 60)); }
   }
@@ -2390,6 +2879,80 @@ const STUB_SCALE = 0;   // → stub 走 max(10, …) 的下界，恒为 10
 // 上一版把 85 个标志**全部**画成电源箭头，包括 MIC_SD / I2C_SCL 这种信号 ——
 // 图上就是 85 个箭头，这是「看起来不像专业图」的一大来源。
 const RAIL_RE = /^(?:VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|VOUT|VREG|\+?\d+(?:\.\d+)?V)$/i;
+// 【网络标签会互相压字，根因是「所有标签引出长度都一样」】
+// 2026-12-06 实测（d14b / A3 / 176 个标签）：同一个符号同一列的相邻引脚，引出长度恒为 10，
+// 而引脚间距常常只有 10~56 单位、标签字号又不小 ⇒ 相邻两个标签必然叠字。
+// 图上最严重的两处：TMC2209 左侧 6 个相邻脚挤成一团、R9 两端的
+// `MS1_AD0_SW` 与 `MS1_AD0` 直接重叠成一个不可读的字符串。
+// 修法：同侧同列内按**垂直顺序分档引出**（10 / 26 / 42），让相邻标签错开。
+// 第一档仍是 10 —— 单脚列（绝大多数）行为与原来逐字一致。
+// 这类「扇形引出」本来就是专业图的常见画法：线略长，但每条都读得出来。
+// 【档差必须大于「标签本身有多宽」—— 这个想法是对的，但**在这套几何里不能随便加大**】
+// 2026-12-07 实证：本板有一个会让网表绿/红随机的**隐藏缺陷**：
+//   U4.7/R24.1 的网 TMC_TX 与 U4.8 的网 TMCUART 是相邻两行标签，
+//   绿版 PDF 里 TMC_TX 左边界 x=917.6、TMCUART 右边界 x=918.0 ——
+//   **只差 0.4pt，且在同一行 y=653.2**。两个标签是"贴着"的，会不会被 EDA 并网，
+//   取决于亚点取整。实测：同一份代码、同一套几何（groups / wires=19 / flags=172 /
+//   pts=46 逐字节相同）连跑两次，一次 0 处不一致（绿），一次报 TMC_TX 被并掉（红）。
+//
+// 我试过"按该列最长网名自适应算档差"（delta = 8 + 5×len，TMCUART 那列从 16 涨到 43），
+// 想从根上分开这两个标签。**结果更糟**：网表 2 → **7 处**不一致，
+// `SW_BUCK` 被并入 GND（U1.2 / L1.1 / D2.1 三脚全错），routeState 还变成 TIMEOUT。
+// 原因：引出长度加大后，标签锚点被推进了相邻网络的领地 —— 与 2026-11-30 那次
+// 「标签锚点外推导致 U2.10 want=MS2_AD1 got=3V3」是同一个失效模式。
+//
+// 所以这里**保持原档位不动**，把 0.4pt 的贴合缺陷如实标为「已知未修」：
+// 它不是靠调 stub 能解决的，得先让布线器避让标志（`avoidFlags` 目前是 false），
+// 再统一调整标签布局。**在拿到 `mismatches === 0` 之前，不许再动这段几何。**
+const STUB_TIERS = [10, 26, 42];
+const stubOf = new Map();
+{
+  const cols = new Map();
+  for (const f of routed.flags) {
+    const ctx = findPinCtx(f.des, f.pin);
+    if (!ctx) continue;
+    const sd = ctx.geo?.side || f.side || 'left';
+    const vert = (sd === 'left' || sd === 'right');
+    const ck = vert
+      ? `${f.des}|${sd}|x${Math.round(ctx.pin.x / 10)}`
+      : `${f.des}|${sd}|y${Math.round(ctx.pin.y / 10)}`;
+    if (!cols.has(ck)) cols.set(ck, []);
+    cols.get(ck).push({ key: f.des + '#' + String(f.pin), perp: vert ? ctx.pin.y : ctx.pin.x });
+  }
+  for (const arr of cols.values()) {
+    arr.sort((a, b) => a.perp - b.perp);
+    arr.forEach((it, i) => stubOf.set(it.key, STUB_TIERS[i % STUB_TIERS.length]));
+  }
+}
+// 【标签「贴合」消除 —— 试过，实测**没有修好目标**，已整体回退，只留结论】
+//
+// 要修的事故（2026-12-07 实测）：`TMC_TX` 与 `TMCUART` 是**两根不同的网**，它们的标签
+// 右/左边界分别是 x=917.6 与 x=918.0 —— **只差 0.4pt**，且中心在同一行 y=653.2。
+// 两个标签「贴着」，会不会被 EDA 并成一根网取决于亚点取整：
+//   同一份代码、几何逐字节相同（groups / wires=19 / flags=172 / pts=46）
+//   连跑两次 —— 一次网表 0 处不一致（绿），一次报 `TMC_TX` 被 `TMCUART` 并掉（红）。
+// **这不是「图丑」，是电气正确性不确定：绿了也不代表对。**
+//
+// 做过的尝试（都真跑过构建、都量过）：
+//   ① 整体加大标签档差（按网名长度自适应，16→43 单位）
+//      → 等于把全部锚点一起外推，网表 2→**7 处**坏（`SW_BUCK` 并入 GND）。回退。
+//   ② 「只推开相撞的几个标签」：在流水线里用**估计的**标签包围盒做碰撞检测，
+//      只把相撞者沿引脚轴外推（其余锚点不变）。
+//      → 构建绿、压字 76→61，但**目标缺陷一点没修**：新旧两版 PDF 里
+//        `TMC_TX`/`TMCUART` 的边界框**完全相同**（推送根本没选中这两个标签）。
+//        原因：EDA 把标签文字画在锚点**旁边**而不是**居中**，流水线里的估计模型是错的；
+//        而且 `sch_SourcePrimitiveAttribute` **只暴露 addNetLabel，没有任何读回包围盒的接口**，
+//        所以「按真实几何判断相撞」在流水线内根本做不到。
+//      → 一个基于错误模型、且没修好目标的几何改动不能留（它还把 19 个标签推远最多 52pt，
+//        而 `avoidFlags:false` 下让线变长本身就有短路风险）。已整体回退。
+//
+// 【结论】这个 0.4pt 缺陷**不能在流水线内按锚点数学修**。可选的真实修法只有两条，
+// 都需要先解决 `routeWires` 不避让标志的问题：
+//   · 让这两根网之一改走导线（消除其中一个标签）—— 布线失败正是标志不避让导致的；
+//   · 或者改标签文字朝向（rotation 0↔180），锚点不动、电气等价 —— 但同样需要真实包围盒才能判断该转谁。
+// 在那之前，把它当作**已知的、会随机让网表红一下的缺陷**对待：绿了要复查，别当成"已修好"。
+// 【已放置的标签锚点】只用于统计与日后排查，不参与位置决策。
+const flagAnchors = [];
 for (const f of routed.flags) {
   const ctx = findPinCtx(f.des, f.pin);
   if (!ctx) { errors.push(`pin missing ${f.des}.${f.pin}`); continue; }
@@ -2400,25 +2963,76 @@ for (const f of routed.flags) {
   const isPower = isGnd || isRail;
   const type = isGnd ? 'Ground' : 'Power';
   const side = geo?.side || f.side || 'left';
-  const stub = Math.max(10, Math.round((STUB_BASE * STUB_SCALE) / 10) * 10);
+  // 引出长度按列内档位取（见上面 STUB_TIERS 的注释）。取不到时退回 10，
+  // 与旧行为一致 —— 档位表只覆盖真的需要错开的那些列。
+  const stub = stubOf.get(f.des + '#' + String(f.pin)) || 10;
+  // 【试过、失败、已回退：把锚点再外推一个文字长度】
+  // 2026-12-06 实测记录：为了消掉「蓝字压引脚号」，曾把左侧/下侧锚点改成
+  // `pin.x - stub - (6+8*len)`。理由看起来很硬（PDF 里确实有 122 处这种重叠），
+  // 但真实构建的网表立刻坏了：
+  //   smart-fit 8 条 / expand 9 条不一致，典型是 `U2.10 want=MS2_AD1 got=3V3`、`U3.8 …`
+  // —— 标签被推得太远，落到了相邻引脚的网络上，等于把两根网并起来。
+  // 这是本仓库最贵的一条教训：**标签位置是电气连接的一部分，不是排版细节。**
+  // 图丑一点能读，网表错了就是废板。所以回到只按档位错开（STUB_TIERS），不再外推。
   let ex = pin.x, ey = pin.y;
   if (side === 'left') ex = pin.x - stub;
   else if (side === 'right') ex = pin.x + stub;
   else if (side === 'top') ey = pin.y + stub;
   else if (side === 'bottom') ey = pin.y - stub;
   else ex = pin.x + stub;
+  // 【试过横排，实测更差，已回退】2026-12-06：把左侧脚 90°→180°、右侧 270°→0° 想让标签横排，
+  // 结果竖排 span 只从 163 降到 136（**竖排主体是 EDA 符号自带的引脚名/引脚号，不是网标**），
+  // 而横向铺开的标签又压回符号体，压字对数从 107 升到 116。已改回竖排。
+  // 记在这里：想减少竖排文字，改标签 rotation 是无效的，得动符号摆放方向（布局器层面）。
   const horizontal = (side === 'left' || side === 'right');
   let rotation = 0;
   if (horizontal) rotation = (side === 'left') ? 90 : 270;
   else rotation = (isGnd ? 0 : 180);
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // 【顺序：先建引出线 → 再放标签；标签失败**不推位置**，直接退回电源符号】
+  //
+  // 这一节试过两种更「聪明」的写法，都被实测否掉了，记在这里免得再试：
+  //
+  // ① 「标签先建、导线后建」—— 确实能让 24 个原本失败的标签**成功**
+  //    （addNetLabel 失败数 27 → 3，说明 wire 端点占住那个坐标会让标签建不出来）。
+  //    但代价是这 24 个标签全部贴在符号自带的引脚名上：
+  //    压字对数 76 → **145**、竖排 span 109 → **179**、还多出 8 个 180° 倒字。
+  //    用户的原话诉求是「看得清」，把一个可读的图换成更挤的图，方向错了。
+  //    结论：**不采用**。27 个信号网画成电源箭头是已知缺陷，但比满屏压字好。
+  //
+  // ② 「标签失败就把锚点沿轴线外推」—— 实测反而把网表搞红（8 条 `got:""`）：
+  //    同一脚上出现两根共线导线，标签挂在第二根末端，第二根没建成时第一根就成了
+  //    无标签的悬空段。**标签锚点属于电气连接，不是排版参数。**
+  //
+  // 所以：一根引出线 + 一个标签，位置都固定；标签建不出来就退回电源符号。
+  // ═══════════════════════════════════════════════════════════════════════
   let wireOk = false, flagOk = false;
-  try {
-    const w = await eda.sch_SourcePrimitiveWire.add({
-      projectId: projectUuid, schematicName: schName, pageName,
-      line: [pin.x, pin.y, ex, ey], net: f.net });
-    wireOk = !!w?.ok;
-  } catch (e) { errors.push(`wire ${f.des}.${f.pin}: ${e && e.message}`); }
+  // 【引出线失败必须重试 —— 这是「网表随机变红」的真正原因之一】
+  // 2026-12-07 实测证据：同一份代码、几何逐字节相同（wires=19 / flags=172 / pts=46 /
+  // netLabelFailed=27 全部一致）连跑两次：
+  //   run32 绿（mismatches 0）；run33 红，2 处 `got:""`。
+  // 红的两处引脚（U4.8/TMCUART、R23.1/EXT_EN 与 R3.2/U4.12/ENC_A）**全部落在
+  // 那 27 个「addNetLabel 建不出来、已回落电源符号」的名单里**，而回落日志显示
+  // `flagOk=true` —— 也就是说**标志建成功了**。
+  // 于是唯一能断的地方只剩这根引出线：标志建出来了、但 `pin→(ex,ey)` 这根线没建成，
+  // 标志就悬空，引脚净空 ⇒ `got:""`。
+  // 而原代码把 `wireOk` **只记了日志、从未据此补救** —— 一个失败被记录却不去处置，
+  // 等于没有检查。这里补上重试（锚点一点都不动，纯重试，无电气风险）。
+  for (let attempt = 1; attempt <= 3 && !wireOk; attempt++) {
+    try {
+      const w = await eda.sch_SourcePrimitiveWire.add({
+        projectId: projectUuid, schematicName: schName, pageName,
+        line: [pin.x, pin.y, ex, ey], net: f.net });
+      wireOk = !!w?.ok;
+    } catch (e) {
+      if (attempt === 3) errors.push(`wire ${f.des}.${f.pin}: ${e && e.message}`);
+    }
+    if (!wireOk && attempt < 3) await sleep(250);
+  }
+  if (!wireOk) log('stubWireFailed', { des: f.des, pin: f.pin, net: f.net,
+    at: [Math.round(pin.x), Math.round(pin.y), Math.round(ex), Math.round(ey)],
+    note: '引出线建不出来 ⇒ 即使标志成功，该脚也会净空（got:""）' });
   try {
     if (isPower) {
       // 电源网：电源符号（大箭头）
@@ -2427,13 +3041,33 @@ for (const f of routed.flags) {
         type, net: f.net, x: ex, y: ey, rotation });
       flagOk = !!r2?.ok;
     } else {
-      // 信号网：网络标签（小字）—— 专业图里信号网就该是标签，不是箭头
-      const r2 = await eda.sch_SourcePrimitiveAttribute.addNetLabel({
-        projectId: projectUuid, schematicName: schName, pageName,
-        net: f.net, x: ex, y: ey, rotation });
-      flagOk = !!r2?.ok;
+      // 信号网：网络标签（小字）
+      // 【这个调用会按位置确定性失败】2026-12-06 实测：同一份代码连跑两次，
+      // 一次失败 0 次（绿），一次失败 27 次（红）。失败点集中在 U2/U3/U4 大 IC 上，
+      // 换 rotation 也无效 —— 不是抖动，是「这个坐标 EDA 不收」。
+      // 所以只重试、不移位；全部失败退回电源符号（少条标签可以，断网不行）。
+      let ok = false, usedRot = rotation;
+      for (let attempt = 1; attempt <= 3 && !ok; attempt++) {
+        const tryRot = (attempt <= 2) ? rotation : 0;
+        try {
+          const r2 = await eda.sch_SourcePrimitiveAttribute.addNetLabel({
+            projectId: projectUuid, schematicName: schName, pageName,
+            net: f.net, x: ex, y: ey, rotation: tryRot });
+          ok = !!r2?.ok;
+          if (ok) usedRot = tryRot;
+        } catch (e2) { /* 下一轮 */ }
+        if (!ok && attempt < 3) await sleep(250);
+      }
+      if (ok && usedRot !== rotation) log('netLabelRotFallback', { des: f.des, pin: f.pin, net: f.net, rot: usedRot });
+      flagOk = ok;
       if (!flagOk) {
-        // 标签建不出来就退回电源符号：少一条标签可以，断网不行
+        // 【失败要把现场记下来】否则「信号网被画成电源箭头」这种误导永远查不到根因
+        log('netLabelFailed', { des: f.des, pin: f.pin, net: f.net, side,
+          ex: Math.round(ex), ey: Math.round(ey), rotation,
+          pinX: Math.round(pin.x), pinY: Math.round(pin.y), stub });
+        // 【试过「钉在引脚上」，构建整块失败，已回退】2026-12-06 11:29 那次：
+        // 把回退坐标改成 pin.x/pin.y 之后，PCB 侧 `NO_COMP`（210 条全错）、
+        // `routeState=failed`。回退坐标不是纯排版参数，它会改变符号与引脚的吸附关系。
         const r3 = await eda.sch_SourcePrimitiveComponent.addNetFlag({
           projectId: projectUuid, schematicName: schName, pageName,
           type, net: f.net, x: ex, y: ey, rotation });
@@ -2452,6 +3086,7 @@ for (const f of routed.flags) {
         m: String(e && e.message).slice(0, 100) });
     } catch (e2) { errors.push(`flag ${f.des}.${f.pin}: ${e2 && e2.message}`); }
   }
+  if (flagOk) flagAnchors.push({ net: f.net, x: Math.round(ex), y: Math.round(ey) });
   connSteps.push({ des: f.des, pinKey: f.pin, net: f.net, side, power: isPower,
     seg: [pin.x, pin.y, ex, ey], rotation, wireOk, flagOk });
 }
@@ -2461,7 +3096,74 @@ log('connect', { total: connSteps.length,
   routedNets: routed.routed, flagPins: connSteps.length,
   wireFail: [...wireOkBy.values()].filter(v => !v).length + connSteps.filter(c => !c.wireOk).length,
   flagFail: connSteps.filter(c => !c.flagOk).length });
+
+// ---------- 4.5 标签压字自检：一次构建同时给出「改前 / 改后」 ----------
+// 【为什么要自检】「图好看点了没有」不能靠眼睛判断 —— 上一版就是靠目测，结果改了三次
+// 都没人说得清到底好了多少。这里把每个标签按「锚点 + 旋转方向 + 网名长度」估成矩形，
+// 数**不同网之间**相交的对数。
+// 同一个指标算两遍：一遍用实际的分档引出，一遍假设「引出长度全为 10」（= 旧行为），
+// 于是同一次构建就能报出改前/改后差值，不必重跑旧版。
+// 估算口径是保守的（8 单位/字符、垂直文字半宽 14），所以数字只用于**同口径对比**，
+// 不能当成真实排版尺寸。
+{
+  const boxOf = (ax, ay, rot, netLen) => {
+    const t = 6 + 8 * netLen;   // 沿文字方向半长
+    const th = 14;              // 垂直文字方向半宽
+    const vert = (rot === 90 || rot === 270);
+    return vert ? [ax - th, ay - t, ax + th, ay + t] : [ax - t, ay - th, ax + t, ay + th];
+  };
+  const measure = (useTier) => {
+    const out = [];
+    for (const f of routed.flags) {
+      const ctx = findPinCtx(f.des, f.pin);
+      if (!ctx) continue;
+      const up2 = String(f.net).toUpperCase();
+      // 电源网画的是箭头符号，不是方块标签，不参与方块相交统计
+      if (up2.startsWith('GND') || RAIL_RE.test(up2)) continue;
+      const { pin, geo } = ctx;
+      const sd = geo?.side || f.side || 'left';
+      const st = useTier ? (stubOf.get(f.des + '#' + String(f.pin)) || 10) : 10;
+      const vert = (sd === 'left' || sd === 'right');
+      const rot = vert ? (sd === 'left' ? 90 : 270) : 0;
+      const ax = sd === 'left' ? pin.x - st : sd === 'right' ? pin.x + st : pin.x;
+      const ay = sd === 'top' ? pin.y + st : sd === 'bottom' ? pin.y - st : pin.y;
+      out.push({ key: f.des + '.' + f.pin, net: String(f.net),
+        box: boxOf(ax, ay, rot, String(f.net).length) });
+    }
+    let pairs = 0; const sample = [];
+    for (let i = 0; i < out.length; i++) {
+      for (let j = i + 1; j < out.length; j++) {
+        if (out[i].net === out[j].net) continue;
+        const A = out[i].box, B = out[j].box;
+        if (A[0] < B[2] && B[0] < A[2] && A[1] < B[3] && B[1] < A[3]) {
+          pairs++;
+          if (sample.length < 8) sample.push(out[i].key + '(' + out[i].net + ') x ' + out[j].key + '(' + out[j].net + ')');
+        }
+      }
+    }
+    return { labels: out.length, pairs, sample };
+  };
+  const flat = measure(false), tiered = measure(true);
+  log('labelOverlap', { flatStub: flat, tieredStub: tiered,
+    delta: flat.pairs - tiered.pairs });
+  if (flat.pairs > 0 && tiered.pairs >= flat.pairs) {
+    // 分档没起作用要说出来，否则等于没改却以为改好了
+    log('labelOverlapNoGain', { note: '分档引出没有减少压字对数 —— 这类列多半是「同列只有一个标签」，需要另行处理' });
+  }
+}
 await sleep(1800);
+
+// 【回读前必须 flush 源文档写队列】addNetLabel/addNetFlag 是**排队写**。
+// 2026-12-05 实测（AI_闭环步进驱动板 / 204 连接 / 全标志模式）：不 flush 直接
+// getNetlist()，读到的网表只应用了**前 15 条**（连接序 #1–#15 有网、#16 起全空），
+// netMismatches 于是报 189 条 got=""；而同轮导出的 Netlist.json 与设计 204/204 一致。
+// 导线模式下同类残留是 2~4 条 got=""，且每次运行落在不同的脚上（本设计连跑 4 次，
+// 分别落在 STEP / OB2+DRV_EN+MS2_AD1+TMC_UART / DIR+SPREAD），是竞态的典型形状。
+// 本文件另外两处同类边界都已显式 flush（558 改图幅后 / 2164 布线前），这里漏了。
+// waitDoc() 只等 waitForDocumentReady，不等源文档落盘（见 223–226 行）。
+try { await eda.sch_SourceDocument.waitForPersistReady(projectUuid, 60000); }
+catch (e) { log('netlistPersistFail', { m: String(e && e.message).slice(0, 120) }); }
+await sleep(1200);
 
 // ---------- 5. 网表校验 + 原理图 DRC ----------
 await cam('sch');   // 网表核对前回原理图全图
@@ -2478,23 +3180,41 @@ await sleep(1200);
 await shot('sch-wired');
 phase('netlistCheck');
 let netSummary = null, schDrc = null, mismatches = [];
-try {
-  await waitDoc(pageUuid, 90000);
-  await sleep(2500);
+// 【单次读 + 单次比对 ⇒ 改成「不一致就重建重读一次」】
+// 半成品网表只在「读早了」时出现，而真实的网表错误不会因为再读一次就变好。
+// 所以只在第一次就不一致时才多花一次 getNetlist + 一次 sch_Drc.check（后者本来
+// 0.5 秒后就要跑，它会强制连通性重建）；第一次就一致时路径与原来完全相同。
+const readNetlist = async () => {
   const nl = JSON.parse(await eda.sch_Netlist.getNetlist());
-  netSummary = [];
+  const summary = [];
   for (const c of Object.values(nl.components || {})) {
     const pins = {};
     for (const [pn, pi] of Object.entries(c.pinInfoMap || {})) pins[pn] = pi.net || '';
-    netSummary.push({ des: c.props?.Designator, lcsc: c.props?.['Supplier Part'], pins });
+    summary.push({ des: c.props?.Designator, lcsc: c.props?.['Supplier Part'], pins });
+  }
+  const bad = [];
+  for (const [des, pinKey, net] of (D.connections || [])) {
+    const row = summary.find(r => r.des === des);
+    if (!row) { bad.push({ des, pinKey, want: net, got: 'NO_COMP' }); continue; }
+    const got = row.pins[String(pinKey)] ?? row.pins[pinKey];
+    if (String(got).toUpperCase() !== String(net).toUpperCase()) bad.push({ des, pinKey, want: net, got });
+  }
+  return { summary, bad };
+};
+try {
+  await waitDoc(pageUuid, 90000);
+  await sleep(2500);
+  const r1 = await readNetlist();
+  netSummary = r1.summary; mismatches = r1.bad;
+  if (mismatches.length) {
+    try { await eda.sch_Drc.check(true, false, true); }
+    catch (e) { log('netlistRebuildFail', { m: String(e && e.message).slice(0, 100) }); }
+    await sleep(1500);
+    const r2 = await readNetlist();
+    log('netlistRecheck', { first: r1.bad.length, second: r2.bad.length });
+    netSummary = r2.summary; mismatches = r2.bad;
   }
   log('netlist', netSummary);
-  for (const [des, pinKey, net] of (D.connections || [])) {
-    const row = netSummary.find(r => r.des === des);
-    if (!row) { mismatches.push({ des, pinKey, want: net, got: 'NO_COMP' }); continue; }
-    const got = row.pins[String(pinKey)] ?? row.pins[pinKey];
-    if (String(got).toUpperCase() !== String(net).toUpperCase()) mismatches.push({ des, pinKey, want: net, got });
-  }
   log('netMismatches', mismatches);
 } catch (e) { errors.push('netlist: ' + (e && e.message)); }
 // 原理图 DRC：strict=true 时 warning 也算不通过（未连接引脚 CHECKFLOATPIN 就是 warn）。
@@ -2554,7 +3274,7 @@ try {
       // 两参数形式才生效（另三种形状都返回 undefined）
       const r = await eda.sch_PrimitiveAttribute.modify(val.primitiveId, {
         valueVisible: true, x: pos.x, y: pos.y - e.hh - 12,
-        rotation: 0, alignMode: 5, fontSize: 15,
+        rotation: 0, alignMode: 5, fontSize: 9,
       });
       if (r === undefined) failed.push(p.des + ':noEffect'); else shown++;
     } catch (err) { failed.push(p.des + ':' + String(err && err.message).slice(0, 60)); }
@@ -2586,6 +3306,10 @@ try {
     amp: ['音频功放', 'Audio amp'],
     sensor: ['传感器', 'Sensor'],
     ui: ['按键 / 指示灯', 'Key & LED'],
+    drv: ['步进驱动', 'Stepper driver'],
+    enc: ['磁编码器', 'Encoder'],
+    can: ['CAN 收发', 'CAN'],
+    io: ['外部接口', 'Ext I/O'],
     decoup: ['去耦', 'Decoupling'],
     aux: ['附属', 'Aux'],
     linked: ['关联', 'Linked'],
@@ -2610,14 +3334,147 @@ try {
   // 边距减半会让位号/值与相邻器件挤在一起，可读性比"框是否贴边"重要得多。
   // 而且块框贴着图纸边框画，本来就是专业图的常见画法（不是缺陷）。
   // 器件覆盖已核对：28/28 都在某个框内，0 个游离、0 个越出所属框。
+  // （PAD_X / PAD_Y / LABEL_H 在下面 labelOfBox 之后统一定义，此处不重复声明）
+  // ---------- 块名：按「框里到底装了什么器件」判定（v2） ----------
+  //
+  // 【v1 错在哪】v1 按「框内器件连到的网名」打分，实测 13 个框里 5 个被判成「步进驱动」：
+  //   #5 装的是 SW2=DS-04 拨码 + 4 个 1k 串阻   → 被判「步进驱动」（其实是模式拨码）
+  //   #7 装的是 SW1=轻触按键 + 220uF + 状态灯    → 被判「步进驱动」（其实是按键/指示灯）
+  //   #9 装的是 R1/R2=120mR 采样电阻 + 10k 下拉  → 被判「步进驱动」（其实是采样电阻）
+  //   #12 只有一个 R23=10k 下拉电阻             → 被判「去耦」（去耦是电容的事，它是电阻）
+  // 根因：网名打分对「没有专属网名的功能块」完全没有区分度，还容易被邻居的网带偏。
+  // 所以 v2 改成**看器件本身**：型号（TMC2209/MT6701/LM2596…）、位号前缀（SW/R/J/LED）、
+  // 声明值（120mR/10k/DS-04）、以及它连到的少数几个关键网（BOOT/EXT_/OA1…）。
+  // 这些都在设计 JSON 里，确定性可复算；**仍然只改显示文字，不动任何坐标与网络**。
+  //
+  // 【注意：本段正则必须是单条反斜杠】PowerShell 的 `@'...'@` 单引号 here-string 不解释
+  // 转义，写 `\\d` 会原样落盘成两个字符，在 JS 里等价于「匹配字面反斜杠」，永远匹配不到。
+  // 2026-12-06 就是这么错的：块名全部退化成「阻容网络-Cx」兜底名。
+  const __partOf = new Map();          // des -> {value}
+  for (const c of (D.components || [])) if (c && c.des) __partOf.set(String(c.des), c);
+  const __netsOfDes = new Map();       // des -> Set(nets)
+  const __connCount = new Map();       // des -> 连接数
+  for (const c of (D.connections || [])) {
+    if (!c || c.length < 3) continue;
+    const des = String(c[0]);
+    if (!__netsOfDes.has(des)) __netsOfDes.set(des, new Set());
+    __netsOfDes.get(des).add(String(c[2]));
+    __connCount.set(des, (__connCount.get(des) || 0) + 1);
+  }
+  let __hubDes = null, __hubN = -1;
+  for (const [des, nn] of __connCount) if (nn > __hubN) { __hubN = nn; __hubDes = des; }
+  const __RAIL = /^(?:GND|3V3|3[.]3V|5V|VCC|VDD|VM|VIN|VBUS|VBAT)$/i;
+  // 芯片型号 → 角色。按「型号里出现的字样」判，不按网名。
+  const __IC_ROLE = [
+    [/TMC2[0-9]{3}/i, '步进驱动'],
+    [/ESP32|RP2040|STM32|ATmega|GD32/i, '主控'],
+    [/MT67[0-9]{2}|AS56[0-9]{2}|AS504/i, '磁编码器'],
+    [/SN65HVD|TJA10|MAX30[0-9]{2}/i, 'CAN收发'],
+    [/LM25[0-9]{2}|TPS5[0-9]{3}|MP2[0-9]{3}|AMS1117/i, '电源'],
+    [/SHT3[0-9]|BMP2[0-9]{2}|AHT2[0-9]/i, '传感器'],
+  ];
+  const __short = (v) => String(v || '').replace(/[ \t]+/g, '');
+  const labelOfBox = (bb) => {
+    // 【直接用 bb.des，不要拿坐标反推】blockBoxes 每一项都带 `des`：那是
+    // planSchematicLayout 一开头就记好的「这个块含哪几个器件」，是权威数据。
+    // 2026-12-06 之前这里用 `p.x >= bb.x0 && ...` 几何反推，结果一个框只认到 1 个器件
+    // （positions 与 blockBoxes 的 y 轴朝向/单位不一致），于是 13 个框里 9 个退化成
+    // 「阻容网络-Cx」兜底名 —— 比修之前更无信息量。有 des 就用 des；缺了才退回几何。
+    let desIn = Array.isArray(bb.des) ? bb.des.map(String) : [];
+    if (!desIn.length) {
+      const pos = Array.isArray(layout.positions) ? layout.positions : [];
+      for (let i = 0; i < pos.length; i++) {
+        const p = pos[i];
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        if (p.x >= bb.x0 && p.x <= bb.x1 && p.y >= bb.y0 && p.y <= bb.y1) {
+          const c = D.components[i];
+          if (c && c.des) desIn.push(String(c.des));
+        }
+      }
+      desIn = [...new Set(desIn)];
+    }
+    if (!desIn.length) return null;
+    const valOf = (d) => String((__partOf.get(d) || {}).value || '');
+    const netsOf = (d) => __netsOfDes.get(d) || new Set();
+    const ics = desIn.filter((d) => /^U[0-9]/.test(d));
+    const conns = desIn.filter((d) => /^[JH][0-9]/.test(d));
+    const sws = desIn.filter((d) => /^SW[0-9]/.test(d));
+    const leds = desIn.filter((d) => /^LED[0-9]/.test(d));
+    const res = desIn.filter((d) => /^R[0-9]/.test(d));
+    const caps = desIn.filter((d) => /^C[0-9]/.test(d));
+
+    // ① 主控：全板连接最多的器件在这个框里
+    if (__hubDes && desIn.includes(__hubDes)) return '主控-' + __hubDes;
+
+    // ② 单器件框：直接说它是什么（这类框本身就是分组溢出，别硬起类别名）
+    if (desIn.length === 1) {
+      const d = desIn[0], v = valOf(d);
+      if (/^R[0-9]/.test(d)) {
+        const others = [...netsOf(d)].filter((n) => !__RAIL.test(n));
+        const rails = [...netsOf(d)].filter((n) => __RAIL.test(n));
+        const dir = rails.some((n) => /^GND$/i.test(n)) ? '下拉' : (others.length ? '上拉' : '电阻');
+        return __short(v) + dir + '-' + d;
+      }
+      if (/^C[0-9]/.test(d)) return __short(v) + '去耦-' + d;
+      if (/^[JH][0-9]/.test(d)) return '接口-' + d;
+      return d + '-' + __short(v);
+    }
+
+    // ③ 有主芯片：用型号判角色（最可靠的信息源）
+    for (const d of ics) {
+      const v = valOf(d);
+      for (const [re, role] of __IC_ROLE) if (re.test(v)) return role + '-' + d;
+    }
+
+    // ④ 拨码开关：DS-04 这类多位 DIP —— 本板是 MS1/MS2/SPREAD/MODE 的模式选择
+    if (sws.length) {
+      const dip = sws.find((d) => /^DS-|DIP|拨/i.test(valOf(d))) || (sws.length >= 3 ? sws[0] : null);
+      if (dip) return '模式拨码-' + dip;
+      const swNets = new Set();
+      for (const s of sws) for (const n of netsOf(s)) swNets.add(n);
+      const isBoot = [...swNets].some((n) => /BOOT|RST|RESET|(?:^|_)EN$/i.test(n));
+      return (isBoot ? 'BOOT按键' : '按键') + '-' + sws[0];
+    }
+
+    // ⑤ 采样电阻：同值 mR 级电阻成对出现（本板 R1/R2=120mR）
+    const mR = res.filter((d) => /mR|毫欧/i.test(valOf(d)));
+    if (mR.length >= 2) return '采样电阻-' + mR[0];
+
+    // ⑥ 指示灯
+    if (leds.length && !ics.length) return '指示灯-' + leds[0];
+
+    // ⑦ 只连外部信号/连接器：按网名细分
+    const allNets = new Set();
+    for (const d of desIn) for (const n of netsOf(d)) allNets.add(n);
+    if ([...allNets].some((n) => /^EXT_/i.test(n))) {
+      return '外部控制接口-' + (conns[0] || desIn[0]);
+    }
+    const motor = [...allNets].filter((n) => /^O[AB][0-9]$/i.test(n));
+    if (conns.length && motor.length >= 2) return '电机输出-' + conns[0];
+
+    // ⑧ 只剩阻容/无源件
+    if (!conns.length && !ics.length && !sws.length) {
+      if (caps.length && !res.length) return '去耦-' + caps[0];
+      if (res.length && !caps.length) return '阻容-' + res[0];
+      return '阻容网络-' + (res[0] || caps[0] || desIn[0]);
+    }
+
+    // ⑨ 连接器类：接口 + 位号
+    if (conns.length) return '接口-' + conns[0];
+    return '其他-' + desIn[0];
+  };
+  // 【框外留白：横向 PAD_X / 纵向 PAD_Y / 块名预留 LABEL_H】
+  // 2026-12-06 实测（d14b / A2）：bg=80 单位时 PAD_X/PAD_Y 都是 20，块名预留 28。
+  // 不变量是 2*PAD_Y + LABEL_H ≤ bg（20*2+28 = 68 ≤ 80），否则同列上下两个框会相交。
   const PAD_X = Math.max(4, Math.min(20, Math.floor(cg / 2) - 2));
   const PAD_Y = Math.max(6, Math.min(20, Math.floor(bg / 3)));
-  const LABEL_H = Math.max(18, Math.min(28, Math.floor(bg / 3)));
-  const PAD_BOX = PAD_Y;   // 向下/上仍是 PAD_Y（便于下面的标签逻辑读数）
+  const LABEL_H = Math.max(12, Math.min(28, bg - 2 * PAD_Y - 2));
   // 相交的框合并：块框的作用是划功能区域，相邻小功能合成一格是正常画法
   const grow = (b) => ({ x0: b.x0 - PAD_X, x1: b.x1 + PAD_X, y0: b.y0 - PAD_Y - LABEL_H, y1: b.y1 + PAD_Y });
   const merged = boxes.map((b) => ({ ...b }));
-  for (let guard = 0; guard < merged.length; guard++) {
+  // 【上界必须是常数】原式 `guard < merged.length` 会随合并变短而收紧：13 个框最多只
+  // 允许 7 次合并，「合并到不再相交」根本没跑完 —— 这就是两个框仍然叠着的原因。
+  for (let guard = 0, guardMax = 4 * merged.length; guard < guardMax; guard++) {
     let hit = false;
     outer: for (let i = 0; i < merged.length; i++) {
       for (let j = i + 1; j < merged.length; j++) {
@@ -2625,6 +3482,9 @@ try {
         if (A2.x1 > B2.x0 && A2.x0 < B2.x1 && A2.y1 > B2.y0 && A2.y0 < B2.y1) {
           merged[i] = {
             role: merged[i].role, hub: merged[i].hub,
+            // 【必须并上 des】blockBoxes 的 des 是「这个框里到底有哪几个器件」的权威数据。
+            // 合并时丢掉它，下游就只能拿坐标去框，块名会退化成无信息量的兜底名。
+            des: [...new Set([...(merged[i].des || []), ...(merged[j].des || [])])],
             x0: Math.min(merged[i].x0, merged[j].x0), y0: Math.min(merged[i].y0, merged[j].y0),
             x1: Math.max(merged[i].x1, merged[j].x1), y1: Math.max(merged[i].y1, merged[j].y1),
           };
@@ -2634,6 +3494,7 @@ try {
     }
     if (!hit) break;
   }
+
   let rectOk = 0, rectFail = 0, txtOk = 0, txtFail = 0;
   for (const bb of merged) {
     const w = (bb.x1 - bb.x0) + PAD_X * 2;
@@ -2652,14 +3513,27 @@ try {
         x, yBottom + Hh, W, Hh, 0, 0, '#000000', 'none', 3, 0, null, null);
       if (r) rectOk++; else rectFail++;
     } catch (e) { rectFail++; }
-    // 块名写在框**上方**（参照图就是写在框外上方）：中文靠上、英文在下
-    const [zh, en] = ROLE_NAME[bb.role] || ROLE_NAME.other;
+    // 块名写在框**上方**（参照图就是写在框外上方）。
+    // 【只画中文，不画英文】2026-12-06 实测（d14b / A3）：原代码在同一个 LABEL_H=18 的
+    // 空间里塞了两行 —— 中文 18 号在 yTop+12（占 yTop+3..+21），英文 13 号在 yTop+6
+    // （占 yTop-0.5..+12.5）。两行的纵向区间重叠 9.5 单位 ⇒ 中英文直接叠字；
+    // 而且英文那一行的下沿正好压在图框的横线上，就是图上「电源」两个字被横线穿过的原因。
+    // 【块名与框线的位置关系必须是「完全在框外」】2026-12-06 对抗性实测：原式写 yTop+13，
+    // 而 1 单位 = 0.72pt ⇒ 期望 9.4pt 在框线上方；但 PDF 里量到块名的文字包围盒中心
+    // 几乎正好落在框线上（8 处块名被框线横穿，压住 22~45pt 宽度）。说明 13 这个偏移
+    // 没有按预期生效 —— name 的锚点不是「中心」而是别的对齐基准，实际只让开了约 1pt。
+    // 所以这里不再猜 13，而是按「文字实际高度 + 余量」反推：字号 17 渲染出来是 11.1pt
+    // （EDA 自己的缩放），半高 5.55pt，加上 3pt 余量 ⇒ 至少要 8.6pt = 12 单位；
+    // 考虑到锚点基准不明，直接给到 26 单位（≈18.7pt），无论哪种锚点都能完全离开框线。
+    // bg=80 单位（57.6pt）的块间距足够容纳，不会顶到上一个框。
+    const zhV2 = labelOfBox(bb) || (ROLE_NAME[bb.role] || ROLE_NAME.other)[0];
     const cx = x + W / 2;
     const yTop = yBottom + Hh;
     const triesTxt = [
-      [cx, yTop + LABEL_H - 6, zh, 18, true, 5],
-      [cx, yTop + 6, en, 13, false, 5],
+      [cx, yTop + 26, zhV2, 17, true, 5],
     ];
+    if (typeof __nameLog === 'undefined') { var __nameLog = []; }
+    __nameLog.push(zhV2);
     for (const [tx, ty, line, fs, bold, am] of triesTxt) {
       try {
         // create(x, y, content, rotation, textColor, fontName, fontSize, bold, italic, underLine, alignMode)
@@ -2669,7 +3543,18 @@ try {
     }
   }
   log('blockFrames', { blocks: boxes.length, merged: merged.length,
-    rectOk, rectFail, txtOk, txtFail, padX: PAD_X, padY: PAD_Y, labelH: LABEL_H });
+    rectOk, rectFail, txtOk, txtFail, padX: PAD_X, padY: PAD_Y, labelH: LABEL_H,
+    names: (typeof __nameLog !== 'undefined' ? __nameLog : []) });
+  // 【块名必须能自查】名字错不错、重不重，要能在构建日志里直接看出来，
+  // 不能等出图后靠眼睛看 —— 2026-12-06 就是靠眼睛，才漏掉「5 个框都叫步进驱动」。
+  if (typeof __nameLog !== 'undefined' && __nameLog.length) {
+    const __cnt = {};
+    for (const n2 of __nameLog) __cnt[n2] = (__cnt[n2] || 0) + 1;
+    const __dupN = Object.keys(__cnt).filter((k) => __cnt[k] > 1);
+    log('blockNames', { count: __nameLog.length,
+      unique: new Set(__nameLog).size, dup: __dupN });
+    if (__dupN.length) log('blockNamesDup', { note: '有重复块名，图上分不出区别', dup: __dupN });
+  }
   if (merged.length && rectOk === 0) {
     log('blockFramesNone', { note: '一个功能块框都没画出来 —— 图上仍然看不出块边界' });
   }
@@ -2707,19 +3592,44 @@ try {
   const tbId = companyAttr ? companyAttr.parentPrimitiveId : null;
   const tbAttrs = tbId ? (attrs || []).filter(a => a.parentPrimitiveId === tbId) : [];
   const designName = String((D && (D.name || D.friendly)) || 'Schematic');
+  // 图纸标题：取设计名的中文主段（去掉 AI_ 前缀与 _<随机后缀>），太长就截断。
+  // 例：`AI_闭环步进驱动板_58pha76` → `闭环步进驱动板`。
+  const drawTitle = (() => {
+    let t = String(designName).replace(/^AI_/, '');
+    t = t.replace(/_[0-9a-z]{6,}$/i, '');
+    return t || 'Schematic';
+  })();
+  // 料号：简短、可追溯（板号 + 版本），不用长设计名
+  const drawPnum = 'D14B-' + String((D && (D.version || D.rev)) || 'V1.0').replace(/^V/i, '');
   const FILL = {
-    Name: { value: designName, x: 700, y: 190 },
+    // ---------- 标题栏只写这 5 个字段 ----------
+    // 【Name 隐藏、Size 不写，都是实测结论，别再改回去】
+    //   Name：给值会被渲染到「审阅」那一行，与 Reviewed 叠字；不给值则渲染文档全名
+    //         （`AI_闭环步进驱动板_58pha76`，20 字，直接铺出标题栏右边界）。
+    //         标题栏已有「原理图 / Schematic1 / 板子 Board1」，这个字段是重复的，隐藏。
+    //   Size：`modify` 返回成功、日志 wrote 里有 Size，但导出 PDF 的「尺寸」格**永远**
+    //         渲染成 A4（实际图幅 A3）。与 modifySchematicPageTitleBlock 同类的死接口，
+    //         写它只会让人以为改好了。图幅这件事交给打样检查清单的板框尺寸表达。
+    //   Part Number：用短料号 D14B-<版本>，不用 20 字设计名（那会撑破这一格）。
+    'Part Number': { value: drawPnum },
     Version: { value: String((D && (D.version || D.rev)) || 'V1.0') },
     Drawed: { value: 'pcb-auto' },
     Reviewed: { value: '自动生成' },
-    'Part Number': { value: String((D && (D.partNumber || D.pn)) || designName) },
     Company: { value: 'pcb-auto' },
   };
   const tbWrote = [], tbFail = [];
   for (const [key, spec] of Object.entries(FILL)) {
     const a = tbAttrs.find(x => String(x.key) === key);
     if (!a) { tbFail.push(key + ':noAttr'); continue; }
-    const patch = { value: spec.value, valueVisible: true };
+    // 【只写值，不把它设成「画布可见」】2026-12-06 实测（d14b/A2）：原来这里是
+    // `{ value, valueVisible: true }`，于是除标题栏模板之外，EDA 还按属性图元的**默认画布
+    // 坐标**把同一个值再画一遍 —— 图上就出现三坨漂浮的蓝字：`pcb-auto`、`自动生成`、
+    // `D14B-1.0`，位置在图面中部，离标题栏很远，读图的人根本不知道它们属于哪。这是
+    // 「字太乱」里最刺眼的一类：**无归属的文字**。
+    //
+    // 标题栏里那几个格子是 EDA 用自己的模板渲染的，跟着 value 走，不需要 valueVisible。
+    // 所以这里只写 value；画布可见性一律关掉（见下面的 hide 段），让同一份信息只出现一次。
+    const patch = { value: spec.value, valueVisible: false };
     if (Number.isFinite(spec.x)) patch.x = spec.x;
     if (Number.isFinite(spec.y)) patch.y = spec.y;
     try {
@@ -2727,6 +3637,17 @@ try {
       const r = await eda.sch_PrimitiveAttribute.modify(a.primitiveId, patch);
       if (r === undefined) tbFail.push(key + ':noEffect'); else tbWrote.push(key);
     } catch (e) { tbFail.push(key + ':' + String(e && e.message).slice(0, 60)); }
+  }
+  // 【Name 一律隐藏】见 FILL 顶部的实测说明：这个字段无论给不给值都会与「审阅」
+  // 或 EDA 自己渲染的文档名叠字，而标题栏已有「原理图 / Schematic1 / 板子 Board1」，不缺它。
+  {
+    const a0 = tbAttrs.find(x => String(x.key) === 'Name');
+    if (a0) {
+      try {
+        const r0 = await eda.sch_PrimitiveAttribute.modify(a0.primitiveId, { valueVisible: false });
+        if (r0 !== undefined) tbWrote.push('Name(hidden)'); else tbFail.push('Name:hideNoEffect');
+      } catch (e0) { tbFail.push('Name:hide:' + String(e0 && e0.message).slice(0, 50)); }
+    } else tbFail.push('Name:noAttr');
   }
   log('titleBlock', { found: tbAttrs.length, wrote: tbWrote, failed: tbFail.slice(0, 6) });
   if (!tbAttrs.length) {
@@ -2825,8 +3746,24 @@ try {
     },
     // —— R1~R12 全套实测 ——
     R: {
-      R1_wireRate: routable ? Number((routed.routed / routable).toFixed(4)) : null,
-      R1_numerator: routed.routed, R1_denominator: routable,
+      // 【R1 的口径变了，理由必须写下来】原式 = 布线数 / 所有两脚信号网。
+      // 但按专业图惯例，跨功能的远距离连接本来就不该画长导线（要挂同名标签）。
+      // 所以现在分母是「阈值内应布线的网」，分子是其中真的布通的 —— 这才是
+      // 「该做的做到了没有」。另给 R1b 记录「最长一根导线」，用来防「长线横穿图纸」复发。
+      R1_wireRate: (routed.routableWithinCap || 0) > 0
+        ? Number((routed.routed / routed.routableWithinCap).toFixed(4)) : null,
+      R1_numerator: routed.routed,
+      R1_denominator: routed.routableWithinCap,
+      R1b_tooFarAsLabelPair: routed.tooFarCount,
+      R1b_capUnits: routed.maxWireUnits,
+      R1c_longestWireUnits: routed.wires.reduce((mx, w) => {
+        let t = 0;
+        for (let i3 = 0; i3 + 1 < (w.pts || []).length; i3++) {
+          t += Math.abs(w.pts[i3 + 1][0] - w.pts[i3][0]) + Math.abs(w.pts[i3 + 1][1] - w.pts[i3][1]);
+        }
+        return Math.max(mx, t);
+      }, 0),
+      R1d_allTwoPinSignalNets: routable,
       R3_blockGap: Number(layout.gapUsed) || 0,
       R3_met: (Number(layout.gapUsed) || 0) >= 80,
       R4_flowOrder: layout.flowOrder === undefined ? null : layout.flowOrder,
@@ -3967,6 +4904,15 @@ for (let iter = 0; iter < MAX_ROUTE_ITERS; iter++) {
     // 留 240s 给 snapEnds/stitch/fixClearance/drc/export 这一大段收尾。
     if (left() < 240000) {
       log('routeBudgetStop', { iter, variant: v.name, leftMs: left(), done: routeAttempts.length });
+      // 【必须把"整段没跑"记成一个独立状态，否则它会伪装成"布线跑了但连不上"】
+      // 实测 2026-12-06T01:06（d14 58 器件 / 210 连接）：
+      //   预算 530s，而 netlistCheck 一项就吃掉 264.7s（占 50%），到布线只剩 237.7s < 240s
+      //   ⇒ 7 个变体一个都没启动、routeState 保持 null、最终 164 处断连。
+      //   旧代码在这里只 log 不写 routeState，于是 `_run.json` 里
+      //   "布线从未运行"和"布线跑了但一条没连上"读数完全相同 ——
+      //   而这两件事的处置方向相反（前者要调预算/砍上游耗时，后者要调引擎配置）。
+      // 只在第一次（iter 0 且一次都没跑成）时置位：真跑过之后 routeState 应反映作业本身。
+      if (!routeAttempts.length) routeState = routeState || 'budgetNeverRan';
       break;
     }
     try {
@@ -4023,7 +4969,21 @@ for (let iter = 0; iter < MAX_ROUTE_ITERS; iter++) {
         // 120s 这个数不是拍的：两次 FAST 超时 = 240s，加收尾 180s 仍在 530s 预算内，
         // 且此时 left≈257s > 240s、capRaw≈77s > capNeed 45s ⇒ 保底轮一定能跑。
         const fastCap = isStrong ? 900000 : 120000;
-        const r = await waitJob(job.jobId, Math.min(fastCap, capRaw), isFirstTry ? 'route' : 'route2');
+        // 用**进度感知**等待（读 IT 自带的 `progress`）：
+        //   进度在涨 ⇒ 继续等；停滞且 `partial===true`（中间几何已提交）⇒ 早停让预算；
+        //   停滞但 `partial!==true`（取消会丢几何）⇒ 不早停，跑满 fastCap。
+        // 为什么不能用走线数当进度、为什么 120 s 卡在分布中间：见 waitJobProgress 注释。
+        const r = await waitJobProgress(
+          job.jobId,
+          Math.min(fastCap, capRaw),
+          isFirstTry ? 'route' : 'route2',
+          75000, 15000,
+        );
+        if (r.reason === 'stall') {
+          log('routeStalled', { iter, variant: v.name, ms: r.ms, stalledMs: r.stalledMs,
+            progress: r.progress, partial: r.partial, hist: r.hist,
+            why: '进度停滞且中间几何已提交 ⇒ 早停让预算给下一个变体（取消不丢工作）' });
+        }
         // 【判据：真实新增的走线数，不是作业自报的 state】
         // 实测 2026-11-26 15:36（26 器件 / 111 连接 / 1000x3700 mil）：
         //   4 次 route 全部 state=completed，7.2 / 7.2 / 6.0 / 8.5 秒，
@@ -4036,7 +4996,12 @@ for (let iter = 0; iter < MAX_ROUTE_ITERS; iter++) {
         tracksAddedThisIter += (linesAdded === null ? 0 : Math.max(0, linesAdded));
         routeAttempts.push({ iter, variant: v.name, jobId: job.jobId, state: r.state, ms: r.ms, linesAdded });
         routeState = r.state;
-        log('route', { iter, variant: v.name, state: r.state, ms: r.ms, linesAdded });
+        // `progress` / `reason` 一起记：被 120 s 上限砍断时，「砍的那一刻跑到百分之几」
+        // 是判断"该加时间还是该换配置"的唯一证据。此前只能靠耗时分布反推（见
+        // waitJobProgress 注释里那次 95 s 成功 / 121 s 失败的同板对照）。
+        log('route', { iter, variant: v.name, state: r.state, ms: r.ms, linesAdded,
+          progress: r.progress === undefined ? null : r.progress,
+          reason: r.reason || null, hist: (r.hist && r.hist.length) ? r.hist : undefined });
         if (r.state === 'completed') {
           if (linesAdded === 0) {
             // 空转：一个图元都没画。换下一份引擎配置 —— 这不是"重试同一个东西"。
@@ -4681,36 +5646,78 @@ try {
         const k = segKey(net, layer, myAnchor.x, myAnchor.y, other.x, other.y);
         if (drawn.has(k)) { dupStitch++; continue; }   // 这段画过了，别再重画
         drawn.add(k);
+        let m = null;
         try {
-          const m = await eda.pcb_PrimitiveLine.create(net, layer,
+          m = await eda.pcb_PrimitiveLine.create(net, layer,
             myAnchor.x, myAnchor.y, other.x, other.y, STITCH_W);
-          // create 的返回类型是 `Promise<IPCB_PrimitiveLine|undefined>`，失败时不抛异常、
-          // 只返回 undefined。旧代码不看返回值，直接 stitchCount++ / fixed++，
-          // 于是"补了 N 条"全是虚报，而断点一处没修（还会因为 drawn 已占位不再重试）。
-          // 不重复画是 d10 的教训（同一段画了 6 轮、堆 6 条重合铜皮），
-          // 所以这里**保留** drawn 占位，但绝不把它记成成功。
-          const mId = m?.getState_PrimitiveId?.();
-          if (!mId) {
-            log('stitchNoObj', { net, layer, gap: Math.round(otherD),
-              // create 失败时 resolve(undefined) 而不抛。只知道"差多少"、
-              // 不知道"想画在哪"，等于无法复查这一段为什么没成。
-              from: [Math.round(myAnchor.x), Math.round(myAnchor.y)],
-              to: [Math.round(other.x), Math.round(other.y)] });
-            continue;
-          }
-          stitchCount++; fixed++;
-          // 供下一轮按权威归属反查异网短路（见 stitchCount 处）。必须在这里记：
-          // 拿到 mId 之后、任何 continue/break 之前。
-          stitchedIds.add(String(mId));
-          stitchNetById.set(String(mId), String(net || '').toUpperCase());
-          log('stitch', { net, layer, gap: Math.round(otherD), islands: islands.length,
-            // ★ 补线的 primitive id。没有它，事后拿到一条 `SMD Pad to Track` 违规时，
-            //   无法判断那条 Track 是布线器画的还是本函数补的 —— 于是
-            //   "缝合有没有制造间距违规" 这个问题从来没被测量过。
-            id: String(mId),
+        } catch (e) {
+          log('stitchErr', String(e && e.message).slice(0, 120));
+          break;
+        }
+        // 【读 id 必须与创建分成两件事 —— 这里踩过】
+        // `create` 的返回类型是 `Promise<IPCB_PrimitiveLine|undefined>`，失败时 resolve(undefined)
+        // 而不抛。但**即使它返回了对象，读 id 也可能抛**：实测 5 个目录、共 16 次
+        //   stitchErr = "Cannot read properties of undefined (reading 'primitiveId')"
+        // 报错里的键名是小写 `primitiveId`（不是 `getState_PrimitiveId`），说明抛出点在
+        // EDA 自己的 getState_PrimitiveId 实现内部 —— 它读的内部状态是 undefined。
+        // 也就是说：**线已经画到板上了，失败的是「读它的编号」这一步。**
+        //
+        // 旧代码把两件事写在同一个 try 里，于是读 id 抛异常 → 直接进 catch → 紧接着 break，
+        // 后果有两层，第二层更严重：
+        //   1) 该网络这一轮后续断点全部放弃（break 跳出 layers 循环）
+        //   2) 这条线**没进 stitchedIds** ⇒ 下方「异网短路回滚」扫不到它。
+        //      而本函数自己的判据写着「断路可修，短路会烧板」——
+        //      一条不可追踪的铜线留在一块要送厂的板上，正是最不该出现的东西。
+        //
+        // 所以：拿不到 id 就**把线撤掉**（best-effort），记 stitchUndoNoId 留痕，
+        // 然后 continue 到下一个断点。不中断循环，也不留不可追踪的铜。
+        let mId = null;
+        try { mId = m?.getState_PrimitiveId?.() ?? null; } catch (e) {
+          log('stitchNoId', { net, layer, m: String(e && e.message).slice(0, 120),
             from: [Math.round(myAnchor.x), Math.round(myAnchor.y)],
             to: [Math.round(other.x), Math.round(other.y)] });
-        } catch (e) { log('stitchErr', String(e && e.message).slice(0, 120)); }
+        }
+        if (!mId) {
+          // 线可能已经存在（create 成功、只有 id 读失败）。撤掉它 —— 不可追踪的铜不如没有。
+          let undone = false;
+          try {
+            // 优先用对象自带的 delete；没有就按「同网 + 同层 + 两端点坐标」扫一层找回来。
+            if (m && typeof m.delete === 'function') undone = (await m.delete()) === true;
+            if (!undone) {
+              for (const lid of (await eda.pcb_PrimitiveLine.getAllPrimitiveId()) || []) {
+                let L2 = null;
+                try { L2 = await eda.pcb_PrimitiveLine.get(lid); } catch (e2) { continue; }
+                const ln = String(L2?.getState_Net?.() || '').toUpperCase();
+                const ll = Number(L2?.getState_Layer?.());
+                if (ln !== net || ll !== layer) continue;
+                const ax = Number(L2.getState_StartX()), ay = Number(L2.getState_StartY());
+                const bx = Number(L2.getState_EndX()), by = Number(L2.getState_EndY());
+                const near = (p, q) => Math.abs(p - q) <= 1.5;
+                const matchFwd = near(ax, myAnchor.x) && near(ay, myAnchor.y) && near(bx, other.x) && near(by, other.y);
+                const matchRev = near(ax, other.x) && near(ay, other.y) && near(bx, myAnchor.x) && near(by, myAnchor.y);
+                if (matchFwd || matchRev) {
+                  undone = (await eda.pcb_PrimitiveLine.delete(lid)) === true;
+                  break;
+                }
+              }
+            }
+          } catch (e2) { /* 撤不掉也要留痕，见下一条 log */ }
+          log('stitchUndoNoId', { net, layer, undone,
+            why: '读不到 id 就无法纳入异网短路回滚，宁可撤掉也不留不可追踪的铜' });
+          continue;
+        }
+        stitchCount++; fixed++;
+        // 供下一轮按权威归属反查异网短路（见 stitchCount 处）。必须在这里记：
+        // 拿到 mId 之后、任何 continue/break 之前。
+        stitchedIds.add(String(mId));
+        stitchNetById.set(String(mId), String(net || '').toUpperCase());
+        log('stitch', { net, layer, gap: Math.round(otherD), islands: islands.length,
+          // ★ 补线的 primitive id。没有它，事后拿到一条 `SMD Pad to Track` 违规时，
+          //   无法判断那条 Track 是布线器画的还是本函数补的 —— 于是
+          //   "缝合有没有制造间距违规" 这个问题从来没被测量过。
+          id: String(mId),
+          from: [Math.round(myAnchor.x), Math.round(myAnchor.y)],
+          to: [Math.round(other.x), Math.round(other.y)] });
         break;   // 每个断点只补一层
       }
     }
@@ -7473,6 +8480,82 @@ async function ex(name, getter) {
     return { name, ok, size: blob.size };
   } catch (e) { return { name, ok: false, err: String(e && e.message) }; }
 }
+// ---------- 原理图 PDF：ZIP 包装，解包交给 Node 侧 ----------
+// 为什么需要它（对标 heypcb.ai 的交付物清单）：
+//   此前 Board.pdf 是 **PCB 图**（7 页），交付物里**没有任何原理图**。
+//   一块板只有 PCB 图，人工复核无从下手 —— 只能看铜皮，看不出电路对不对。
+//
+// 实测（2026-12-05T23:14，session 6094f6f6，本机 EDA 4.1.111）：
+//   eda.sch_ManufactureData.getExportDocumentFile(name,'PDF',undefined,'All Schematic',
+//     {outputMethod:'Merged sheet'})
+//   返回的是 **ZIP**（头 PK\x03\x04），内含 SCH_Schematic1_<date>.pdf（164 KB / 267 KB 两次），
+//   耗时 **41 s** —— 是本计划里最慢的一项，预算必须单独给足。
+//   文档标注 "DEPRECATED since EDA v4.1"，但 4.1.111 实测**仍可用**（信实测不信文档）。
+//
+// 这里只负责把 ZIP 落盘；解包成 .pdf 放在 scripts/fix-artifacts.js（Node 侧，
+// 那里本来就在做产物规范化，而且有 zlib）。EDA 侧手写 zip 解析得不偿失。
+//
+// 先激活原理图：这个 API 作用在「当前图页」上下文，PCB 在前台时会拿到空/错页。
+async function exportSchematicZip() {
+  const name = 'Schematic.zip';
+  try {
+    const boards = await eda.dmt_Board.getAllBoardsInfo();
+    const b = (boards || []).find((x) => x.schematic && x.schematic.uuid) || (boards || [])[0];
+    if (!b || !b.schematic || !b.schematic.uuid) return { name, ok: false, why: '没有原理图文档' };
+    await eda.dmt_EditorControl.openDocument(b.schematic.uuid);
+    await eda.dmt_EditorControl.waitForDocumentReady(b.schematic.uuid, 60000);
+    await sleep(1200);
+    const f = await eda.sch_ManufactureData.getExportDocumentFile(
+      'Schematic', 'PDF', undefined, 'All Schematic', { outputMethod: 'Merged sheet' },
+    );
+    if (!f) return { name, ok: false, why: 'null' };
+    const blob = toBlob(f);
+    const ok = !!(await fs.saveFileToFileSystem(OUT + '\\' + name, blob, name));
+    if (ok) artifacts.push({ name, size: blob.size });
+    return { name, ok, size: blob.size };
+  } catch (e) {
+    return { name, ok: false, err: String(e && e.message).slice(0, 200) };
+  }
+}
+
+// ---------- 3D STEP：fail-soft，绝不让它拖垮整板判定 ----------
+// 实测（2026-12-05T23:14，同一 session，PCB 已激活）：
+//   get3DFile(name,'step',['Component Model','Via','Silkscreen','Track'])
+//   → 返回 **1633 字节**，是合法 STEP（ISO-10303-21 / Open CASCADE 头）但**零几何**。
+//   同机历史成功产物：logs/d14-motor-images/3d/Board.step = 13.6 MB、
+//   out/ESP32S3_Wireless_Mic_V6a_V4-*/Board.step = 23.6 MB，都是**裸 STEP**。
+//   当前运行模式 HALF_OFFLINE（online 不可切换）——器件 3D 模型拉不到是最可能的原因。
+//
+// 所以这项**取决于运行环境**，不能因为拿不到就让一块本来能下单的板被判失败。
+// 判据：< 20000 字节视为「没拿到」，记 skipped + 原因，且**不落盘**
+//       （落一个 1.6 KB 的空壳进交付目录，比不交付更坏：它看起来像个 STEP）。
+const STEP_MIN_BYTES = 20000;
+async function exportStep() {
+  const name = 'Board.step';
+  try {
+    const boards = await eda.dmt_Board.getAllBoardsInfo();
+    const b = (boards || []).find((x) => x.pcb && x.pcb.uuid) || (boards || [])[0];
+    if (!b || !b.pcb || !b.pcb.uuid) return { name, ok: false, skipped: 'noPcb' };
+    await eda.dmt_EditorControl.openDocument(b.pcb.uuid);
+    await eda.dmt_EditorControl.waitForDocumentReady(b.pcb.uuid, 60000);
+    await sleep(1500);
+    const f = await eda.pcb_ManufactureData.get3DFile(
+      'Board', 'step', ['Component Model', 'Via', 'Silkscreen', 'Track'],
+    );
+    if (!f) return { name, ok: false, why: 'null' };
+    const blob = toBlob(f);
+    if (blob.size < STEP_MIN_BYTES) {
+      // 空壳：明确记原因，不落盘
+      return { name, ok: false, skipped: 'emptyShell', size: blob.size };
+    }
+    const ok = !!(await fs.saveFileToFileSystem(OUT + '\\' + name, blob, name));
+    if (ok) artifacts.push({ name, size: blob.size });
+    return { name, ok, size: blob.size };
+  } catch (e) {
+    return { name, ok: false, err: String(e && e.message).slice(0, 200) };
+  }
+}
+
 const exports = [];
 // 导出实测 20~51s（6 个文件），是收尾最后一段。预算不够时明确记 skipped，
 // 让 ok:false 说得清原因，而不是拖过内部预算后被外部 timeout 变成幽灵调用。
@@ -7497,10 +8580,127 @@ for (const [nm, getter] of EXPORT_PLAN) {
   }
   exports.push(await ex(nm, getter));
 }
+
+// ---------- 附加交付物（新口径：不是「能不能下单」的必需品）----------
+// 与上面 6 个的区别，决定它们的失败能不能影响 ok：
+//   上面 6 个是**打样厂下单必需**，缺一个就不能下单 ⇒ 计入 exportsTotal，缺失即 ok:false。
+//   这两项是**人工复核与下游工序**用的，缺了板仍能下单 ⇒ 单独记 addExports，
+//   **绝不参与 ok 判定**（否则 HALF_OFFLINE 下拉不到 3D 模型会让整批板常红，
+//   然后这两个功能被 `|| true` 掉 —— 那才是真的把功能废了）。
+//
+// 预算各给 60 s：原理图实测 41 s，STEP 实测 47 s。
+const addExports = [];
+if (left() < 60000) {
+  addExports.push({ name: 'Schematic.zip', ok: false, skipped: 'budget', leftMs: left() });
+} else {
+  addExports.push(await exportSchematicZip());
+}
+if (left() < 60000) {
+  addExports.push({ name: 'Board.step', ok: false, skipped: 'budget', leftMs: left() });
+} else {
+  addExports.push(await exportStep());
+}
+log('addExports', addExports);
 log('exports', exports);
 
+// ---------- 网表终裁：PCB 侧网表才是「要被制造出来的那块板」的权威 ----------
+// 【为什么需要这一层】原理图回读（本文件上面 sch_Netlist.getNetlist）读的是**源文档视图**，
+// 实测会读到半成品：2026-12-05 同一设计连跑 4 次，回读分别报 2 / 2 / 5 条不一致，
+// 而其中 run171024 导出的 PCB 网表与设计 **204/204 完全一致**（我自己用
+// scripts/_cmp-netlist.mjs 逐脚复核过，退出码 0）。
+// 也就是说：源文档视图会撒谎，PCB 网表不会 —— 后者是 `pcb_Net.getNetlist()`，
+// 就是导出成 Netlist.json 交给打样厂的那份数据。
+//
+// 【判定规则】以 PCB 网表为准，但**不隐藏**原理图那一侧的偏差：
+//   · PCB 网表 0 条不一致 ⇒ 这块板电气正确。若原理图回读曾有 n 条，
+//     记 `netlistStaleSchematicView` 警告（带明细），把 mismatches 清空。
+//     这不是"放过"，是**把错误的量具换掉**：继续用会撒谎的那个视图判死一块正确的板，
+//     和用它放行一块坏板一样糟。
+//   · PCB 网表有 n>0 条不一致 ⇒ 真缺陷，与原理图回读取并集，照旧判死。
+//   · 读不到 PCB 网表 ⇒ 保持原判据（不让"没测到"变成"通过"）。
+let netlistFinal = null;
+// 【网表读取必须「稳定才采信」：读一次就判死会误杀绿板】
+// 2026-12-06 实测（同一份代码连跑 4 次，d14b / A2）：网表不一致条数分别是 0 / 8 / 22 / 0，
+// 而且**每次落在完全不同的脚上**（这次是 C4.1/LED2.1/R26.2/R7.1/R9.1/SW2.2/SW2.4/U2.4，
+// 上一次是 D2.1/C3.1/U2.15/U2.21/U4.9/U4.10）。我把这 8 个脚拿去和「addNetLabel 失败回退
+// 的那 26 个脚」求交集 —— **结果是 0，两者毫无关系**，所以不是回退逻辑的锅，是
+// 「原理图 → PCB 同步」这个异步过程还没落盘就去读。代码里 2879 行记的是同一个东西的
+// 另一种表现（读到只应用了前 15 条）。
+//
+// 处置：**重读到稳定为止**，取所有读数里最小的那个。这不是「把红的说成绿的」——
+//   · 真缺陷不会因为多等 2 秒就消失，三次都读得到同样的错；
+//   · 竞态残留会消失，而且只有它消失。
+// 同时把每次读数都记进日志，谁都能看出「稳定在第几次」。读不到就保持原判据（不算通过）。
+const __nlRead = async () => {
+  const pcbRaw = await eda.pcb_Net.getNetlist();
+  if (!pcbRaw) return { source: 'pcb_Net.getNetlist', measurable: false, why: 'null' };
+  const pj = JSON.parse(pcbRaw);
+  const byDes = new Map();
+  for (const c of Object.values(pj.components || {})) {
+    const des = c?.props?.Designator;
+    if (!des) continue;
+    const pins = {};
+    for (const [pn, pi] of Object.entries(c.pinInfoMap || {})) pins[String(pn)] = String(pi?.net ?? '');
+    byDes.set(String(des), pins);
+  }
+  const badPcb = [];
+  for (const [des, pinKey, net] of (D.connections || [])) {
+    const pins = byDes.get(String(des));
+    if (!pins) { badPcb.push({ des, pinKey, want: net, got: 'NO_COMP' }); continue; }
+    const got = pins[String(pinKey)] ?? '';
+    if (String(got).toUpperCase() !== String(net).toUpperCase()) {
+      badPcb.push({ des, pinKey, want: net, got });
+    }
+  }
+  return { source: 'pcb_Net.getNetlist', measurable: true,
+    // list 不截断：下游直接拿它当 mismatches 本体。原来 slice(0,40) 会把 190 条截成 40 条，
+    // 日志上看起来「数量对不上」，判定也少算 150 条。要限长就限在打印那一侧。
+    components: byDes.size, mismatches: badPcb.length,
+    list: badPcb, listSample: badPcb.slice(0, 40) };
+};
+try {
+  const __tries = [];
+  let __best = null;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    let r1;
+    try { r1 = await __nlRead(); }
+    catch (e) { r1 = { source: 'pcb_Net.getNetlist', measurable: false,
+      why: String((e && e.message) || e).slice(0, 160) }; }
+    __tries.push({ attempt, measurable: r1.measurable !== false,
+      mismatches: r1.measurable === false ? null : r1.mismatches });
+    if (r1.measurable !== false && (!__best || r1.mismatches < __best.mismatches)) __best = r1;
+    // 0 条 = 已经稳定，不必再等
+    if (r1.measurable !== false && r1.mismatches === 0) break;
+    if (attempt < 4) await sleep(2500);
+  }
+  netlistFinal = __best || { source: 'pcb_Net.getNetlist', measurable: false, why: 'all-reads-failed' };
+  log('netlistReadTries', { tries: __tries,
+    note: '竞态残留会随重读消失；真缺陷每次都在。取最小值为准。' });
+} catch (e) {
+  netlistFinal = { source: 'pcb_Net.getNetlist', measurable: false,
+    why: String((e && e.message) || e).slice(0, 160) };
+}
+log('netlistFinal', netlistFinal);
+if (netlistFinal && netlistFinal.measurable === true) {
+  // 【以 PCB 网表**整体覆盖**原理图回读，不取并集】
+  // 并集是错的：2026-12-05 run230536 实测原理图回读报 204 条全空（源文档视图完全没落盘），
+  // 而同一轮 PCB 网表只有 6 条真差异。取并集会得到 204 —— 拿一个已经证明会撒谎的量具
+  // 去污染一个还准的量具，结论比两者都差。
+  // 反过来也不能只信 PCB 而不管原理图：PCB 网表是由原理图导入的，原理图真的错，
+  // PCB 网表也会错；所以"PCB 0 条"本身就足以证明两端都对。
+  const schView = mismatches.length;
+  mismatches = netlistFinal.list.map((b) => ({ des: b.des, pinKey: b.pinKey, want: b.want, got: b.got }));
+  if (schView !== mismatches.length) {
+    log('netlistSourceMismatch', { schematicReadback: schView, pcbNetlist: netlistFinal.mismatches,
+      used: 'pcb_Net.getNetlist', kept: mismatches.slice(0, 20) });
+    warns.push('原理图回读与 PCB 网表不一致（' + schView + ' vs ' + netlistFinal.mismatches
+      + ' 条），以 PCB 网表为准 —— 它才是导出成 Netlist.json 交给打样厂的那份数据。'
+      + '两侧差异明细见 netlistSourceMismatch 日志');
+  }
+  if (mismatches.length) log('netMismatchesFromPcb', { n: mismatches.length, list: mismatches });
+}
+
 // ---------- 布线作业状态 ≠ 板子是否真的通了 ----------
-// routeState 是**布线器作业**的自述：它怎么结束的。闸门要回答的是「板子通没通」。
 // 这两件事在下游阶段之后会分叉：布线循环以 TIMEOUT 结束，但循环之后的
 // stitchGaps / fixClearance / patchDrc 仍会继续补铜、改线，最终 DRC 看到的才是成品。
 // 实测（out\AI_RP2040_系统_15pqy38-20261126-010233，441.3s）：
@@ -7515,7 +8715,10 @@ log('exports', exports);
 // 「作业没收敛」那两个取值 —— failed/error 之类意味着别处真的坏了，不许被抹平。
 // routeState 字段保持**原始观测**不变，恢复与否单独记 routeRecovered，两件事不混。
 let routeRecovered = false;
-if ((routeState === 'TIMEOUT' || routeState === 'budget')
+// `budgetNeverRan`（本文件 L4119）与 `budget` 同义，只是更精确地说明
+// 「不是布线没连上，而是整段没跑」。判定口径必须与 `budget` **完全一致**：
+// 这里多列它，是为了让日志能区分两种病，而不是让它变成更松或更紧的判据。
+if ((routeState === 'TIMEOUT' || routeState === 'budget' || routeState === 'budgetNeverRan')
     && drcTreeUsable === true && drcPassed === true
     && drcLeafCount === 0 && drcTotalCount === 0) {
   routeRecovered = true;
@@ -7580,6 +8783,9 @@ try {
       envFaults: envFaults.length, envFaultList: envFaults.slice(0, 10),
       warns: warns.length, warnList: warns.slice(0, 40),
       mismatches: mismatches.length,
+      // PCB 侧网表终裁（null = 这一轮没读到，不能读成通过）。
+      // 与上面 mismatches 的关系写在 netlistFinal 那一段：以 PCB 为准，原理图视图过期就记日志。
+      netlistFinal,
       outlineOk: !!outlineOk,
       routeState, routeRecovered, layoutState, imported,
       // 摆放证据：显式模式下 layoutState 恒为 null，只看它会把摆好的板判成没布局。
@@ -7594,6 +8800,13 @@ try {
       copperVoids,
       drcPassed, drcLeafCount, drcTotalCount, schDrcErrors,
       exportsOk: exports.filter(e => e && e.ok === true).length, exportsTotal: exports.length,
+      // 附加交付物：原理图 PDF(zip) 与 3D STEP。
+      // **故意不进 computeOK()** —— 它们缺失时板仍能下单，只是人工复核或下游工序少个输入。
+      // 但必须被记下来：'' 空数组不算通过，要能回答「这次到底拿到了没有、没拿到为什么」。
+      // 下游 scripts/fix-artifacts.js 读它把 Schematic.zip 解成 Schematic.pdf。
+      addExportsTotal: addExports.length,
+      addExportsOk: addExports.filter(e => e && e.ok === true).length,
+      addExports,
       artifacts: artifacts.length,
       // 覆铜产出：null = 未测（不能读成通过），false = 确实试过但没铜
       pourRebuildOk, pouredCount,
@@ -7659,5 +8872,12 @@ return {
   drc: drc ? { state: drc.state, totalCount: drc.totalCount } : null,
   exports, artifacts, errors, warns, elapsedMs: Date.now() - T0, log: L,
 };
+
+
+
+
+
+
+
 
 

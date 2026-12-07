@@ -92,7 +92,7 @@
 ### 4.1 每句音频实测时长
 
 ```powershell
-cd D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\video
+cd <仓库根>\video
 ffprobe -v error -show_entries format=duration -of csv=p=0 public\voice_v11\s01.wav   # 以此类推 s01..s08
 ```
 
@@ -242,7 +242,7 @@ mean -27.6dB —— 能听到垫底，不抢人声。`PcbRealV10.jsx` 的 BGM �
 ## 6. 复现
 
 ```powershell
-cd D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\video
+cd <仓库根>\video
 $env:PATH="C:\ffmpeg\bin;F:\ANACONDA\1\Scripts;E:\APP\nodejs24;$env:PATH"
 $env:PYTHONIOENCODING='utf-8'
 

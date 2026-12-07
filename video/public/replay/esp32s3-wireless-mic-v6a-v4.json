@@ -1,0 +1,640 @@
+{
+  "schema": "pcb-auto.agent-replay/1",
+  "slug": "esp32s3-wireless-mic-v6a-v4",
+  "source": {
+    "run": "ESP32S3_Wireless_Mic_V6a_V4-20261129-173039",
+    "generatedAt": "2026-11-30T06:48:14.811Z",
+    "runGeneratedAt": "2026-11-29T09:35:04.893Z",
+    "framesDir": "out/frames/173039/1-smart-fit",
+    "inputs": [
+      {
+        "name": "_run.json",
+        "sha256": "6e0d820eac0b8081a3554a7e57ec58997c4806456c2cdb6106c65af48f6e3bc3"
+      },
+      {
+        "name": "_log.json",
+        "sha256": "317226ad2da29474299a48d325ebbb3525fbae95c8d69b1b7442e89d91f25e8b"
+      },
+      {
+        "name": "_design.snapshot.json",
+        "sha256": "50282ff392bc3d713517cbe7f695619e63a5a931c97d7f620e624ae94070eb7f"
+      },
+      {
+        "name": "Gerber.zip",
+        "sha256": "15699ee1762bac3a868e7f5a35464b38a585bafae6c4d7ff024ba1d1a8a69342"
+      },
+      {
+        "name": "BOM.xlsx",
+        "sha256": "6a2237695b24e52978e5b8edac8742ed1ee56c5a26679a2072ba87d86bf1827d"
+      },
+      {
+        "name": "PnP.csv",
+        "sha256": "24e71ac81bedb9d9312e84f9726174897ea03ac7dad2a2b87737d9a961cf7310"
+      },
+      {
+        "name": "Netlist.json",
+        "sha256": "0160561bbf20c0cac81b58e7b9a5f527938903a6bbcbb4985e51e35cbb838ec5"
+      },
+      {
+        "name": "TestPoints.xlsx",
+        "sha256": "a2ce795e67ce4b95c1dc7f96df773d0693f6533277cec7d18f982f617ee7ce60"
+      },
+      {
+        "name": "Board.pdf",
+        "sha256": "6fe636c8cb5e797558994b630c4a13f2feaae1b5e639a8b4317d783ef3e600dc"
+      }
+    ]
+  },
+  "idea": {
+    "text": "ESP32-S3 无线麦克风：I2S 数字麦克风拾音、MAX98357A I2S 功放推扬声器、三颗功能键（PTT 按住说话 + 两个自定义）、MPU6050 六轴姿态可用于「点头/挥手」自定义手势、Type-C 供电与原生 USB 烧录。"
+  },
+  "design": {
+    "name": "ESP32S3_Wireless_Mic_V6a_V4",
+    "friendly": "ESP32-S3 无线麦克风 V6a（USB 供电版：修电源旁路、I2C 上拉、USB ESD、LED、按键）"
+  },
+  "phases": [
+    {
+      "index": 0,
+      "name": "resolveParts",
+      "startMs": 0,
+      "durationMs": 319,
+      "atMs": 319,
+      "rawPhaseMs": 5
+    },
+    {
+      "index": 1,
+      "name": "createProject",
+      "startMs": 319,
+      "durationMs": 3036,
+      "atMs": 3355,
+      "rawPhaseMs": 319
+    },
+    {
+      "index": 2,
+      "name": "createBoard",
+      "startMs": 3355,
+      "durationMs": 63179,
+      "atMs": 66534,
+      "rawPhaseMs": 3355
+    },
+    {
+      "index": 3,
+      "name": "placeParts",
+      "startMs": 66534,
+      "durationMs": 13170,
+      "atMs": 79704,
+      "rawPhaseMs": 66534
+    },
+    {
+      "index": 4,
+      "name": "connect",
+      "startMs": 79704,
+      "durationMs": 6400,
+      "atMs": 86104,
+      "rawPhaseMs": 79704
+    },
+    {
+      "index": 5,
+      "name": "netlistCheck",
+      "startMs": 86104,
+      "durationMs": 2777,
+      "atMs": 88881,
+      "rawPhaseMs": 86104
+    },
+    {
+      "index": 6,
+      "name": "pcbImport",
+      "startMs": 88881,
+      "durationMs": 12928,
+      "atMs": 101809,
+      "rawPhaseMs": 88881
+    },
+    {
+      "index": 7,
+      "name": "autoLayout",
+      "startMs": 101809,
+      "durationMs": 4008,
+      "atMs": 105817,
+      "rawPhaseMs": 101809
+    },
+    {
+      "index": 8,
+      "name": "preVia",
+      "startMs": 105817,
+      "durationMs": 1021,
+      "atMs": 106838,
+      "rawPhaseMs": 105817
+    },
+    {
+      "index": 9,
+      "name": "copperPour",
+      "startMs": 106838,
+      "durationMs": 7200,
+      "atMs": 114038,
+      "rawPhaseMs": 106838
+    },
+    {
+      "index": 10,
+      "name": "autoRouting",
+      "startMs": 114038,
+      "durationMs": 92234,
+      "atMs": 206272,
+      "rawPhaseMs": 114038
+    },
+    {
+      "index": 11,
+      "name": "snapEnds",
+      "startMs": 206272,
+      "durationMs": 12634,
+      "atMs": 218906,
+      "rawPhaseMs": 206272
+    },
+    {
+      "index": 12,
+      "name": "stitchGaps",
+      "startMs": 218906,
+      "durationMs": 7897,
+      "atMs": 226803,
+      "rawPhaseMs": 218906
+    },
+    {
+      "index": 13,
+      "name": "fixClearance",
+      "startMs": 226803,
+      "durationMs": 9755,
+      "atMs": 236558,
+      "rawPhaseMs": 226803
+    },
+    {
+      "index": 14,
+      "name": "patchDrc",
+      "startMs": 236558,
+      "durationMs": 3901,
+      "atMs": 240459,
+      "rawPhaseMs": 236558
+    },
+    {
+      "index": 15,
+      "name": "drc",
+      "startMs": 240459,
+      "durationMs": 18308,
+      "atMs": 258767,
+      "rawPhaseMs": 240459
+    },
+    {
+      "index": 16,
+      "name": "export",
+      "startMs": 258767,
+      "durationMs": 3477,
+      "atMs": 262244,
+      "rawPhaseMs": 258767
+    }
+  ],
+  "frames": [
+    {
+      "index": 0,
+      "file": "0000-sch-wired.png",
+      "path": "replay/frames/0000-sch-wired.png",
+      "caption": "SCH WIRED",
+      "width": 1000,
+      "height": 410,
+      "bytes": 124686,
+      "sha256": "4d1aa7136a73f2966a98415a02675af6beece56d0ca5078a13fbe5e96427da15"
+    },
+    {
+      "index": 1,
+      "file": "0001-pcb-imported.png",
+      "path": "replay/frames/0001-pcb-imported.png",
+      "caption": "PCB IMPORTED",
+      "width": 737,
+      "height": 434,
+      "bytes": 87574,
+      "sha256": "571d9c99fe0cdba79a18f7d0be5016f942189fb5a579661271fb3d93151d7259"
+    },
+    {
+      "index": 2,
+      "file": "0002-pcb-layout.png",
+      "path": "replay/frames/0002-pcb-layout.png",
+      "caption": "PCB LAYOUT",
+      "width": 737,
+      "height": 434,
+      "bytes": 72324,
+      "sha256": "4fb0b6b4797aa00552804887693018611028f27d33a3090b89acda6db514878c"
+    },
+    {
+      "index": 3,
+      "file": "0003-pcb-pour.png",
+      "path": "replay/frames/0003-pcb-pour.png",
+      "caption": "PCB POUR",
+      "width": 737,
+      "height": 434,
+      "bytes": 74739,
+      "sha256": "6036064062fbe4c9ec78fc42d4cb4b42088c17432d018a58b953f4d9d2214db5"
+    },
+    {
+      "index": 4,
+      "file": "0004-route2-t6s.png",
+      "path": "replay/frames/0004-route2-t6s.png",
+      "caption": "ROUTE2 T6S",
+      "width": 737,
+      "height": 434,
+      "bytes": 72292,
+      "sha256": "70a1ac01ce188f460ea38f8f9ce66368245eb826d872304b0015daf00d2ac98c"
+    },
+    {
+      "index": 5,
+      "file": "0005-route2-t13s.png",
+      "path": "replay/frames/0005-route2-t13s.png",
+      "caption": "ROUTE2 T13S",
+      "width": 737,
+      "height": 434,
+      "bytes": 72292,
+      "sha256": "70a1ac01ce188f460ea38f8f9ce66368245eb826d872304b0015daf00d2ac98c"
+    },
+    {
+      "index": 6,
+      "file": "0006-route2-t21s.png",
+      "path": "replay/frames/0006-route2-t21s.png",
+      "caption": "ROUTE2 T21S",
+      "width": 737,
+      "height": 434,
+      "bytes": 72292,
+      "sha256": "70a1ac01ce188f460ea38f8f9ce66368245eb826d872304b0015daf00d2ac98c"
+    },
+    {
+      "index": 7,
+      "file": "0007-route2-t29s.png",
+      "path": "replay/frames/0007-route2-t29s.png",
+      "caption": "ROUTE2 T29S",
+      "width": 737,
+      "height": 434,
+      "bytes": 72292,
+      "sha256": "70a1ac01ce188f460ea38f8f9ce66368245eb826d872304b0015daf00d2ac98c"
+    },
+    {
+      "index": 8,
+      "file": "0008-route2-t6s.png",
+      "path": "replay/frames/0008-route2-t6s.png",
+      "caption": "ROUTE2 T6S",
+      "width": 737,
+      "height": 434,
+      "bytes": 85753,
+      "sha256": "861c1428a79f0daf64589717e7db125f8ffeb17d113de642fe5c441b6020a32a"
+    },
+    {
+      "index": 9,
+      "file": "0009-route2-t14s.png",
+      "path": "replay/frames/0009-route2-t14s.png",
+      "caption": "ROUTE2 T14S",
+      "width": 737,
+      "height": 434,
+      "bytes": 85753,
+      "sha256": "861c1428a79f0daf64589717e7db125f8ffeb17d113de642fe5c441b6020a32a"
+    },
+    {
+      "index": 10,
+      "file": "0010-pcb-routed.png",
+      "path": "replay/frames/0010-pcb-routed.png",
+      "caption": "PCB ROUTED",
+      "width": 737,
+      "height": 434,
+      "bytes": 71679,
+      "sha256": "4a2d088218f763653d32fc3c9168cee501cec553f1bd0912a5b69f93f8f09d42"
+    },
+    {
+      "index": 11,
+      "file": "0011-pcb-bottom.png",
+      "path": "replay/frames/0011-pcb-bottom.png",
+      "caption": "PCB BOTTOM",
+      "width": 737,
+      "height": 434,
+      "bytes": 62992,
+      "sha256": "7700753aef8069c64319ea7d35dbe5d004b8a492e10f586dded60469e02352c6"
+    },
+    {
+      "index": 12,
+      "file": "0012-pcb-stitched.png",
+      "path": "replay/frames/0012-pcb-stitched.png",
+      "caption": "PCB STITCHED",
+      "width": 737,
+      "height": 434,
+      "bytes": 72164,
+      "sha256": "2bf2ef712f3a527fdce1bdd61d87b6980371eb0a85b56e3035209ad3fa04c7a0"
+    },
+    {
+      "index": 13,
+      "file": "0013-pcb-clearance.png",
+      "path": "replay/frames/0013-pcb-clearance.png",
+      "caption": "PCB CLEARANCE",
+      "width": 737,
+      "height": 434,
+      "bytes": 72194,
+      "sha256": "a7fc09859c2368be33266dd896f5f1f83090340591432956bc3fba083b398789"
+    },
+    {
+      "index": 14,
+      "file": "0014-pcb-patched.png",
+      "path": "replay/frames/0014-pcb-patched.png",
+      "caption": "PCB PATCHED",
+      "width": 737,
+      "height": 434,
+      "bytes": 72194,
+      "sha256": "a7fc09859c2368be33266dd896f5f1f83090340591432956bc3fba083b398789"
+    },
+    {
+      "index": 15,
+      "file": "0015-pcb-drc.png",
+      "path": "replay/frames/0015-pcb-drc.png",
+      "caption": "PCB DRC",
+      "width": 737,
+      "height": 434,
+      "bytes": 72194,
+      "sha256": "a7fc09859c2368be33266dd896f5f1f83090340591432956bc3fba083b398789"
+    }
+  ],
+  "artifacts": [
+    {
+      "index": 0,
+      "name": "Gerber.zip",
+      "bytes": 122558,
+      "sha256": "15699ee1762bac3a868e7f5a35464b38a585bafae6c4d7ff024ba1d1a8a69342"
+    },
+    {
+      "index": 1,
+      "name": "BOM.xlsx",
+      "bytes": 8152,
+      "sha256": "6a2237695b24e52978e5b8edac8742ed1ee56c5a26679a2072ba87d86bf1827d"
+    },
+    {
+      "index": 2,
+      "name": "PnP.csv",
+      "bytes": 6189,
+      "sha256": "24e71ac81bedb9d9312e84f9726174897ea03ac7dad2a2b87737d9a961cf7310"
+    },
+    {
+      "index": 3,
+      "name": "Netlist.json",
+      "bytes": 85576,
+      "sha256": "0160561bbf20c0cac81b58e7b9a5f527938903a6bbcbb4985e51e35cbb838ec5"
+    },
+    {
+      "index": 4,
+      "name": "TestPoints.xlsx",
+      "bytes": 8532,
+      "sha256": "a2ce795e67ce4b95c1dc7f96df773d0693f6533277cec7d18f982f617ee7ce60"
+    },
+    {
+      "index": 5,
+      "name": "Board.pdf",
+      "bytes": 873548,
+      "sha256": "6fe636c8cb5e797558994b630c4a13f2feaae1b5e639a8b4317d783ef3e600dc"
+    }
+  ],
+  "facts": {
+    "components": 36,
+    "connections": 135,
+    "elapsedMs": 262244,
+    "elapsedHuman": "4m22s",
+    "drcPassed": true,
+    "drcLeafCount": 0,
+    "drcTotalCount": 0,
+    "exportsOk": 6,
+    "exportsTotal": 6,
+    "warnCount": 15,
+    "boardWidthMil": 1300,
+    "boardHeightMil": 3700,
+    "projectUuid": "83c7421290f5bc74d0914633b73e5a3569c0fdbdeafa3923076e418af350873f"
+  },
+  "timeline": {
+    "fps": 30,
+    "totalFrames": 720,
+    "segments": [
+      {
+        "id": "intro",
+        "fromFrame": 0,
+        "toFrame": 60
+      },
+      {
+        "id": "phases",
+        "fromFrame": 60,
+        "toFrame": 180
+      },
+      {
+        "id": "frames",
+        "fromFrame": 180,
+        "toFrame": 480
+      },
+      {
+        "id": "artifacts",
+        "fromFrame": 480,
+        "toFrame": 570
+      },
+      {
+        "id": "outro",
+        "fromFrame": 570,
+        "toFrame": 720
+      }
+    ],
+    "phaseBeats": [
+      {
+        "index": 0,
+        "fromFrame": 60,
+        "toFrame": 62
+      },
+      {
+        "index": 1,
+        "fromFrame": 62,
+        "toFrame": 64
+      },
+      {
+        "index": 2,
+        "fromFrame": 64,
+        "toFrame": 92
+      },
+      {
+        "index": 3,
+        "fromFrame": 92,
+        "toFrame": 98
+      },
+      {
+        "index": 4,
+        "fromFrame": 98,
+        "toFrame": 100
+      },
+      {
+        "index": 5,
+        "fromFrame": 100,
+        "toFrame": 102
+      },
+      {
+        "index": 6,
+        "fromFrame": 102,
+        "toFrame": 107
+      },
+      {
+        "index": 7,
+        "fromFrame": 107,
+        "toFrame": 109
+      },
+      {
+        "index": 8,
+        "fromFrame": 109,
+        "toFrame": 111
+      },
+      {
+        "index": 9,
+        "fromFrame": 111,
+        "toFrame": 114
+      },
+      {
+        "index": 10,
+        "fromFrame": 114,
+        "toFrame": 156
+      },
+      {
+        "index": 11,
+        "fromFrame": 156,
+        "toFrame": 161
+      },
+      {
+        "index": 12,
+        "fromFrame": 161,
+        "toFrame": 164
+      },
+      {
+        "index": 13,
+        "fromFrame": 164,
+        "toFrame": 168
+      },
+      {
+        "index": 14,
+        "fromFrame": 168,
+        "toFrame": 170
+      },
+      {
+        "index": 15,
+        "fromFrame": 170,
+        "toFrame": 178
+      },
+      {
+        "index": 16,
+        "fromFrame": 178,
+        "toFrame": 180
+      }
+    ],
+    "frameBeats": [
+      {
+        "index": 0,
+        "fromFrame": 180,
+        "toFrame": 199
+      },
+      {
+        "index": 1,
+        "fromFrame": 199,
+        "toFrame": 218
+      },
+      {
+        "index": 2,
+        "fromFrame": 218,
+        "toFrame": 237
+      },
+      {
+        "index": 3,
+        "fromFrame": 237,
+        "toFrame": 256
+      },
+      {
+        "index": 4,
+        "fromFrame": 256,
+        "toFrame": 275
+      },
+      {
+        "index": 5,
+        "fromFrame": 275,
+        "toFrame": 294
+      },
+      {
+        "index": 6,
+        "fromFrame": 294,
+        "toFrame": 313
+      },
+      {
+        "index": 7,
+        "fromFrame": 313,
+        "toFrame": 332
+      },
+      {
+        "index": 8,
+        "fromFrame": 332,
+        "toFrame": 351
+      },
+      {
+        "index": 9,
+        "fromFrame": 351,
+        "toFrame": 370
+      },
+      {
+        "index": 10,
+        "fromFrame": 370,
+        "toFrame": 389
+      },
+      {
+        "index": 11,
+        "fromFrame": 389,
+        "toFrame": 408
+      },
+      {
+        "index": 12,
+        "fromFrame": 408,
+        "toFrame": 426
+      },
+      {
+        "index": 13,
+        "fromFrame": 426,
+        "toFrame": 444
+      },
+      {
+        "index": 14,
+        "fromFrame": 444,
+        "toFrame": 462
+      },
+      {
+        "index": 15,
+        "fromFrame": 462,
+        "toFrame": 480
+      }
+    ],
+    "artifactBeats": [
+      {
+        "index": 0,
+        "fromFrame": 480,
+        "toFrame": 495
+      },
+      {
+        "index": 1,
+        "fromFrame": 495,
+        "toFrame": 510
+      },
+      {
+        "index": 2,
+        "fromFrame": 510,
+        "toFrame": 525
+      },
+      {
+        "index": 3,
+        "fromFrame": 525,
+        "toFrame": 540
+      },
+      {
+        "index": 4,
+        "fromFrame": 540,
+        "toFrame": 555
+      },
+      {
+        "index": 5,
+        "fromFrame": 555,
+        "toFrame": 570
+      }
+    ]
+  }
+}

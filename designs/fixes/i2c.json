@@ -1,0 +1,45 @@
+{
+  "area": "i2c",
+  "summary": "U5 是裸 MPU-6050 die（QFN-24 4x4，LCSC/EasyEDA 官方库记录 Manufacturer=null、无 datasheet），板上 I2C_SCL/I2C_SDA 各只有 2 个引脚、全板无任何上拉，而 ESP32-S3 内部 45 kΩ 上拉在 400 kHz 下上升时间超标 2.7 倍、且复位后默认关闭，因此必须外挂两颗 10 kΩ（C25804，BOM 已有）上拉到 3V3，放在 U5 一侧。",
+  "add": [
+    {
+      "des": "R6",
+      "lcsc": "C25804",
+      "value": "10k",
+      "pins": {
+        "1": "3V3",
+        "2": "I2C_SCL"
+      }
+    },
+    {
+      "des": "R7",
+      "lcsc": "C25804",
+      "value": "10k",
+      "pins": {
+        "1": "3V3",
+        "2": "I2C_SDA"
+      }
+    }
+  ],
+  "change": [],
+  "placementNotes": [
+    "每网一颗：R6→I2C_SCL、R7→I2C_SDA，各 10k 到 3V3。不要两条线共用一颗，也不要在 U1 端再并一组（除非以后加 I2C 连接器/OLED，届时并联后约 3.3~5 kΩ 仍安全）。",
+    "放在 U5（MPU-6050，中心 (650,-1720)）一侧，两脚到 U5 的 SCL(23)/SDA(24) 焊盘 <=150 mil；U5 东侧已占（C4 在 (830,-1720)、C6 在 (830,-1600)），西侧 C7 距 U5 边缘仅 76 mil，实际可用空位在 IMU 带内 U5 的北/南侧空隙（y 约 -1600~-1550 或 -1900~-1850，需 5 mil 网格避障搜索确认，不要手填坐标）。",
+    "3V3 端就接近 U5 的本地 3V3 铜皮（C4/C5 那片 3V3 岛），不要从 U1 的 3V3 引脚拉长线；这两颗件都不接 GND（一脚 3V3、一脚信号），不要给它们接 GND。",
+    "不要放在 U1（ESP32-S3，(650,-3316)）那端：模组天线朝 -Y 悬出板边，y∈[-3700,-3690] 是禁布带（_antennaKeepout），U1 焊盘区到板边只剩约 10 mil 缝，没有位置且会碰天线净空；U1 上方的 PWR 带（U2/C2/C3/C8/C10）也已塞满。",
+    "新增 R6/R7 不得挤占 C6/C7：C7（IMU_CPOUT 2.2nF）现距 U5 76 mil（审计阈值 100 mil）、C6（IMU_REGOUT 100nF）26 mil（阈值 150 mil），布局后必须保持；R6/R7 不得压在 IMU_CPOUT/IMU_REGOUT/IMU_INT 网络上。",
+    "SDA/SCL 从 U5 到 U1 尽量同层少换层；I2C 不是差分对，不需要等长/包地，但不要与 SPK_P/SPK_N 平行长走。上拉位置对上升时间是二阶影响（集总 Cb 决定 tr），放 U5 端主要是为了不碰天线净空、且末端接上拉。",
+    "落地方式：在设计 JSON 的 components 加 R6/R7、connections 加 3V3/I2C_SCL、3V3/I2C_SDA，并在 _placement 给出坐标后重跑流水线；本补丁不改设计 JSON，也不重跑 run-all。"
+  ],
+  "risks": [
+    "本补丁的前提是 C2912107 = 裸 MPU-6050 die。证据是 LCSC/EasyEDA 官方库记录（title MPU6050-YJLTY、Manufacturer=null、package QFN-24_L4.0-W4.0-P0.50-BL-EP2.7、引脚名/号与原厂 datasheet 逐脚一致）+ 本仓构建日志 resolvedParts（mfr=\"\"、datasheet=\"\"、footprint=QFN-24-EP(4x4)）。该料无 datasheet、LCSC 记录 Manufacturer 与 JLCPCB 页面标注（TDK InvenSense）相互矛盾，投产前必须实物/原厂确认。",
+    "总线速度设计文件未声明（busSpeedAssumption=unknown）。10k 按 400 kHz Fast-mode 选：Cb≈21.2 pF 时 tr≈180 ns，为 300 ns 限值的 60%；100 kHz 下只占 18%。若固件只跑 100 kHz，10k 余量更大，无风险。",
+    "10k 的 400 kHz 上限对应 Cb≈35.4 pF，换算走线预算约 21.4 pF（约 181 mm 的 3 pF/in 走线）；本板最长边 94 mm，正常布线到不了。但若以后在总线上加器件或用长排线引出板外，10k 会不够，应改 4.7k（_catalog.json 无 4.7k，需另验料号，本次未验证故不给 LCSC 编码）。",
+    "ESP32-S3 内部弱上拉：datasheet v2.2 Table 5-4 只给 RPU=45 kΩ typ，Min/Max 均为“—”（无保证值）；Table 2-1 显示 GPIO8 在复位前/后都没有 WPU，GPIO9 复位后只有 IE，即内部上拉默认关闭、必须固件显式打开。所以“固件里开内部上拉”不能当板级保证，本补丁正是去掉这个固件依赖。",
+    "若固件仍打开内部上拉，与外部 10k 并联为 8.18 kΩ，tr≈147 ns、低电平电流 0.35 mA/线，无害；但不要因此认为外部 10k 可以省。",
+    "ESP32-S3 GPIO8/GPIO9 在上电期间各有约 60 µs 低电平毛刺（datasheet v2.2 Table 2-2）。加不加外部上拉都改变不了；MPU 侧只会看到不满足 START/STOP 定义的短暂低电平，理论上不会误锁总线，但未实测。",
+    "IMU_INT 是 MPU-6050 的 INT 脚（totem-pole 或 open-drain 可选），本板按推挽默认接 U1.18(GPIO10)，不需要上拉；若固件把它配成 open-drain 中断输出，需要另加一颗 10k 上拉到 3V3（本补丁不含）。",
+    "本补丁未解决、也不涉及：U5 的 AD0 已接 GND（地址 0x68，与网表一致，无风险）；I2C 总线上没有 ESD/TVS，板内短总线不需要，若以后把 SDA/SCL 引到连接器则需另加。"
+  ],
+  "busSpeedAssumption": "unknown"
+}

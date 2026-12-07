@@ -257,6 +257,51 @@ else {
     Add-Result 'artifact-consistency' 'FAIL' '缺少脚本'
 }
 
+# ---------- 2.5 想法 -> 板上 核对（brief-check） ----------
+# 这一节回答的问题，前面每一节都不回答：
+#   1) 产物目录内文件自洽       -> 「这堆文件互相矛盾吗」
+#   2) DRC / fabcheck           -> 「这块板做得出来 / 能下单吗」
+#   3) 本节                      -> 「这块板是不是用户当初要的那块」
+# 前三者可以全绿而板是错的。实测（2026-12-05）：`out/RP2040_Minimal-20261126-063249`
+# 的想法写着「BOOT 按键」，板上一个开关都没有 —— 别的闸门全绿。
+# 这一节还顺带查「创作源 designs/*.json 与交付网表是否被静默换料」
+# （实测 6 个 run 出现 C7 C3850164→C1651、值 2.2nF→2.2pF）。
+Write-Host ''
+Write-Host '  2.5) 想法 → 板上 核对'
+$bcGate = Join-Path $Root 'test\brief-check.mjs'
+if (-not (Test-Path $bcGate)) {
+    Add-Result 'brief-check(闸门自证)' 'FAIL' '缺少 test\brief-check.mjs'
+}
+elseif (-not $HasNode) {
+    Add-Result 'brief-check(闸门自证)' 'NOSAMPLE' '这台机器上没有 node，这一步没跑成（不是判据没过）'
+}
+else {
+    # 先跑闸门自证：它证明「闸门会红」+「共享模块没改掉编译行为」+「测不了给 2」。
+    # 不先跑这一步，下面那批目录判据的绿是不值钱的 —— 一个不会红的闸门说 PASS 没有信息量。
+    $t = Invoke-Step 'brief-check(闸门自证)' $Node @($bcGate) ''
+    if ($t) {
+        $sum = ($t -split "`n" | Where-Object { $_ -match '结论:' } | Select-Object -Last 1)
+        if ($sum) { Add-Result '闸门自证结论' 'INFO' $sum.Trim() }
+    }
+
+    # 再对真实语料跑：只统计退出码分布，不做「通过率」——
+    # 通过率需要一个稳定的分母，而 out\ 会被 cleanup.ps1 自动清理（保留最新 40 + 每设计 1 个），
+    # 分母随时刻变。所以这里只报「此刻有多少个目录、各自的判定计数」，
+    # 并明确写出分母与时刻，符合 AGENTS.md「不许写没有分母的数字」。
+    $bcScan = Join-Path $Root 'out\_probe\brief-scan.mjs'
+    if (Test-Path $bcScan) {
+        $t2 = Invoke-Step 'brief-check(语料扫描)' $Node @($bcScan, '--settle', '180') ''
+        if ($t2) {
+            foreach ($ln in ($t2 -split "`n")) {
+                if ($ln -match '^(分母|  [012]|换料|值冲突|时刻)') { Add-Result 'brief-check 读数' 'INFO' $ln.Trim() }
+            }
+        }
+    }
+    else {
+        Add-Result 'brief-check(语料扫描)' 'NOSAMPLE' '缺少 out\_probe\brief-scan.mjs（闸门自证已跑，但语料读数没跑）'
+    }
+}
+
 # ---------- 3. 成片 ----------
 Write-Host ''
 Write-Host '  3) 成片（ffprobe 实测，不看自述）'

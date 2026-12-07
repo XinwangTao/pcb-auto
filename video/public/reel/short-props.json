@@ -1,0 +1,93 @@
+{
+  "segments": [
+    {
+      "file": "reel/3d/open/f0000.png",
+      "dur": 342,
+      "kind": "image-sequence"
+    },
+    {
+      "file": "reel/seg/eda.mp4",
+      "dur": 367,
+      "kind": "video"
+    },
+    {
+      "file": "reel/seg/sim.mp4",
+      "dur": 688,
+      "kind": "video"
+    },
+    {
+      "file": "reel/seg/sw.mp4",
+      "dur": 295,
+      "kind": "video",
+      "inScrim": 60
+    }
+  ],
+  "board": {
+    "name": "ESP32S3 Wireless Mic V5",
+    "slug": "esp32s3-wireless-mic-v5",
+    "sourceRun": "ESP32S3_Wireless_Mic_V5-20261130-094908",
+    "generatedAt": "2026-11-30T07:11:05.907Z",
+    "bbox": [
+      0,
+      -93.98,
+      33.02,
+      0
+    ],
+    "widthMm": 33.02,
+    "heightMm": 93.98,
+    "layerCount": 2,
+    "drillCount": 101,
+    "netCount": 66,
+    "routedNetCount": 27,
+    "componentCount": 28,
+    "trackLengthMm": 1577.275,
+    "attribution": {
+      "attributedPct": 100,
+      "ambiguousPct": 0,
+      "trackCount": 538,
+      "viaCount": 101
+    },
+    "facts": {
+      "drcPassed": true,
+      "drcLeaves": 0,
+      "exportsOk": 6,
+      "elapsedSec": 246,
+      "connections": 115,
+      "idea": "ESP32-S3 无线麦克风：I2S 数字麦克风拾音、MAX98357A I2S 功放推扬声器、三颗功能键（PTT 按住说话 + 两个自定义）、MPU6050 六轴姿态可用于「点头/挥手」自定义手势、Type-C 供电与原生 USB 烧录。"
+    }
+  },
+  "plan": [
+    {
+      "name": "open",
+      "kind": "image-sequence",
+      "file": "reel/3d/open/f0000.png",
+      "frames": 342,
+      "note": "开场 3D 转场（PCB 点亮→检视→EDA 3D→外壳三件→装配半透明）"
+    },
+    {
+      "name": "eda",
+      "kind": "video",
+      "file": "reel/seg/eda.mp4",
+      "frames": 367,
+      "seconds": 12.233,
+      "note": "AI 操控嘉立创 EDA 画 PCB（真实画布运动）"
+    },
+    {
+      "name": "sim",
+      "kind": "video",
+      "file": "reel/seg/sim.mp4",
+      "frames": 688,
+      "seconds": 22.933,
+      "note": "嵌入式仿真前三个命令（开灯/关灯/开始）"
+    },
+    {
+      "name": "sw",
+      "kind": "video",
+      "file": "reel/seg/sw.mp4",
+      "frames": 295,
+      "seconds": 9.833,
+      "note": "AI 操控 SolidWorks 建模（去冻结帧+加速）",
+      "inScrim": 60
+    }
+  ]
+}

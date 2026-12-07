@@ -132,13 +132,17 @@ for (const rel of ['package.json', 'plugin/package.json', 'plugin/locale/en.json
 
 console.log('\n\x1b[1m4 · CLI 契约\x1b[0m')
 
-check('pcb list 退出 0 且列出 6 个操作', () => {
+// 【别在这里记数】操作条数会随版本变（AGENTS.md「文件数别记：它会变」同一道理）。
+// 这里断言的是「集合至少覆盖这些名字」+「条数 = 契约清单的长度」，两个都从常量读。
+const SMOKE_OPS = ['idea-to-design', 'build', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor']
+
+check('pcb list 退出 0 且列出契约里的操作', () => {
   const r = run([join(ROOT, 'cli', 'pcb.mjs'), 'list'])
   assert(r.code === 0, `exit ${r.code}\n${r.stderr}`)
-  for (const op of ['idea-to-design', 'build', 'fabcheck', 'census', 'verify', 'doctor']) {
+  for (const op of SMOKE_OPS) {
     assert(r.stdout.includes(op), `输出里没有 ${op}`)
   }
-  return '6 个操作'
+  return `${SMOKE_OPS.length} 个操作`
 })
 
 check('pcb list 的 stdout 是合法 JSON', () => {
@@ -146,7 +150,7 @@ check('pcb list 的 stdout 是合法 JSON', () => {
   const j = JSON.parse(r.stdout)
   const ops = Array.isArray(j) ? j : (j.ops ?? j.operations)
   assert(Array.isArray(ops), '没找到操作数组')
-  assert(ops.length === 6, `期望 6 个，得到 ${ops.length}`)
+  assert(ops.length === SMOKE_OPS.length, `期望 ${SMOKE_OPS.length} 个，得到 ${ops.length}`)
   return `${ops.length} 个`
 })
 
@@ -249,10 +253,10 @@ const full = mcpSession([
 
 const byId = Object.fromEntries(full.replies.filter((r) => r.id != null).map((r) => [r.id, r]))
 
-check('tools/list 返回 6 个工具且名字带 pcb_ 前缀', () => {
+check('tools/list 返回的工具数等于契约条数且名字带 pcb_ 前缀', () => {
   const tools = byId[2]?.result?.tools
   assert(Array.isArray(tools), '没有 tools 数组')
-  assert(tools.length === 6, `期望 6 个，得到 ${tools.length}`)
+  assert(tools.length === SMOKE_OPS.length, `期望 ${SMOKE_OPS.length} 个，得到 ${tools.length}`)
   for (const t of tools) assert(t.name.startsWith('pcb_'), `工具名没有 pcb_ 前缀：${t.name}`)
   return tools.map((t) => t.name).join(' ')
 })

@@ -1,0 +1,63 @@
+{
+  "schema": "pcb-auto.run-receipt/1",
+  "provenance": {
+    "runDir": "out/ESP32S3_Wireless_Mic_V6a_V4-20261129-173039",
+    "runJsonSha12": "6e0d820eac0b",
+    "independentGatesSha12": "b901271ded4d",
+    "gerberSha12": "15699ee1762b",
+    "reelJson": "video/public/reel/esp32s3-wireless-mic-v6a-v4.json",
+    "extractedAt": "2026-11-30T10:57:39.306Z"
+  },
+  "idea": {
+    "text": "ESP32-S3 无线麦克风：I2S 数字麦克风拾音、MAX98357A I2S 功放推扬声器、三颗功能键（PTT 按住说话 + 两个自定义）、MPU6050 六轴姿态可用于「点头/挥手」自定义手势、Type-C 供电与原生 USB 烧录。",
+    "chars": 120,
+    "lang": "zh-CN"
+  },
+  "design": {
+    "name": "ESP32S3_Wireless_Mic_V6a_V4",
+    "boardMm": {
+      "w": 33.02,
+      "h": 93.98
+    }
+  },
+  "run": {
+    "elapsedMs": 262244,
+    "elapsedClock": "4:22",
+    "components": 36,
+    "connections": 135,
+    "errors": 0,
+    "warns": 15,
+    "routeState": "completed",
+    "generatedAt": "2026-11-29T09:35:04.893Z"
+  },
+  "gates": {
+    "total": 6,
+    "passed": 6,
+    "notes": 1,
+    "names": [
+      "pipelineSelfOk",
+      "verifyArtifacts",
+      "drcIndependent",
+      "fabcheck",
+      "artifactsFormat",
+      "deliverableDocs"
+    ],
+    "exitCode": 0
+  },
+  "fab": {
+    "gerberBytes": 122558
+  },
+  "board": {
+    "netCount": 68,
+    "routedNetCount": 29,
+    "trackLengthMm": 1625.668,
+    "drillCount": 107,
+    "layerCount": 2,
+    "componentCount": 36,
+    "exportsOk": 6,
+    "exportsTotal": 6,
+    "drcLeaves": 0,
+    "drcTotal": 0,
+    "attributionPct": 100
+  }
+}

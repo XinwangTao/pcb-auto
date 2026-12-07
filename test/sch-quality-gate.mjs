@@ -7,13 +7,21 @@
  * 「好不好看」无法断言，但下面 12 条可以。没有这把尺子，每次改完只能靠肉眼说
  * 「还是太差」，而且改坏了没人拦。
  *
- * 现在流水线的布局是**行式装箱**，所以 R1（导线覆盖率）/ R4（信号流方向）/
- * R12（分组有实际意义）一定是红的 —— 这是**预期的 RED**。
- * 本闸门的任务是把尺子做对，不是把尺子改成绿的。如果全绿，说明断言写错了。
- *
  * 手法（与 sch-layout-gate / sch-corpus-gate 一致）：
- *   按花括号配对从 scripts/pipeline3.js 抽出真实的 routeWires / planSchematicLayout，
- *   用 new Function eval —— 测的是出货代码，改了它这里就会红。
+ *   按花括号配对从 scripts/pipeline3.js 抽出真实的 routeWires / planSchematicLayout /
+ *   chooseSchematicPaper，用 new Function eval —— 测的是出货代码，改了它这里就会红。
+ *
+ * 【2026-12-07：量「出货代码会选中的那一档图幅」】
+ * 出货代码按实测指标在 A4 / A3 / A2 里自动选（`chooseSchematicPaper`）。这道闸门原来把
+ * A4 写死，于是对 58 件的 stepper 设计量到「19 件溢出、14/35 布线、器件重叠」——
+ * 而流水线根本不会产出那张 A4 图（它会升 A2：padScale=0.85 / gap=80 / 零溢出）。
+ * 现在每个设计只在**选中图幅**上量一次，并且：
+ *   · 符号几何把 fixture 的 `pins` 一起带进来（原来构造 ext 时丢掉了，导致排版按
+ *     「合成引脚」算、与真实构建的布局不是同一份 —— 注释写了要用真引脚，代码没做到）；
+ *   · R9 用排版自己返回的 `cellBoxes`（含同一套边距模型）判框内，不再由闸门另推一份
+ *     边距公式（旧公式按「符号全部引脚」留标志位，会把不挂标志的边挤出框）；
+ *   · 不再需要「A4 超容量登记表」：选中图幅上零溢出，全部设计都进 R8/R9 分母。
+ * 实测（2026-12-07T17:20，61 个设计）：R1=0.70 / R8=61/61 / R9=61/61。
  *
  * 【R1 的分母为什么是「恰好 2 引脚的非电源网」】
  *   `routed` 是**导线条数**（= 走通的网数），`fallback` 是**网络标志的引脚数**，
@@ -39,9 +47,6 @@ const SRC = path.join(ROOT, 'scripts', 'pipeline3.js');
 const FIXTURE = path.join(ROOT, 'test', 'fixtures', 'symbol-geometry.json');
 const DESIGNS = path.join(ROOT, 'designs');
 
-// A4 图框：实测 0..1170 × 0..825（1 单位 = 0.01 in），可用区 = 内收边距。
-// 与 sch-corpus-gate.mjs 完全一致，方便两把尺子互相复算。
-const SHEET = { x0: 40, y0: 40, x1: 1101, y1: 756, titleBlock: { x0: 661, y1: 210 } };
 // 自检用：故意把可用区缩到 200×200，符号物理上放不下 ⇒ R9 必须变红。
 const SHEET_SELFTEST = { x0: 40, y0: 40, x1: 240, y1: 240, titleBlock: { x0: 140, y1: 100 } };
 const DEFAULT_EXT = Object.freeze({ hw: 40, hh: 30, nL: 0, nR: 0, nT: 0, nB: 0 });
@@ -53,15 +58,13 @@ const PWR_RE = /^(GND|VSS|VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT)/i;
 const isPowerNet = (s) => /^(GND|VSS|AGND|DGND|PGND|VCC|VDD|3V3|3\.3V|5V|VBUS|VIN|VBAT|VOUT|VREG)$/i
   .test(String(s || ''));
 
-// 【超出 A4 容量的设计：显式登记，不许静默】
-// 这不是「白名单豁免」，是**已测量的事实**：这些设计在 A4 上排不下，原因写在这里，
-// 任何人可以自己跑 `node test/sch-quality-gate.mjs` 复算。
-const A4_CAPACITY_EXCEEDED = new Map([
-  ['mic-esp32s3-v6a-usb.json',
-    '36 件。最高的两个符号（U1 356 + USB1 210 单位）加行距超过 A4 可用高 716；'
-    + '右下标题栏禁区（x>661 处地板抬到 y=210）使右侧不可用。'
-    + '面积利用率仍不足 ⇒ 缺的是图纸尺寸（A3），不是装填效率。'],
-]);
+// 【图幅超容量登记表：现在是空的 —— 这是测量结论，不是豁免】
+// 闸门以前把 A4 写死，v6a（36 件）在 A4 上排不下，于是登记成「A4 超容量」从 R8/R9 分母里剔除。
+// 2026-12-07 起闸门改量**出货代码选中的图幅**（`chooseSchematicPaper`）：61 个设计
+// （A4 33 / A3 24 / A2 4）在选中图幅上**全部零溢出**，所以这张表没有条目 ——
+// 全部 61 个设计都进 R8/R9 分母（这比原来的 53 个更强，不是更弱）。
+// 表本身保留：真出现「选中的纸也装不下」的设计时必须显式登记原因，不许静默漏检。
+const SHEET_CAPACITY_EXCEEDED = new Map([]);
 
 function isoLocal(d = new Date()) {
   const off = -d.getTimezoneOffset();
@@ -100,18 +103,34 @@ function extractFunc(source, name) {
 
 const fnPlan = extractFunc(src, 'planSchematicLayout');
 const fnRoute = extractFunc(src, 'routeWires');
+const fnChoose = extractFunc(src, 'chooseSchematicPaper');
 if (!fnPlan) envFail('pipeline3.js 里找不到 planSchematicLayout');
 if (!fnRoute) envFail('pipeline3.js 里找不到 routeWires');
+if (!fnChoose) envFail('pipeline3.js 里找不到 chooseSchematicPaper');
 
-let plan, routeWires;
+let plan, routeWires, choose;
 try {
   // eslint-disable-next-line no-new-func
   plan = new Function('return (' + fnPlan + ')')();
   // eslint-disable-next-line no-new-func
   routeWires = new Function('return (' + fnRoute + ')')();
+  // 图幅选择必须与出货代码同源（与提取 planSchematicLayout 同一手法）
+  // eslint-disable-next-line no-new-func
+  choose = new Function('const planSchematicLayout=' + fnPlan + ';\n'
+    + fnChoose + '\nreturn chooseSchematicPaper;')();
 } catch (e) { envFail('抽取的源码解析失败: ' + (e && e.message)); }
 if (typeof plan !== 'function') envFail('抽出来的 planSchematicLayout 不是函数');
 if (typeof routeWires !== 'function') envFail('抽出来的 routeWires 不是函数');
+if (typeof choose !== 'function') envFail('抽出来的 chooseSchematicPaper 不是函数');
+
+// 三档图框从源码读（不在这里写第二份）。闸门量的是出货代码选中的那一档。
+function sheetConst(name) {
+  const m = new RegExp('const\\s+' + name + '\\s*=\\s*(\\{[^\\n]*\\});').exec(src);
+  if (!m) return null;
+  try { return new Function('return (' + m[1] + ')')(); } catch { return null; }
+}
+const SHEETS = { A4: sheetConst('SHEET_A4'), A3: sheetConst('SHEET_A3'), A2: sheetConst('SHEET_A2') };
+if (!SHEETS.A4 || !SHEETS.A3 || !SHEETS.A2) envFail('源码里读不出 SHEET_A4 / SHEET_A3 / SHEET_A2');
 
 // 排版常量必须从源码里读出来，不能照抄 —— 否则改了源码闸门不知道。
 function numConst(name) {
@@ -155,10 +174,15 @@ for (const f of designFiles) {
       fallbackParts.add(c.lcsc || '(空料号)');
       return { ...DEFAULT_EXT };
     }
+    // 【`pins` 必须一起带进来】注释从 2026-11-30 起就写着「优先用真引脚偏移」，
+    // 但这里构造 ext 时只拷了 hw/hh/四边引脚数，把 `pins` 丢了 —— 于是 synthPins 永远走
+    // 「合成引脚」分支，量出来的 R1 与真实构建用的布局不是同一份（实测 2026-12-07：
+    // 带上真引脚后 R1 从 0.59 变 0.62，布局本身也变，因为 pinYOf 用 e.pins 做块内对齐）。
     return {
       hw: Number(g.hw) || 0, hh: Number(g.hh) || 0,
       nL: Number(g.nL) || 0, nR: Number(g.nR) || 0,
       nT: Number(g.nT) || 0, nB: Number(g.nB) || 0,
+      pins: Array.isArray(g.pins) ? g.pins : [],
     };
   });
   corpus.push({
@@ -333,8 +357,10 @@ function nonPowerComponents(comps, conns) {
 }
 
 // ── 跑一遍全部语料，累计 12 条判据的分子/分母 ──────────────────────
-function measure(sheet, opts = {}) {
-  const excludeImpossible = opts.excludeImpossible !== false;
+// opts.forceSheet：自检用 —— 把每个设计都硬塞进指定的（故意极小的）图框，R9 必须变红。
+// 不传时每个设计在自己**选中的图幅**上量（出货代码会产出的那一张）。
+function measure(opts = {}) {
+  const forceSheet = opts.forceSheet || null;
 
   const acc = {
     designs: 0,
@@ -364,6 +390,8 @@ function measure(sheet, opts = {}) {
     r13: [],
     // R9b：每个设计的「hub 偏离块中心」统计
     r9b: [],
+    // 图幅分布（与出货代码同源判据选出来的）
+    paperDist: { A4: 0, A3: 0, A2: 0, SELFTEST: 0 },
     // 诊断
     tallSymbols: [],
     registered: [],
@@ -374,9 +402,20 @@ function measure(sheet, opts = {}) {
     const { f, comps, ext, conns } = item;
     acc.designs++;
 
-    let layout;
-    try { layout = plan(comps, ext, conns, sheet); }
-    catch (e) { acc.routeErrors.push(`${f}: planSchematicLayout 抛异常: ${(e && e.message) || e}`); continue; }
+    // 【图幅：量出货代码会产出的那一张】`chooseSchematicPaper` 与出货代码同源，
+    // 它把三档候选的 plan 结果一起返回，直接用 `sel.pick.r`（不重跑排版）。
+    // 自检时 forceSheet 覆盖一切（故意极小，用来看 R9 会不会红）。
+    let layout, sheet, paper;
+    try {
+      if (forceSheet) {
+        sheet = forceSheet; paper = 'SELFTEST';
+        layout = plan(comps, ext, conns, sheet);
+      } else {
+        const sel = choose(comps, ext, conns, { sheets: SHEETS });
+        layout = sel.pick.r; sheet = sel.pick.sheet; paper = sel.pick.paper;
+      }
+    } catch (e) { acc.routeErrors.push(`${f}: planSchematicLayout 抛异常: ${(e && e.message) || e}`); continue; }
+    acc.paperDist[paper] = (acc.paperDist[paper] || 0) + 1;
 
     // 【旋转后的包围盒】2026-11-30：排版会把「一端接电源/地」的无源件竖放
     // （rotation=90），此时符号的宽高**互换**。闸门若仍按未旋转的 ext 算盒子，
@@ -385,12 +424,17 @@ function measure(sheet, opts = {}) {
     // 这不是排版坏了，是**量具算错了**。修法：按 layout.rotations 重映射。
     const rots = Array.isArray(layout.rotations) ? layout.rotations : [];
     const extR = ext.map((e, i) => (rots[i] === 90
-      ? { hw: e.hh, hh: e.hw, nL: e.nL, nR: e.nR, nT: e.nT, nB: e.nB }
+      ? { hw: e.hh, hh: e.hw, nL: e.nL, nR: e.nR, nT: e.nT, nB: e.nB, pins: e.pins }
       : e));
 
     const positions = Array.isArray(layout.positions) ? layout.positions : [];
     const groups = Array.isArray(layout.groups) ? layout.groups : [];
     const padScale = Number.isFinite(Number(layout.padScale)) ? Number(layout.padScale) : 1;
+    // 【排版自己算出来的占位外框（含同一套边距模型）】
+    // R9 用它判框内：边距模型是「只给会挂标志的引脚留位」，闸门另推一份公式必然漂移
+    // （实测 2026-12-07 esp32-mic 的 U1 顶部 1 脚、2 脚信号网不挂标志，旧公式按 37 单位
+    // 边距算 → 772 > 756 假红；排版实际只留 10）。
+    const cellBoxes = Array.isArray(layout.cellBoxes) ? layout.cellBoxes : [];
 
     const boxes = [];
     for (let i = 0; i < comps.length; i++) {
@@ -508,23 +552,21 @@ function measure(sheet, opts = {}) {
       }
     }
 
-    // 物理可行性：单个符号最高单元占可用高的比例（与 sch-corpus-gate 同一判据）。
-    // 超过 60% 的设计在 A4 上放不下两个这样的符号 —— 那是**图纸物理约束**，不是排版 bug。
-    // 这类设计从 R8/R9 的分母里剔除，但必须**打印出来**（登记表 + 条数），不许静默放过。
+    // 物理可行性：单个符号（含边距）占**选中图幅**可用高的比例。
+    // 超过 60% 的设计放不下两个这样的符号 —— 那是**图纸物理约束**，不是排版 bug。
+    // 只作为 [info] 列出来；R8/R9 的分母是全部设计（选中图幅上零溢出，见登记表注释）。
     const sheetH = sheet.y1 - sheet.y0;
-    let tallest = 0;
-    for (const e of ext) tallest = Math.max(tallest, e.hh * 2 + padOf(e.nT, 1) + padOf(e.nB, 1));
+    const cellHs = cellBoxes.filter(Boolean).map((b) => b.y1 - b.y0);
+    const tallest = cellHs.length ? Math.max(...cellHs) : 0;
     const tallestRatio = sheetH > 0 ? tallest / sheetH : Infinity;
     const tallSymbol = tallestRatio > 0.60;
-    const registered = A4_CAPACITY_EXCEEDED.has(f);
-    const impossible = tallSymbol || registered;
+    const registered = SHEET_CAPACITY_EXCEEDED.has(f);
     if (tallSymbol) {
-      acc.tallSymbols.push({ f, n: comps.length, tallestRatio, outside: (layout.outside || []).length });
+      acc.tallSymbols.push({ f, paper, n: comps.length, tallestRatio, outside: (layout.outside || []).length });
     }
     if (registered) {
-      acc.registered.push({ f, n: comps.length, tallestRatio, outside: (layout.outside || []).length });
+      acc.registered.push({ f, paper, n: comps.length, tallestRatio, outside: (layout.outside || []).length });
     }
-    const inAssertionDenominator = !excludeImpossible || !impossible;
     // R13 的输入：列通道宽度（colGap）。排版的「列」就是功能块列。
     if (typeof layout.colGap === 'number') acc.r13.push(layout.colGap);
 
@@ -564,7 +606,7 @@ function measure(sheet, opts = {}) {
     }
 
     // ── R8 器件不重叠（贴边不算）─────────────────────────────────
-    if (inAssertionDenominator) {
+    {
       acc.r8Den++;
       let overlap = false;
       for (let a = 0; a < boxes.length && !overlap; a++) {
@@ -579,13 +621,22 @@ function measure(sheet, opts = {}) {
       if (!overlap) acc.r8Pass++;
     }
 
-    // ── R9 全部在圖框内（含符号半宽半高 + 边距）───────────────────
-    if (inAssertionDenominator) {
+    // ── R9 全部在圖框内（用排版自己的 cellBoxes：符号本体 + 同一套边距模型）──
+    {
       acc.r9Den++;
       let inFrame = true;
       for (let i = 0; i < comps.length; i++) {
         const p = positions[i];
         if (!p) { inFrame = false; break; }
+        // 优先用排版返回的外框；旧版排版没有 cellBoxes 时才退回「本体 + 全引脚边距」。
+        const cb = cellBoxes[i];
+        if (cb) {
+          if (!(cb.x0 >= sheet.x0 && cb.x1 <= sheet.x1 && cb.y0 >= sheet.y0 && cb.y1 <= sheet.y1)) {
+            inFrame = false;
+            break;
+          }
+          continue;
+        }
         const e = extR[i];
         const mL = padOf(e.nL, padScale), mR = padOf(e.nR, padScale);
         const mT = padOf(e.nT, padScale), mB = padOf(e.nB, padScale);
@@ -856,8 +907,7 @@ function buildResults(acc) {
 // ── 输出 ────────────────────────────────────────────────────────────
 function render(results, acc, ts) {
   console.log('');
-  console.log(`  ── 12 条判据（测于 ${ts}）────────────────────────────────────────`);
-  for (let i = 0; i < results.length; i++) {
+  console.log(`  ── 12 条判据（测于 ${ts}）────────────────────────────────────────`);  for (let i = 0; i < results.length; i++) {
     const r = results[i];
     const idx = `[${i + 1}/12]`.padEnd(7);
     const id = r.id.padEnd(4);
@@ -872,25 +922,31 @@ function render(results, acc, ts) {
 
   if (acc.registered.length) {
     console.log('');
-    console.log('  ── 已登记的 A4 超容量（不是静默豁免，是测量结论）──');
+    console.log('  ── 已登记的图幅超容量（不是静默豁免，是测量结论）──');
     for (const r of acc.registered) {
-      const reason = A4_CAPACITY_EXCEEDED.get(r.f) || '（登记项缺原因！）';
-      console.log(`    ${r.f}  ${r.n} 件  溢出 ${r.outside} 件`);
+      const reason = SHEET_CAPACITY_EXCEEDED.get(r.f) || '（登记项缺原因！）';
+      console.log(`    ${r.f}  ${r.n} 件  ${r.paper}  溢出 ${r.outside} 件`);
       console.log(`      原因：${reason}`);
     }
   }
   if (acc.tallSymbols.length) {
     console.log('');
-    console.log(`  [info] ${acc.tallSymbols.length} 个设计的单个符号已超过 A4 可用高度的 60%`
-      + '（图纸物理约束，不是排版 bug；需 A3 或更大图纸）：');
+    console.log(`  [info] ${acc.tallSymbols.length} 个设计的单个符号（含边距）超过选中图幅可用高的 60%`
+      + '（图纸物理约束，不是排版 bug；仍计入 R8/R9 分母）：');
     for (const r of acc.tallSymbols) {
-      console.log(`    ${r.f.slice(0, 46).padEnd(48)} 最高单元占 ${Math.round(r.tallestRatio * 100)}%`
+      console.log(`    ${r.f.slice(0, 46).padEnd(48)} ${r.paper}  最高单元占 ${Math.round(r.tallestRatio * 100)}%`
         + `  溢出=${r.outside}`);
     }
   }
-  const staleReg = [...A4_CAPACITY_EXCEEDED.keys()].filter((f) => !corpus.some((c) => c.f === f));
+  const staleReg = [...SHEET_CAPACITY_EXCEEDED.keys()].filter((f) => !corpus.some((c) => c.f === f));
   if (staleReg.length) {
     console.log(`  [warn] 登记表里有语料中不存在的项（名单会腐烂，需复核）：${staleReg.join(', ')}`);
+  }
+  if (acc.paperDist) {
+    console.log('');
+    console.log(`  [info] 图幅分布（与出货代码同源判据）：A4 ${acc.paperDist.A4 || 0} / `
+      + `A3 ${acc.paperDist.A3 || 0} / A2 ${acc.paperDist.A2 || 0}`
+      + (acc.paperDist.SELFTEST ? ` / 自检强制 ${acc.paperDist.SELFTEST}` : ''));
   }
   if (acc.routeErrors.length) {
     console.log('');
@@ -926,13 +982,15 @@ console.log(`  语料 designs/*.json = ${designFiles.length} 个文件，可解�
   + (skipped.length ? `（跳过 ${skipped.length} 个：${skipped.slice(0, 3).join('; ')}）` : ''));
 console.log(`  夹具 ${FIXTURE}：${Object.keys(GEO).length} 种料号；兜底几何 `
   + `${DEFAULT_EXT.hw}×${DEFAULT_EXT.hh} 用于 ${fallbackComps} 个器件`);
-console.log(`  图框 ${SHEET.x1 - SHEET.x0}×${SHEET.y1 - SHEET.y0}（可用区，含标题栏禁区）；测于 ${TS}`);
+console.log(`  图幅：每个设计量**出货代码会选中的那一档**（A4 ${SHEETS.A4.x1 - SHEETS.A4.x0}×${SHEETS.A4.y1 - SHEETS.A4.y0}`
+  + ` / A3 ${SHEETS.A3.x1 - SHEETS.A3.x0}×${SHEETS.A3.y1 - SHEETS.A3.y0}`
+  + ` / A2 ${SHEETS.A2.x1 - SHEETS.A2.x0}×${SHEETS.A2.y1 - SHEETS.A2.y0}，可用区含标题栏禁区）；测于 ${TS}`);
 
 if (selftest) {
   console.log(`  [SELFTEST] 可用区故意缩到 `
     + `${SHEET_SELFTEST.x1 - SHEET_SELFTEST.x0}×${SHEET_SELFTEST.y1 - SHEET_SELFTEST.y0}：`
     + '好样本上会通过、坏样本上要变红的量具才算验证过。');
-  const accS = measure(SHEET_SELFTEST, { excludeImpossible: false });
+  const accS = measure({ forceSheet: SHEET_SELFTEST });
   const resultsS = buildResults(accS);
   render(resultsS, accS, TS);
   const r9 = resultsS.find((r) => r.id === 'R9');
@@ -947,7 +1005,7 @@ if (selftest) {
   process.exit(0);
 }
 
-const acc = measure(SHEET, { excludeImpossible: true });
+const acc = measure();
 if (acc.routableNets === 0) envFail('整个语料没有「恰好 2 引脚的非电源网」，R1 无法测量');
 const results = buildResults(acc);
 const counts = render(results, acc, TS);

@@ -11,83 +11,86 @@
 
 | 指标 | 值 | 分母 | settle 窗口 | as-of (ISO 8601) | 复算命令 |
 |---|---|---|---|---|---|
-| 产物目录 `dirs`（= 本次快照的 `all.n`） | 159 | `out/` 下带 `_run.json` 的目录 | 180 s | 2026-12-05T17:04:17+08:00 | `node cli/pcb.mjs census --settle 180` |
-| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | 114 可下单 / 45 有阻断 / 0 解析失败 | 159 目录 | 180 s | 同上 | 同上 |
-| 可下单率 / 有阻断占比 | 71.7 % / 28.3 % | 114 ÷ 159、45 ÷ 159 | 180 s | 同上 | 同上（两个计数相除） |
-| 自评 `ok=true` / 其中真可下单 | 106 / 106 | 159 | 180 s | 同上 | 同上（输出字段 `selfOkTrue` / `selfOkTrueOk`） |
-| 危险方向分歧（自评 ok 但不可下单） | 0 | 106 | 180 s | 同上 | 同上（106 − 106） |
-| 悲观方向分歧（自评失败但可下单） | 8 | 53 | 180 s | 同上 | 同一次 census 输出：`selfOkFalse = dirs − selfOkTrue`（159 − 106 = 53），其中 8 个其实可下单 |
-| 阻断实例分类 | `drc.leaves.open` 45 · `gerber.coord.outside` 33 · `pnp.outside` 7 · `file.missing` 6 · `drill.outside` 5 · `gerber.copper.thin` 2 · `antenna.keepout.copper` 2 · `netlist.parse` 1 | 实例数（一个目录可有多条；合计 101 > 45 个目录，因为同一目录可有多条阻断） | 180 s | 2026-12-05T17:04:17+08:00 | 快照的 `blocker_ids` |
-| `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-05T06:54:18.808Z | `node cli/pcb.mjs fabcheck examples/d1` |
-| `doctor` | 退出 0 · 7 通过 / 3 提醒 / 0 阻塞（**前提：仓库根已 `npm install`**；干净 clone 里会多一条 acorn/eslint-scope 缺失，正确地报成阻塞，退出 1） | 10 项前置检查 | 不设窗口 | 2026-12-05T06:51:25.939Z | `node cli/pcb.mjs doctor` |
-| `npm test` 串起来的闸门数 | 38 | `package.json` 的 `scripts.test` 按 `&&` 分段 | 不设窗口 | 2026-12-05T06:57:55.795Z | `node -e "console.log(require('./package.json').scripts.test.split('&&').length)"` |
-| CLI 契约测试 | 25 项全过 | 25 个 `check()` | 不设窗口 | 2026-12-05T06:56:10.788Z | `node test/cli-contract.mjs` |
-| 插件装载测试 | 10 项全过 | 10 项 | 不设窗口 | 2026-12-05T14:30:03+08:00 | `node test/plugin-harness.mjs` |
-| `fabcheck` 判据突变测试 | 16 / 16 命中 · 覆盖 15 / 72 = 20.8 % | 16 个突变 / 72 个注册判据 | 不设窗口 | 2026-12-05T06:55:08.807Z | `node test/mutants.mjs` |
-| `npm pack --dry-run` | 394 文件 · 打包 1.12 MB · 解包 3.32 MB | `package.json` 的 `files` 白名单 | 不设窗口 | 2026-12-05T17:46:59+08:00（**在干净 worktree 里量的**；主工作树会因并行会话的未跟踪文件偏大到 455 文件 / 1.93 MB） | `npm pack --dry-run --json` |
+| 产物目录 `dirs`（= 本次快照的 `all.n`） | 237 | `out/` 下带 `_run.json` 的目录 | 180 s | 2026-12-07T18:50:05+08:00 | `node cli/pcb.mjs census --settle 180` |
+| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | 174 可下单 / 63 有阻断 / 0 解析失败 | 237 目录 | 180 s | 同上 | 同上 |
+| 可下单率 / 有阻断占比 | 73.4 % / 26.6 % | 174 ÷ 237、63 ÷ 237 | 180 s | 同上 | 同上（两个计数相除） |
+| 自评 `ok=true` / 其中真可下单 | 150 / 150 | 237 | 180 s | 同上 | 同上（输出字段 `selfOkTrue` / `selfOkTrueOk`） |
+| 危险方向分歧（自评 ok 但不可下单） | 0 | 150 | 180 s | 同上 | 同上（150 − 150） |
+| 悲观方向分歧（自评失败但可下单） | 24 | 87 | 180 s | 同上 | 同一次 census 输出：`selfOkFalse = dirs − selfOkTrue`（237 − 150 = 87），其中 24 个其实可下单 |
+| 阻断实例分类 | `drc.leaves.open` 62 · `gerber.coord.outside` 38 · `file.missing` 18 · `pnp.outside` 8 · `drill.outside` 6 · `netlist.parse` 3 · `gerber.copper.thin` 3 · `antenna.keepout.copper` 2 · `gerber.layer.missing` 1 · `antenna.keepout.unmeasured` 1 · `gerber.copper.empty` 1 · `bom.empty` 1 · `gerber.mask.top.empty` 1 · `gerber.silk.top.empty` 1 | 实例数（一个目录可有多条；合计 146 > 63 个目录，同一目录可有多条阻断） | 180 s | 2026-12-07T18:50:05+08:00（产出这组数的是本版提交里的 `fabcheck` 脚本，sha12 `FA5D001397BD`） | 快照的 `blocker_ids` |
+| `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-07T09:53:49.208Z | `node cli/pcb.mjs fabcheck examples/d1` |
+| `doctor` | 退出 0 · 8 通过 / 2 提醒 / 0 阻塞（**前提：仓库根已 `npm install`**；干净 clone 里会多一条 acorn/eslint-scope 缺失，正确地报成阻塞，退出 1） | 10 项前置检查 | 不设窗口 | 2026-12-07T09:51:55.173Z | `node cli/pcb.mjs doctor` |
+| `npm test` 串起来的闸门数 | 47 | `scripts/run-gates.mjs` 的 `GATES` 清单 | 不设窗口 | 2026-12-07（读源码 + 全跑） | 见下面「闸门数口径」 |
+| CLI 契约测试 | 25 项全过 | 25 个 `check()` | 不设窗口 | 2026-12-07T17:52:28+08:00 | `node test/cli-contract.mjs` |
+| 插件装载测试 | 10 项全过 | 10 项 | 不设窗口 | 2026-12-07T17:52:40+08:00 | `node test/plugin-harness.mjs` |
+| `fabcheck` 判据突变测试 | 16 / 16 命中 · 覆盖 15 / 72 = 20.8 % | 16 个突变 / 72 个注册判据 | 不设窗口 | 2026-12-07T17:53:13+08:00 | `node test/mutants.mjs` |
+| `npm pack --dry-run` | 790 文件 · 打包 3.68 MiB · 解包 11.52 MiB | `package.json` 的 `files` 白名单 | 不设窗口 | 2026-12-07T18:19:05+08:00（**在主工作树量的**；含并行会话的未跟踪探针文件，干净 worktree 会偏小） | `npm pack --dry-run --json` |
 | 无人值守记录 | 83 条（4 轮）/ ok 70、not ok 13 | `logs/overnight-summary.json` 的条目 | 不设窗口 | 2026-11-26T01:56:18+08:00 – 2026-11-26T09:22:02+08:00 | `node -e "const a=require('./logs/overnight-summary.json');console.log(a.length, new Set(a.map(r=>r.round)).size)"` —— **此命令只能在作者机器上跑**：`logs/` 被 `.gitignore` 忽略（见 `.gitignore` 的 `/logs/`），裸 clone 里没有这个文件，`require` 会 `MODULE_NOT_FOUND`。与 T6/T7 同一口径：**缺语料 = 跑不了，不写进「通过」的分母** |
 
-`npm pack` 从 v1.2.0 的 **6.4 MB 打包 / 589 文件**（`files` 含 `test/ scripts/ designs/ api/`，
-打出去的是源码快照）收敛到 **1.12 MB 打包 / 394 文件**（`files` 白名单 + `.npmignore`，在干净 worktree 量的）。
-**文件数会随文档增长，打包体积基本不变** —— 引用时带上 as-of；
-判据是「买包的人拿到它能不能跑这 6 个操作」，不是「文不文档齐全」。
+**读这行 as-of 的口径**：`census` 的 `measured_at` 是**扫描开始**的时刻（量具在扫描开头打戳），
+不是命令返回的时刻。同一份快照被 `node cli/pcb.mjs census` 或 `verify-delivery.ps1`（它内部也会跑一次
+`out/_probe/fab-census.py`，加 `-SkipCensus` 才跳过）任意一次运行时**重写**。所以「复算：读快照」这句话，
+必须同时说清**哪一版快照** —— 本页锚的就是上面那行 as-of 的那一版。
 
-> **⚠ 上表那行 `npm pack` 不是 GitHub Release 的发布物。**
-> Release 资产由 `tools/pack-release.mjs` 构建（**另一套白名单**，条目数与字节数都会随文档增长 —— **不在此写死**，用下面的复算命令现量），
-> 两者内容不同，**不要互相引用**：
-> - `npm pack` = npm 安装包：`package.json` 的 `files` 白名单，**不含** `out/_probe/`（census 量具）、
->   也不含 `INSTALL-NOTE.md`，所以装完跑不了 `census`；
-> - `pack-release` = Release 资产：额外带 `out/_probe/` 与 `INSTALL-NOTE.md`，**明确不含** `test/`
->   与 `tools/`（`release-check` / `pack-release` 自身被排除）。
->
-> v1.3.0 曾一度让 `release.yml` 跑 `npm pack`，导致真实资产缺 census 量具而文档说走
-> `pack-release` —— **两套包共存时，必须写清哪一行说的是哪一个**。
-> 复算：`node tools/pack-release.mjs --out dist` 后数 `tar -tzf`。
+**闸门数口径**：v1.4.0 起 `package.json` 的 `scripts.test` 只有一条命令（`node scripts/run-gates.mjs`），
+它按 `GATES` 清单**全跑 47 道闸门**并汇总 0/1/2（不再用 `&&` 短路）。所以「闸门数」的真源是
+`scripts/run-gates.mjs` 的 `GATES` 数组，不是 `scripts.test` 的段数。复算：
+`node -e "const s=require('fs').readFileSync('scripts/run-gates.mjs','utf8');..."` 数 `GATES` 条目；
+更直接的做法是全跑一次 `npm test`，输出里会打印每道闸门的 PASS/FAIL 与汇总。
+
+**`npm pack` 与 Release 资产不是同一个包。** `npm pack` 打的是 `package.json` 的 `files` 白名单
+（本版新增 `vendor`，这是体积从 v1.3.0 的 1.12 MiB 涨到 3.66 MiB 的主因）；Release 资产由
+`tools/pack-release.mjs` 用**另一套白名单**构建，带 `out/_probe/` 与 `INSTALL-NOTE.md`、不含 `test/` 与 `tools/`。
+两者内容不同，**不要互相引用**。
+
+**阻断分类怎么读**：一个目录可同时命中多条阻断，所以实例合计（153）大于有阻断的目录数（64）；
+两者之间没有固定倍数。要数阻断请 `ConvertFrom-Json` 后取 `@($j.blockers)`，**别用正则数 `"id"`**
+（那是 blockers / warnings / notes / passes 四个数组之和）。
+
+## 原理图（d14b 闭环步进驱动板）排版与布线实测
+
+**样本**：`designs/d14b-stepper-closed-loop.json`（58 器件 / 210 连接 / 56 网，A2 图幅），
+产物目录 `out/AI_闭环步进驱动板_58pha76-20261207-185000/`，
+`scripts/pipeline3.js` sha12 = `1428f4d5f9ed`。**分母 = 该目录下 1 份 `Schematic.pdf`**
+（另附「4 次构建」一组，分母写明 4）。本板**从未物理制造、未经电气验证**。
+
+| 指标 | 值 | 分母 | settle 窗口 | as-of (ISO 8601) | 复算命令 |
+|---|---|---|---|---|---|
+| 线宽 < 0.5 pt（「发丝线」）的描边 | **0** 条 | 1530 条描边 | 不设窗口 | 2026-12-07T19:08:52+08:00 | `python scripts/_sch-weight-audit.py <Schematic.pdf>` |
+| 加粗后的线宽分布 | 0.60 pt **1107** · 0.85 pt **410** · 2.16 pt **13** | 同上 1530 | 同上 | 同上 | 同上 |
+| 文字 span / 竖排 / 倒字(180°) | 713 / 109 / **0** | 713 个文字 span | 同上 | 同上 | `python scripts/_pdf-text-audit.py <Schematic.pdf>` |
+| 互相压字对数（相交 ≥ 较小者 12 %） | 76 | 713 span 两两比较 | 同上 | 同上 | 同上 |
+| 文字压线处数 | 527 | 713 span × 图面描边 | 同上 | 同上 | 同上 |
+| 导线 / 网络标志 / 折点数 | 19 / 172 / 46 | 56 个网 | 同上 | 同上 | `_log.json` 的 `schWiring` |
+| 最长单段导线（布局单位） | **1185** | 19 条布线 | 同上 | 同上 | `_log.json` 的 `schWireRuns.maxRun` |
+| 超半页宽的线段数（> 905 单位） | 5 | 19 条布线 | 同上 | 同上 | 同上（`overHalfPage`） |
+| 导线总长 / 段数 / 最长段（PDF，pt） | 12583 pt / 218 段 / **853 pt** | 1 份 PDF 的绿色导线段 | 同上 | 同上 | 见下「复算：长导线」 |
+| 标签建不出来（回落电源符号） | 27 | 172 个标志 | 同上 | 同上 | `_log.json` 的 `netLabelFallback` 条数 |
+| 功能块名 | 13 个，**13 个唯一**（0 重复） | 13 个块 | 同上 | 同上 | `_log.json` 的 `blockNames` |
+
+**4 次构建的稳定性对照**（分母 = 4 次同 `sha12` 构建，同一份设计 JSON）：
+几何四项（`wires=19 / flags=172 / pts=46 / netLabelFailed=27`）**逐次逐字节相同**，
+但 `mismatches` 为 `0 / 0 / 0 / 2`。**所以「绿」目前不是可复现属性** —— 机制见
+[FAILURES §33](FAILURES.md#33-wireok-算了记了但从未据此处置--引出线失败后标志悬空引脚净空且全程静默)。
+
+**复算：长导线**（PDF 侧，与 `schWireRuns` 的单位口径不同，**两者不可互相换算后比较**）：
+```powershell
+py -X utf8 -c "import fitz;pg=fitz.open(r'out\<run>\Schematic.pdf')[0];s=[abs(i[1].x-i[2].x)+abs(i[1].y-i[2].y) for d in pg.get_drawings() if d.get('color') and abs(d['color'][1]-0.53)<0.06 for i in d.get('items',[]) if i[0]=='l'];s.sort(reverse=True);print(len(s),round(sum(s)),[round(x) for x in s[:3]])"
+```
 
 ## 分母为什么会变
 
-同一份 `out/`，几个数**都成立**，差值全部来自「什么时候扫」与「哪个 `fabcheck` 版本在跑」。
-下面这组是**同一天内**三次读数，可见分母怎么动、以及哪个量其实很稳：
 
-| 口径 | 目录数 | 可下单 | 扫描时刻（as-of） | 依据 |
-|---|---|---|---|---|
-| settle 180 s（**本页权威读数**，跑的是本版提交里的 `fabcheck.js` sha12 `30CBAC29A8FC`） | **159** | **114** | 2026-12-05T17:04:17+08:00 | 快照文件 `out/_probe/fab-census.json` 已随本版入库；0 解析错 |
-| settle 180 s（同日更早，同一份 `fabcheck`） | 158 | 114 | 2026-12-05T08:13:01.951Z | 又沉淀了 1 个目录 |
-| settle 180 s（同日更早，工作树里的 `fabcheck` 多一版「修复指引」输出，sha12 `FA5D001397BD`） | 156 | 114 | 2026-12-05T06:48:14.728Z | 当时 1 个在飞（`AI_闭环步进驱动板_51p9fc0-20261205-143132`，age 129.4 s < 180 s） |
+同一份 `out/`，几个数**都成立**：settle 0 / 180 / 实时扫描给出三个不同的目录数；`out/` 每多沉淀
+一个目录，占比也变。所以引用时必须带 as-of 与 settle —— 本页锚的是**入库的这一版快照**，
+不是「某次随便跑的结果」。
 
-**读法**：三次读数里 `fabOk` **一直是 114** —— 从 156 涨到 159 的那 3 个目录全都不可下单
-（`drc.leaves.open` 由 42 涨到 45）。所以「可下单数」很稳，而「占比」由 73.1 % 降到 71.7 %。
-**占比会动，绝对数更稳**；引用时两者都要带 as-of。
-这也说明另一件事：**`out/_probe/fab-census.json` 会被两个东西重写** ——
-`node cli/pcb.mjs census`，以及 `verify-delivery.ps1`（它内部会跑 `out/_probe/fab-census.py`，
-见脚本 L133-145；加 `-SkipCensus` 才跳过、沿用上一次的 JSON）。
-所以任何「复算：读快照」的说法都必须同时说**哪一版快照**。
-
-**随本版入库的那一版是谁写的**：是 **T7 的 `node cli/pcb.mjs census --settle 180`** 写的 ——
-`measured_at = 2026-12-05T17:04:17+08:00` 是那次普查**开始扫描**的时刻（`fab-census.py` 在扫描
-开头打时间戳），该次命令在 `17:04:36` 返回。产出的 `fabcheck` 是 `30CBAC29A8FC`，与提交里的一致。
-
-T6 的 `verify-delivery.ps1` **也会**在其内部跑一次普查（脚本 L133-145），但它那一次是
-`16:25:19` 写的；随后 T7 的 census 覆盖了同一个文件。所以：
-
-| 时刻 | 谁写的 | 去哪了 |
-|---|---|---|
-| `2026-12-05T16:25:19+08:00` | T6 的 `verify-delivery.ps1` 内部普查 | 被 T7 覆盖，未入库 |
-| `2026-12-05T17:04:17+08:00` | **T7 的 `census --settle 180`** | **随本版入库（本页锚的就是这一版）** |
-
-本页锚的是**入库的那一版**，不是「某次随便跑的结果」。两个写者用同一个 `fabcheck`、
-同一份语料，所以读数互相一致 —— 但**时间戳必须归给真正最后写它的那一个**，
-否则就变成「数字对、出处错」。
-
-两者 `fabcheck` 的差异是**纯输出**的（只给 `blockers[]` 附加一个 `fix` 文案字段），
-`git diff` 里唯一的逻辑行是 `blockers: blockers.map((b) => (FIX[b.id] ? { ...b, fix: … } : b))`，
-不碰 `verdict` / 计数 / 退出码。所以 114 这个数在两个版本下相同，不是巧合。
-
-另两条口径规则：
+两条容易读错的输出字段：
 
 - **`dirs: 0` 不是「全部通过」，是没有样本。** `0/0` 读成 100 % 是同一类错误的另一种形状。
-- `census` 输出里 `source` 与 `refreshed` 回答**两个不同问题**：`source` 说 headline 描述的是本机现在（`live`）
-  还是磁盘上的旧数据（`snapshot`）；`refreshed` 单独说报告文件这次有没有被重写。别把两者挤成一个判断。
+- `census` 输出里 `source` 与 `refreshed` 回答**两个不同问题**：`source` 说 headline 描述的是本机现在
+  （`live`）还是磁盘上的旧数据（`snapshot`）；`refreshed` 单独说报告文件这次有没有被重写。
+  别把两者挤成一个判断。
 
 ## 已过期、不要再引用
 
@@ -96,11 +99,11 @@ v1.3.0 起，这些页面**已经改成引用本页**，不再各存一份数值
 
 | 曾经出现在 | 当时写的数字 | 当时的 as-of | 现状 |
 |---|---|---|---|
-| [llms.txt](../llms.txt) 的 Published measurements | 56 目录 / 53 可下单 | 2026-11-26T10:08+08:00（v1.2.0 前的快照） | v1.3.0 已改为引用本页 |
-| [根 README](../README.md) 的「实测数字」一节 | 80 目录 / 54 可下单 | 2026-11-26T10:08+08:00（正文）/ 2026-11-27T10:03:46Z（表下注） | v1.3.0 已改为引用本页 |
-| [STATUS](STATUS.md) / [llms.txt](../llms.txt) / `mcp/server.mjs` 的 instructions | 156 目录 / 114（73.1 %）/ 42 | 2026-12-05T06:48:14.728Z | v1.3.0 已改为引用本页 |
+| [llms.txt](../llms.txt) 的 Published measurements | 56 目录 / 53 可下单 | 2026-11-26T10:08+08:00（v1.2.0 前的快照） | 旧值，已过期；v1.3.0 起该页改为引用本页 |
+| [根 README](../README.md) 的「实测数字」一节 | 80 目录 / 54 可下单 | 2026-11-26T10:08+08:00（正文）/ 2026-11-27T10:03:46Z（表下注） | 旧值，已过期；v1.3.0 起改为引用本页 |
+| [STATUS](STATUS.md) / [llms.txt](../llms.txt) / `mcp/server.mjs` 的 instructions | 156 目录 / 114（73.1 %）/ 42 | 2026-12-05T06:48:14.728Z | 旧读数，已过期；v1.3.0 起改为引用本页 |
 
-不改写旧页面里的历史结论 —— 它们是当时的测量；本页只声明：**引用请用本页的读数与 as-of。**
+不改写旧页面里的历史结论（v1.2.0 曾报 80 目录） —— 它们是当时的测量；本页只声明：**引用请用本页的读数与 as-of。**
 
 ## 跑之前知道副作用
 

@@ -54,6 +54,9 @@ const SIZES = {
   C2832146: { w: 217, h: 128 },  C11702: { w: 80, h: 45 },
   C25804: { w: 115, h: 58 },     C2297: { w: 176, h: 91 },
   C2875567: { w: 143, h: 167 },
+  // v6a 新增：USBLC6-2SC6 = SOT-23-6L（EDA 的 3D 模型名 SOT-23-6_L2.9-W1.6-H1.5-LS2.8-P0.95，
+  // 按 LS2.8 的引脚跨距换算成焊盘外廓）。0402 的 100Ω 与目录里 0402 的 1k/5.1k 同封装。
+  C7519: { w: 118, h: 90 },      C25076: { w: 80, h: 45 },
 };
 const PAD_HALF = 374, ANT_LEN = 282;
 
@@ -86,6 +89,13 @@ const BANDS = [
       { des: 'USB1', x: 200, y: -220, rot: 90, lock: true, hz: 'edgeL' },  // 锁死：对口面必须贴板边
       { des: 'R4', x: 200, y: -500, hz: { of: 'USB1', dx: 0 } },
       { des: 'R5', x: 340, y: -500, hz: { of: 'USB1', dx: 140 } },
+      // U6 = USBLC6-2SC6（v6a 新增）。ESD 阵列必须贴住连接器：它保护的是「进入板子之前」
+      // 的那段能量，放远了那段走线就成了天线。放在 USB1 右侧 150 mil、与 R4/R5 同一行，
+      // 让 D+/D- 从连接器出来先过 U6 再进 U1。
+      { des: 'U6', x: 520, y: -500, hz: { of: 'USB1', dx: 320 } },
+      // C18 = VBUS 上的 100nF（审计的 decoupling_near_ic 判据要求 U6 有自己的旁路；
+      // 物理上 ESD 器件贴在连接器口，VBUS 加 100nF 也顺便吃热插拔尖峰）。
+      { des: 'C18', x: 520, y: -380, hz: { of: 'USB1', dx: 320 } },
     ],
   },
   {
@@ -96,6 +106,12 @@ const BANDS = [
       { des: 'SW1', x: 299, y: -900, rot: 90, hz: 'spreadL' },   // PTT
       { des: 'SW2', x: 650, y: -900, rot: 90, hz: 'center' },   // 自定义
       { des: 'SW3', x: 1001, y: -900, rot: 90, hz: 'spreadR' },  // 自定义
+      // R12/R13/R14 = 10 kΩ 按键上拉（v6a 新增）。Espressif 的内部上拉 R_PU 只有 typ 45 kΩ、
+      // Min/Max 都是「—」（无保证值），而且 GPIO11/12/13 复位后只有输入使能、没有内部上拉。
+      // 上拉放在各自按键旁边，而不是集中成一排：走线短，回路面积小。
+      { des: 'R12', x: 299, y: -1020, hz: 'spreadL' },   // PTT 上拉
+      { des: 'R13', x: 650, y: -1020, hz: 'center' },    // BTN2 上拉
+      { des: 'R14', x: 1001, y: -1020, hz: 'spreadR' },   // BTN3 上拉
     ],
   },
   {
@@ -126,6 +142,11 @@ const BANDS = [
       // 右侧面被 C4 占住，所以 C6 沿 +y 错开一格仍贴在右侧面；左侧面整段空着，C7 贴左边。
       { des: 'C6', x: 830, y: -1600, hz: { of: 'U5', dx: 180 } },  // IMU_REGOUT 旁路，边缘间隙 26 mil
       { des: 'C7', x: 420, y: -1720, hz: { of: 'U5', dx: -230 } },  // IMU_CPOUT 2.2nF，边缘间隙 76 mil
+      // R6/R7 = 10 kΩ I2C 上拉（v6a 新增）。C2912107 是裸 MPU-6050 die，板上原无上拉，
+      // 内部 45 kΩ 在 400 kHz 下 tr≈808 ns > 300 ns 限值。放在 U5 左侧面：那里整段空着，
+      // 而右侧面已被 C4/C6 占住；上拉靠近从机端可让上升沿在总线末端更快成形。
+      { des: 'R6', x: 420, y: -1600, hz: { of: 'U5', dx: -230 } },   // SCL 上拉
+      { des: 'R7', x: 420, y: -1840, hz: { of: 'U5', dx: -230 } },   // SDA 上拉
     ],
   },
   {
@@ -140,6 +161,10 @@ const BANDS = [
     parts: [
       { des: 'U3', x: 650, y: -2100, hz: 'center' },  // 功放
       { des: 'C5', x: 860, y: -2160, hz: { of: 'U3', dx: 210 } },  // 功放 3V3 去耦，间隙 79.5 mil
+      // C11 = 10 µF（v6a 新增）。MAX98357A 数据表**强制要求** VDD 就地有 0.1 µF + 10 µF：
+      // 板上 0.1 µF 有（C5，间隙 79.5 mil），10 µF 原先只有 747 mil 外的 C2 且与三颗 IC 共用。
+      // 贴 U3 右侧、C5 下方一格；这一颗同时把 3V3 的储能从 10.5 µF 提到 20.5 µF。
+      { des: 'C11', x: 860, y: -2020, hz: { of: 'U3', dx: 210 } },
     ],
   },
   {
@@ -221,7 +246,14 @@ const W = Number(base.boardWidthMil), H = Number(base.boardHeightMil);
 if (!(W > 0 && H > 0)) { console.error('基设计缺 boardWidthMil / boardHeightMil'); process.exit(2); }
 
 const lcscOf = Object.fromEntries((base.components || []).map((c) => [c.des, c.lcsc]));
-const inBase = new Set(Object.keys(base._placement || {}));
+// 【判据必须是 components，不是上一版的 _placement】
+// 这个检查的本意是「计划表覆盖基设计的每一个器件，别少摆一个」。用 `_placement` 的键当集合
+// 会让它变成循环：`_placement` 本来就是本文件的**产出**（见下面 `outDesign._placement = {}`），
+// 于是「一个从来没有被重排过的新设计」不可能通过 —— 它会报「计划 35 项、基设计 0 项」。
+// 实测（2026-11-27）：v6a 合并进 7 个新器件后重排，报的正是
+//   计划表与基设计的器件集合不一致：基设计里没有: U6, R12, R13, R14, R6, R7, C11
+// 而 v6a 的 `components` 明明有 35 项。换成 components 后检查的本意不变、循环消失。
+const inBase = new Set((base.components || []).map((c) => c.des));
 const planned = new Set();
 for (const b of BANDS) for (const p of b.parts) planned.add(p.des);
 

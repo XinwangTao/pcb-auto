@@ -123,7 +123,7 @@ U4 占位（±2 mm 内）**没有任何 NPTH 孔**；PTH 有 4 个，最近的�
 ## 七、复核命令
 
 ```powershell
-cd D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto
+cd <仓库根>
 py -X utf8 -c "import json,io;L=json.load(io.open(r'out\ESP32S3_Wireless_Mic_V5-20261126-211421\_log.json',encoding='utf-8'))['entries'];[print(e['s'],json.dumps(e['v'],ensure_ascii=False)) for e in L if e['s'] in ('slotGeoCmp','geoIdPrefix')][:2]"
 #   期望 obBBox [642,-260,658,-243] / geoIdPrefix hits:[] used:null
 

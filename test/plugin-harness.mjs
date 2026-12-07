@@ -3,7 +3,7 @@
  * pcb-auto · DSH 插件契约测试
  *
  * 测什么：`plugin/index.js` 被 `apply()` 之后，是否真的往工具注册表里放下了
- * 6 个工具，名字/参数/行为是否和 `core/ops.mjs` 的 OPS 表一致。
+ * 7 个工具，名字/参数/行为是否和 `core/ops.mjs` 的 OPS 表一致。
  *
  * 为什么需要单独一套：`test/smoke.mjs` 只做静态检查（文件在、能语法通过、
  * 动态 import 的是 core）。但「注册了哪些工具」是运行期事实，静态查不出来。
@@ -118,6 +118,7 @@ check('apply() 能跑完（不需要任何配置）', () => {
 // 仍然 PLUGIN=PASS 11 项全过。现在改 OPS 必须同时改这里 —— 这才是契约。
 //
 // v1.3.0 加 `pcb_doctor`：doctor 进了 OPS 表（第 6 个 op），所以这条**必须**跟着改。
+// v1.4.0 加 `pcb_review` 与 `pcb_place_audit`：两个都进了 OPS 表，同样必须同步。
 // 这条改动的方向是「承诺变多」，不是「断言变松」：少一个工具、或工具改名，
 // 这里仍然会红。
 const CONTRACT_TOOLS = [
@@ -126,6 +127,8 @@ const CONTRACT_TOOLS = [
   'pcb_doctor',
   'pcb_fabcheck',
   'pcb_idea_to_design',
+  'pcb_place_audit',
+  'pcb_review',
   'pcb_verify',
 ]
 

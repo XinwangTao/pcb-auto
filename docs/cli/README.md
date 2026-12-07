@@ -1,9 +1,9 @@
 # CLI 参考
 
-`node cli/pcb.mjs` 是零依赖薄壳，6 个操作**只在一处实现**（`core/ops.mjs` 的 `OPS` 表）：
+`node cli/pcb.mjs` 是零依赖薄壳，全部操作**只在一处实现**（`core/ops.mjs` 的 `OPS` 表）：
 本页的用法与退出码来自 `node cli/pcb.mjs list` 与 `node cli/pcb.mjs describe <op>` 的真实输出，
 MCP 工具名是同名加 `pcb_` 前缀。**本页只记最终形态**，能力状态与数字分别见 [STATUS](../STATUS.md)
-与 [MEASUREMENTS](../MEASUREMENTS.md)。
+与 [MEASUREMENTS](../MEASUREMENTS.md)。操作个数不写死 —— 以 `node cli/pcb.mjs list` 与 `OPS` 表为准。
 
 通用约定：
 
@@ -40,15 +40,47 @@ MCP 工具名是同名加 `pcb_` 前缀。**本页只记最终形态**，能力�
 
 ## `fabcheck`
 
-用法：`node cli/pcb.mjs fabcheck <产物目录>`
+用法：`node cli/pcb.mjs fabcheck <产物目录> [--review]`
 
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | `dir`（位置参数） | 是 | 产物目录（相对仓库根或绝对路径） |
+| `--review` | 否 | 附加一份静态评审（kicad-happy），写在结果信封的 `review` 字段里；**不改变 fabcheck 自己的结论 / 退出码** |
 
 退出码：`0` 可下单（0 条阻断）/ `1` 不可下单（≥1 条阻断，**这是结论不是错误**）/ `2` 调用错误（缺 dir、目录不存在、给的不是目录）。
 示例：`node cli/pcb.mjs fabcheck examples/d1`（该样例退 1，1 条 `gerber.copper.thin`）
 失败时先看什么：输出里的 `blockerIds` 与 `blockers`；完整四数组明细用 `node scripts/fabcheck.js <dir>`（别用正则数 `"id"`，那是四个数组的总和）。
+
+## `review`
+
+用法：`node cli/pcb.mjs review <目录> [--stages gerbers,schematic,pcb,cross,emc,thermal,spice,bom] [--strict] [--online]`
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `dir`（位置参数） | 是 | 目标目录：含 `.kicad_sch` / `.kicad_pcb` / 含 Gerber 的 zip / 散装 Gerber + 钻孔 |
+| `--stages` | 否 | 逗号分隔的 stage（不写 = 默认集，缺输入的 stage 记 `skipped` + `reason`，**不算失败**） |
+| `--strict` | 否 | warning > 0 也退 1（默认只让 error 级发现退 1） |
+| `--online` | 否 | 允许 online 组（`bom`，要分销商 key）跑；默认离线 |
+
+退出码：`0` 所有**执行的** stage 完成且 error 级发现 0（warning 允许）/ `1` 有 error 级发现、`--strict` 下 warning>0、或自动模式下有 stage 失败 —— **这是结论不是错误** / `2` 没能测（缺 Python ≥ 3.10、目录不存在、没有可评审产物、显式点名的 stage 跑不起来）。
+示例：`node cli/pcb.mjs review examples/d1`（退 0，`status=warn`，1 条 warning `GR-003`）
+失败时先看什么：`summary` 里的 `stagesRequested / stagesRun / stagesSkipped / stagesFailed` 与各 stage 的 `reason`；**`skipped` 不是通过**。
+**边界**：这是**静态规则评审，不是电气验证** —— 规则本体是 vendored 的 kicad-happy v3.0.2（MIT），误报漏报归上游；它不测短路 / 间距 / 连通性，也不主张能下单。详见 [REVIEW](../../.agents/skills/pcb-auto/references/REVIEW.md)。
+
+## `place-audit`
+
+用法：`node cli/pcb.mjs place-audit <产物目录> [--seeds 1,2,3] [--maxNets 200]`
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `dir`（位置参数） | 是 | 产物目录（含 `_design.snapshot.json` 或 `Netlist.json` + `PnP.csv` + `Gerber.zip`） |
+| `--seeds` | 否 | 随机打乱基线的整数 seed，默认 `1,2,3`（固定 seed 可复现） |
+| `--maxNets` | 否 | 最多分析多少条信号网（默认 200；截断写进 `notes`） |
+
+退出码：`0` 量具跑完（读数在信封里）/ `1` **保留不用**：它不产生「结论为否」/ `2` 没能测（缺输入、目录不存在、读不到 `SIZES` 表）。
+示例：`node cli/pcb.mjs place-audit examples/d1`（退 0；退化输入 —— 可分析信号网为 0，所以 0 交叉是 0/0，不是「完美布局」）
+失败时先看什么：`inputs`（四个输入各自的 sha256_12 与来源）与 `metrics.*.denominator`；**任何读数都要连分母一起读**。
+**边界**：**全是代理指标** —— 交叉数不是布线成本；MST 与去耦距离是器件中心→中心不是引脚→引脚；courtyard 用 `SIZES` 碰撞盒近似（未命中器件单独计分母，是下界）。多大的交叉算要紧要拿它自己的打乱基线当分母看。11 条原则见 [PLACEMENT-PRINCIPLES](../PLACEMENT-PRINCIPLES.md)。
 
 ## `census`
 
@@ -64,11 +96,12 @@ MCP 工具名是同名加 `pcb_` 前缀。**本页只记最终形态**，能力�
 
 ## `verify`
 
-用法：`node cli/pcb.mjs verify [--skip-census]`
+用法：`node cli/pcb.mjs verify [--skip-census] [--review]`
 
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | `--skip-census` | 否 | 跳过 DFM 普查（约 17 s → 6 s） |
+| `--review` | 否 | 附加一份对仓库根的静态评审（写在结果信封的 `review` 字段里）；**不改变 verify 自己的结论 / 退出码** |
 
 退出码：`0` 全部判据通过 / `1` 有判据没过（结论不是错误）/ `2` 没能测（缺 pwsh、语料为空 NOSAMPLE）。
 示例：`node cli/pcb.mjs verify --skip-census`
