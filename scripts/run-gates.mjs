@@ -292,6 +292,10 @@ const GATES = [
   // 最阴险的是它可能不报错：explicitPlacement 会报 moved=15 maxErrMil=0，
   // 因为它是按原坐标摆的 —— 但板变宽 438 mil，所有器件相对位置都变了。
   ['test/absolute-coord-board-size.mjs'],
+  // 天线悬出量自洽性：旧公式 `bMinY - bb.minY` 硬编码底边，只在净空盒贴下边时正确。
+  // 贴上边的设计会被算出 -608 mil 判成「埋入」——一个假失败（实测 esp32-usbc-esd）。
+  // 这条闸门不看代码，只从遥测记录的数字按贴边方向独立重算，看能不能自洽。
+  ['test/antenna-overhang-consistency.mjs'],
 ];
 
 const argv = process.argv.slice(2);

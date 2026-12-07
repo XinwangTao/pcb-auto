@@ -4405,12 +4405,25 @@ try {
     try {
       const allow = new Set((K.allowDesignators || []).map(String));
       // 板边界用**实测**板框 bbox：7.2 的自愈可能放大过板框，拿设计值当板边界会判错对象。
+      //
+      // 四条边都要，不能只取 minY —— 见下面 overhang 的计算：
+      // 净空盒贴哪条边是不定的，只用底边公式会误判朝上的天线。
+      // 实测 `esp32-usbc-esd`：盒贴上边、器件 partMaxY=+23.8、板上边≈+5，
+      // 真实悬出 18.8 mil（几何正确），而旧算法按底边算出 -608.4 判成埋入。
       let bMinY = -bh0;
+      let bMaxY = 0;
+      let bMinX = 0;
+      let bMaxX = bw0;
       for (const pid of (await eda.pcb_PrimitivePolyline.getAllPrimitiveId()) || []) {
         const pl = await eda.pcb_PrimitivePolyline.get(pid);
         if (pl?.getState_Layer?.() !== 11) continue;
         const bb = await eda.pcb_Primitive.getPrimitivesBBox([pid]);
-        if (bb && Number.isFinite(bb.minY)) bMinY = bb.minY;
+        if (bb && Number.isFinite(bb.minY)) {
+          bMinY = bb.minY;
+          if (Number.isFinite(bb.maxY)) bMaxY = bb.maxY;
+          if (Number.isFinite(bb.minX)) bMinX = bb.minX;
+          if (Number.isFinite(bb.maxX)) bMaxX = bb.maxX;
+        }
         break;
       }
       const cIds = (await eda.pcb_PrimitiveComponent.getAllPrimitiveId()) || [];
@@ -4424,14 +4437,49 @@ try {
         if (!hit) continue;
         if (allow.has(des)) {
           allowSeen.push(des);
-          overhangMil = Math.round(bMinY - bb.minY);
-          overhangDetail = {
-            des,
-            boardMinY: Math.round(bMinY * 10) / 10,
-            partMinY: Math.round(bb.minY * 10) / 10,
-            partMaxY: Math.round(bb.maxY * 10) / 10,
-            partMinX: Math.round(bb.minX), partMaxX: Math.round(bb.maxX),
-          };
+          // ── 天线朝哪条边？由**净空盒贴哪条板边**决定，不能硬编码底边 ──
+          //
+          // 旧代码无条件 `bMinY - bb.minY`（底边公式）。实测它只在净空盒贴下边时
+          // 正确：`esp32-usbc` 盒 y[-1375,-1151] 贴下边 ⇒ 算出 +18.8 ✓；
+          // 而 `esp32-usbc-esd` 盒 y[-224,0] 贴**上边**、器件 partMaxY=+23.8、
+          // 板上边≈+5 ⇒ 真实悬出 18.8 mil（几何正确），
+          // 旧算法却算出 -608.4 判成「埋入」—— 一个假失败。
+          //
+          // 容差 20 mil：板框线宽 5 mil + 设计坐标取整误差。
+          const EDGE_TOL = 20;
+          const cand = [
+            { side: '-Y', d: Math.abs(K.y0 - bMinY), over: bMinY - bb.minY },
+            { side: '+Y', d: Math.abs(K.y1 - bMaxY), over: bb.maxY - bMaxY },
+            { side: '-X', d: Math.abs(K.x0 - bMinX), over: bMinX - bb.minX },
+            { side: '+X', d: Math.abs(K.x1 - bMaxX), over: bb.maxX - bMaxX },
+          ].sort((a, b) => a.d - b.d);
+          const edge = cand[0];
+          if (!edge || edge.d > EDGE_TOL) {
+            // 判不出贴哪条边 ⇒ 不许猜，也不许沉默
+            overhangMil = null;
+            overhangDetail = {
+              des, edgeUndetermined: true, nearestDistanceMil: edge ? Math.round(edge.d) : null,
+              box: [K.x0, K.y0, K.x1, K.y1],
+              board: { minX: Math.round(bMinX), maxX: Math.round(bMaxX),
+                minY: Math.round(bMinY), maxY: Math.round(bMaxY) },
+              partMinY: Math.round(bb.minY * 10) / 10,
+              partMaxY: Math.round(bb.maxY * 10) / 10,
+              partMinX: Math.round(bb.minX), partMaxX: Math.round(bb.maxX),
+            };
+            errors.push('antennaKeepout: 净空盒没贴任何板边，天线朝向无法判定'
+              + '（最近边距离 ' + (edge ? Math.round(edge.d) : '?') + ' mil > 容差 ' + EDGE_TOL + '）');
+          } else {
+            overhangMil = Math.round(edge.over);
+            overhangDetail = {
+              des,
+              antennaEdge: edge.side,
+              boardMinY: Math.round(bMinY * 10) / 10,
+              boardMaxY: Math.round(bMaxY * 10) / 10,
+              partMinY: Math.round(bb.minY * 10) / 10,
+              partMaxY: Math.round(bb.maxY * 10) / 10,
+              partMinX: Math.round(bb.minX), partMaxX: Math.round(bb.maxX),
+            };
+          }
         } else intruders.push(des);
       }
     } catch (e) { log('antennaVerifyErr', String(e && e.message).slice(0, 120)); }
@@ -4486,7 +4534,13 @@ try {
     }
     if (overhangMil != null && overhangMil <= 0) {
       errors.push('antennaKeepout: 天线未悬出板边 overhang=' + overhangMil + 'mil'
-        + (overhangDetail ? '（板边 ' + overhangDetail.boardMinY + ' / 器件 ' + overhangDetail.partMinY + '）' : ''));
+        + (overhangDetail
+          ? '（朝 ' + (overhangDetail.antennaEdge || '?') + '，'
+            + '板边 ' + (overhangDetail.antennaEdge === '+Y'
+              ? overhangDetail.boardMaxY : overhangDetail.boardMinY)
+            + ' / 器件 ' + (overhangDetail.antennaEdge === '+Y'
+              ? overhangDetail.partMaxY : overhangDetail.partMinY) + '）'
+          : ''));
     }
   } else {
     log('antennaKeepout', { skipped: '设计文件没有 _antennaKeepout' });
