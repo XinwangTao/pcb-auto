@@ -246,6 +246,14 @@ const GATES = [
   // 1 份（1.4%）禁区被走线穿过 —— esp32-usbc 的 4 条窄槽禁区，叶子 4→7、净效果更差。
   // 所以机制多数有效但不是保证；本闸门盯「建了却被穿过」这类不报错的失败。
   ['test/coppervoids-effectiveness.mjs'],
+  // 槽孔朝向：pipeline 的槽矩形朝向 vs 钻孔 G85 实际朝向。
+  // 实测（2026-12-08，分母 12 个产物 / 24 条槽）：**24 条全部朝向相反，零例外**。
+  // 根因 pipeline3.js L6564 `horiz = |rot mod 180| < 45` 把 rot=180 判成长轴沿 X，
+  // 而钻孔 G85 在同一槽上是 Δx=0（长轴沿 Y）。
+  // 后果：clearance 按旋转 90° 的矩形推走线 ⇒ 修 4 条变 9 条 ⇒ 整轮撤回 ⇒
+  // esp32-usbc 的 4 个 Slot Region 叶子永远消不掉（fabcheck 唯一阻断）。
+  // 本闸门不改 pipeline3.js（另一会话持有），只让这个事实持续可见。
+  ['test/slot-orientation.mjs'],
 ];
 
 const argv = process.argv.slice(2);
@@ -356,14 +364,17 @@ for (const [i, g] of selected.entries()) {
   // 说成「代码有问题」。
   const code = r.status === null ? -1 : r.status;
   const d = decideGateVerdict({ gateCode: code, changedInputs });
-  const verdict = d.verdict === 'ENV_INPUT_CHANGED' ? 'ENV' : d.verdict;
+  // **保留 d.verdict 原样**（含独立的 ENV_INPUT_CHANGED），不要折成 ENV ——
+  // 「输入在动」与「机器缺东西」处置不同，混成一个词就没人知道该做什么。
+  const verdict = d.verdict;
   results.push({
     label, code, verdict, ms,
     // 保留闸门自己的码与不可采信的原因，供汇总与排查用
     gateCode: d.gateCode, inputChanged: d.changed, why: d.reason,
   });
 
-  const tag = verdict.padEnd(5);
+  // 显示用的短标签：ENV_INPUT_CHANGED 太长会破坏对齐，用 ENV* 并在下面单独解释。
+  const tag = (verdict === 'ENV_INPUT_CHANGED' ? 'ENV*' : verdict).padEnd(5);
   console.log(`${String(i + 1).padStart(2)}/${selected.length} ${tag} ${(ms / 1000).toFixed(1).padStart(6)}s  ${label}`);
 
   if (d.verdict === 'ENV_INPUT_CHANGED') {
@@ -373,7 +384,13 @@ for (const [i, g] of selected.entries()) {
     for (const c of d.changed) console.log('        ' + c.path + '  ' + String(c.before) + ' → ' + String(c.after));
     console.log('      处置：等那条并行写入停下来再重跑本闸门。不要因此去改文档/锚点。');
   }
-  if (verdict !== 'PASS') {
+  if (verdict === 'ENV_INPUT_CHANGED') {
+    /*
+     * 输入漂移时不 dump 闸门输出：那份输出是它在**当时那份输入**上的结论，
+     * 而我们已经判定它不可采信。把 25 行无关警告打出来只会淹没真正的原因
+     * （"哪个文件变了"），让人去追 WARN 而不是等一次干净的窗口。
+     */
+  } else if (verdict !== 'PASS') {
     // 输出有界：只打最后 25 行。全文在需要时用 --only 单独跑。
     const txt = `${r.stdout || ''}${r.stderr || ''}`.trim().split('\n');
     const tail = txt.slice(-25);
@@ -409,16 +426,16 @@ if (fail) {
   console.log(`\n✗ 发现失败 ${fail} 条（输入未变却确实失败 ⇒ 可信的失败）：`);
   for (const r of pick('FAIL')) console.log('    ' + r.label);
 }
-if (inputChanged) {
-  console.log(`\n⚠ 输入被改写 ${inputChanged} 条（量的时候对象在动 ⇒ 这一次没量成，不是失败）：`);
-  for (const r of results.filter((x) => x.inputChanged && x.inputChanged.length)) {
-    console.log(`    ${r.label}`);
-    for (const c of r.inputChanged) console.log(`        ${c.path}  ${c.before} → ${c.after}`);
-  }
-}
 if (env) {
-  console.log(`\n⚠ 环境问题 ${env} 条（不是代码失败，是这台机器缺东西）：`);
+  console.log(`\n⚠ 环境问题 ${env} 条（不是代码失败，是这台机器缺东西 ⇒ 去备环境）：`);
   for (const r of pick('ENV')) console.log('    ' + r.label);
+}
+if (inputChanged) {
+  console.log(`\n⚠ 输入被中途改写 ${inputChanged} 条（不是失败、也不是机器缺东西 ⇒ 等它别动再量一次）：`);
+  for (const r of pick('ENV_INPUT_CHANGED')) {
+    console.log('    ' + r.label);
+    for (const c of r.inputChanged || []) console.log(`        ${c.path}  ${c.before} → ${c.after}`);
+  }
 }
 if (crash) {
   console.log(`\n✗ 异常退出 ${crash} 条（超时/信号，既不是通过也不是代码失败）：`);
