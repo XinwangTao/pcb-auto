@@ -48,9 +48,23 @@ const PROBE_FILE = 'out/_manifest-probe.json'
 const PROBE_RAN = 'out/_manifest-probe-ran.txt'
 
 let fails = 0
+/*
+ * --selftest-red：把「改输入 + 闸门自述 0 ⇒ 退 2」这条判据**取反**，期望观察到红。
+ * 这条是本机制的核心 —— 它一旦恒真，整套「输入漂移 ⇒ 2」就是一句空话。
+ */
+const SELFTEST_RED = process.argv.includes('--selftest-red')
 const ok = (n) => console.log(`  ok   ${n}`)
 const bad = (n, d) => { console.log(`  FAIL ${n}${d ? ' — ' + d : ''}`); fails++ }
-const check = (n, c, d) => (c ? ok(n) : bad(n, d))
+/*
+ * 条件必须是**已求值**的布尔，不能是回调。
+ * 理由（实测踩过）：`check(n, () => {...})` 传进来的是函数对象，恒真 ⇒
+ * 断言永远通过，而函数体一行都不执行。仓里 smoke.mjs 的 check 接受回调，
+ * 这个文件不接受；两种签名混用不报错，只会静默恒绿。
+ */
+const check = (n, c, d) => {
+  if (typeof c === 'function') { bad(n, '传进来的是回调（函数对象恒真）—— 断言会永远通过'); return }
+  return c ? ok(n) : bad(n, d)
+}
 
 if (!existsSync(RUN_GATES)) {
   console.error('scripts/run-gates.mjs 不存在 —— 工作树不完整')
@@ -92,7 +106,8 @@ console.log('\n=== 闸门输入清单闸门（中途换输入 ⇒ 2；不换 ⇒
 {
   rmSync(join(ROOT, PROBE_FILE), { force: true })
   const r = runGates({ mutate: true, exit: 0 })
-  check('★ A 改输入 + 闸门自述 0 → 退 2（没量成，不是通过）', r.code === 2, `exit=${r.code}，期望 2`)
+  check('★ A 改输入 + 闸门自述 0 → 退 2（没量成，不是通过）',
+    SELFTEST_RED ? !(r.code === 2) : (r.code === 2), `exit=${r.code}，期望 2`)
   check('★ A 输出点名了那个被改的文件', r.out.includes(PROBE_FILE.replace(/^out\//, '')) || r.out.includes(PROBE_FILE),
     `输出里找不到 ${PROBE_FILE}`)
   check('★ A 输出明确说「结论不可采信」', /⚠ 输入在运行期间被改写，本次结论不可采信/.test(r.out),
@@ -131,6 +146,14 @@ rmSync(join(ROOT, PROBE_FILE), { force: true })
 rmSync(join(ROOT, 'out', 'run', 'gates-input-manifest.json'), { force: true })
 
 console.log('')
+if (SELFTEST_RED) {
+  if (fails > 0) {
+    console.log(`SELFTEST-RED=PASS 观察到 ${fails} 条红（判据确实会红，不是恒真）`)
+    process.exit(0)
+  }
+  console.error('SELFTEST-RED=FAIL 判据被取反后仍然是绿的 —— 这个闸门在空转')
+  process.exit(2)
+}
 if (fails) {
   console.error(`✗ ${fails} 项不符 —— 「输入被中途换掉 ⇒ 2」这条判据没有机制在守`)
   process.exit(1)

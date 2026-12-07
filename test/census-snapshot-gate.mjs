@@ -36,9 +36,23 @@ const NODE = process.execPath
 const CENSUS = join(ROOT, 'out', '_probe', 'fab-census.py')
 
 let fails = 0
+/*
+ * --selftest-red：把「证据快照逐字节未变」这条判据**取反**，期望观察到红。
+ * 观察到红 ⇒ 证明这条判据真的在起作用；仍绿 ⇒ 闸门恒真，退 2 报错。
+ */
+const SELFTEST_RED = process.argv.includes('--selftest-red')
 const ok = (n) => console.log(`  ok   ${n}`)
 const bad = (n, d) => { console.log(`  FAIL ${n}${d ? ' — ' + d : ''}`); fails++ }
-const check = (n, c, d) => (c ? ok(n) : bad(n, d))
+/*
+ * 条件必须是**已求值**的布尔，不能是回调。
+ * 理由（实测踩过）：`check(n, () => {...})` 传进来的是函数对象，恒真 ⇒
+ * 断言永远通过，而函数体一行都不执行。仓里 smoke.mjs 的 check 接受回调，
+ * 这个文件不接受；两种签名混用不报错，只会静默恒绿。
+ */
+const check = (n, c, d) => {
+  if (typeof c === 'function') { bad(n, '传进来的是回调（函数对象恒真）—— 断言会永远通过'); return }
+  return c ? ok(n) : bad(n, d)
+}
 const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex').slice(0, 12)
 
 console.log('\n=== 普查快照不可被普通测量覆盖 ===\n')
@@ -98,7 +112,7 @@ try {
   censusRan = true
 }
 const after = sha(SNAPSHOT)
-check('★ 跑完一次普查，入库证据快照**逐字节未变**', before === after,
+check('★ 跑完一次普查，入库证据快照**逐字节未变**', SELFTEST_RED ? !(before === after) : (before === after),
   `${before} → ${after}。后果：闸门会拿新测量去比旧文档，报出一堆看起来像内容错误的假红`)
 
 // ── last.json 必须被 gitignore（它是产物，不是证据）────────────────
@@ -216,6 +230,15 @@ if (existsSync(probeOut)) { try { unlinkSync(probeOut) } catch { /* 尽力清理
 
 console.log('')
 if (!censusRan) console.log('  注：普查没有真的跑起来，行为层结论仅供参考')
+if (SELFTEST_RED) {
+  // 反向自证：判据被取反后**必须**红。红 ⇒ 证明它真的在起作用。
+  if (fails > 0) {
+    console.log(`SELFTEST-RED=PASS 观察到 ${fails} 条红（判据确实会红，不是恒真）`)
+    process.exit(0)
+  }
+  console.error('SELFTEST-RED=FAIL 判据被取反后仍然是绿的 —— 这个闸门在空转')
+  process.exit(2)
+}
 if (fails) {
   console.error(`✗ ${fails} 项不符 —— 普查仍可能覆盖已发布的证据快照`)
   process.exit(1)

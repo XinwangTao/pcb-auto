@@ -138,6 +138,19 @@ const GATES = [
   // 模块（core/eda-lock.mjs 自证）/ 判据一致（两处实现不许漂移）。
   // **已反向证明**：把五项保护逐个删掉，闸门 5/5 全部变红。
   ['test/eda-lock-gate.mjs'],
+  // 锁**文件格式**契约。`.pipeline.lock` 有 5 个独立消费方（跨语言、跨进程）：
+  // 首行必须是 pid=、必须是逐行 key=value。同时验证陈旧判据三条分支
+  // （新格式看心跳 / 老格式看 mtime / 缺 pid 的坏锁终判陈旧），
+  // 以及 goal 要求的六项可观测字段。带 --selftest-red 自证会红。
+  ['test/eda-lock-format-gate.mjs'],
+  // 锁**单例性**：起 5 个真子进程并发抢，断言恰 1 个成功。
+  //
+  // 为什么必须用真进程：同一进程里的 Promise.all 共享事件循环与同一个 pid，
+  // 测出来的是「代码里有没有 await 竞态」，而事故形态是**两个独立进程**
+  // 同时驱动 EDA。这条只在进程层面成立才有意义。
+  // 同时验证崩溃接管（强杀持锁者 → 能接管且留痕 took_over_from）
+  // 与「活锁存在时第二个必须明确失败」。带 --selftest-red 自证会红。
+  ['test/eda-lock-singleton-gate.mjs'],
   // 普查不许覆盖「已发布的证据快照」。
   //
   // `out/_probe/fab-census.json` 是入库文件：随仓库发布的冻结测量，也是
@@ -331,6 +344,11 @@ const GATE_WATCH = {
   // 否则一次「恰好在坏的瞬间跑到」会被报成「仓库里有语法错误」（真失败，1），
   // 而实际是「量的时候对象在动」（没量成，2）。
   'test/syntax-gate.mjs': ['out/_probe/*.py'],
+  // 锁的两道闸门读的是模块源码，并在**临时目录**里跑真实 acquire ——
+  // 它们的输入就是那个模块。刻意**不**监视仓库根 .pipeline.lock：
+  // 别的会话正常持锁会让它们被误判成「输入变没量成」，而它们根本不碰那把锁。
+  'test/eda-lock-format-gate.mjs': ['core/eda-lock.mjs'],
+  'test/eda-lock-singleton-gate.mjs': ['core/eda-lock.mjs'],
 };
 
 function watchedFor(gatePath) {
