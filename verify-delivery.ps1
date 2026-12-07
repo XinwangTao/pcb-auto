@@ -34,11 +34,8 @@ param(
     [switch]$SkipCensus
 )
 
-if ($SkipCensus) {
-    if ($WriteCensus) {
-        throw '-SkipCensus 与 -WriteCensus 同时给没有意义（旧名已废弃，请只用 -WriteCensus）'
-    }
-    Write-Warning '-SkipCensus 已废弃：它现在的含义是「不刷新本次测量」，请改用 -WriteCensus（含义更准确）。'
+if ($SkipCensus -and $WriteCensus) {
+    throw '-SkipCensus 与 -WriteCensus 同时给没有意义（旧名已废弃，请只用 -WriteCensus）'
 }
 
 $ErrorActionPreference = 'Stop'
@@ -64,8 +61,24 @@ $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch { }
 try { [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false) } catch { }
+
+<#
+ * 废弃开关的警告**必须**放在编码对齐之后。
+ *
+ * 实测（2026-12-08，test/smoke.mjs 抓到）：把它写在 param() 紧后面时，
+ * 这句中文按系统代码页（cp936）写出，被 spawn 按 UTF-8 读 ⇒ 1599 个 U+FFFD。
+ * 而「被抓进管道时中文不乱码」正是这个脚本存在的理由 —— 它自己踩了自己的坑。
+ *
+ * 只在 -SkipCensus（旧名）时触发；-WriteCensus（新名）不受影响。
+ * 注意：这里用 PowerShell 的尖括号块注释，**不是** C 风格的斜杠星 ——
+ * 同一天我在这个文件上因为这个报了「"(” 后应为表达式」。
+ #>
+if ($SkipCensus) {
+    Write-Warning '-SkipCensus 已废弃：它现在的含义是「不刷新本次测量」，请改用 -WriteCensus（含义更准确）。'
+}
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Push-Location $Root
+
 
 # 两个解释器都靠解析，不写死：本机 PATH 上的 python 是 Anaconda，
 # 而这里的量具一直跑在 DSH 自带的那个 python 上 —— 所以 tool-paths.ps1
