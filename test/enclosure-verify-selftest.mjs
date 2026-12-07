@@ -328,7 +328,7 @@ function runGate(dir) {
   rmSync(d, { recursive: true, force: true });
 }
 
-// ── 10. ★ 开口没覆盖板厚 → 必须 exit 1 ─────────────────────────────
+// ── 10. ★ USB1 开口覆盖板厚：没覆盖 → 必须 exit 1 ─────────────────
 // 这是功能性判据：开口若只切了半截，线插进去还是到不了接插件。
 // 伪造一个 z 跨度偏高的开口（只切上半段），断言闸门抓到。
 {
@@ -345,7 +345,7 @@ function runGate(dir) {
   rmSync(d, { recursive: true, force: true });
 }
 
-// ── 11. ★ 开口切深不够（没切穿侧壁）→ 必须 exit 1 ──────────────────
+// ── 11. ★ USB1 开口切穿侧壁：切深不够 → 必须 exit 1 ───────────────
 {
   const badCut = {
     des: 'USB1', side: '-Y', distToEdge: 2.0,
@@ -360,7 +360,7 @@ function runGate(dir) {
   rmSync(d, { recursive: true, force: true });
 }
 
-// ── 12. 开口位置不在墙上 → 必须 exit 1 ─────────────────────────────
+// ── 12. ★ USB1 开口在正确的墙上：开在对面墙 → 必须 exit 1 ─────────
 {
   const badCut = {
     des: 'USB1', side: '-Y', distToEdge: 2.0,
@@ -389,7 +389,7 @@ function runGate(dir) {
   rmSync(d, { recursive: true, force: true });
 }
 
-// ── 14. ★ 环数期望必须跟着孔数走（3 孔板 → 8 环）────────────────────
+// ── 14. ★ 螺柱数量正确（截面环数）：3 孔板 → 8 环 ─────────────────
 // 真实缺陷：判据曾写死 `1+4+4+1=10`（4 螺柱）。安装孔过禁布判定后可能
 // 只剩 3 个（实测 USB-C 板 MH2 落在连接器体内被丢），于是 3 螺柱的板
 // 被误判成「少一个螺柱」——假红。
@@ -432,8 +432,8 @@ function runGate(dir) {
     drillHoles: co.map((h) => ({ x: h.x + 1, y: h.y })),
   });
   const r1 = runGate(shifted);
-  check('★ 螺柱与孔错位 1mm → exit 1', r1.code === 1, `exit=${r1.code}`);
-  check('★ 错位 → 指出对不上的坐标', /对不上|同轴/.test(r1.out));
+  check('★ 螺柱与 PCB 安装孔同轴：错位 1mm → exit 1', r1.code === 1, `exit=${r1.code}`);
+  check('★ 螺柱与 PCB 安装孔同轴：错位 → 指出对不上的坐标', /对不上|同轴/.test(r1.out));
   rmSync(shifted, { recursive: true, force: true });
 
   // 15b. 钻孔只少一个孔 ⇒ 必须红（数量不一致）
@@ -544,8 +544,8 @@ function runGate(dir) {
     const rows = [{ des: 'U1', device: DEV, footprint: FP, rot: 0, x: W / 2, y: -26.70 }];
     const d = makeOutDir(goodParts(), { pnpRows: rows, cutouts: [] });
     const r = runGate(d);
-    check('★ 天线埋在板内 13.6mm → exit 1', r.code === 1, `exit=${r.code}`);
-    check('★ 埋天线 → 指出埋深', /天线 U1 朝外/.test(r.out) && /13\.6/.test(r.out),
+    check('★ 天线 U1 朝外（朝 -Y）：埋在板内 13.6mm → exit 1', r.code === 1, `exit=${r.code}`);
+    check('★ 天线 U1 朝外（朝 -Y）：指出埋深', /天线 U1 朝外/.test(r.out) && /13\.6/.test(r.out),
       r.out.split('\n').find((l) => /天线/.test(l)) || '(无相关输出)');
     rmSync(d, { recursive: true, force: true });
   }
@@ -555,9 +555,147 @@ function runGate(dir) {
     const rows = [{ des: 'U1', device: 'ESP32-SOMETHING', footprint: 'ESP32-WROOM-NEW', rot: 0, x: W / 2, y: -12.6 }];
     const d = makeOutDir(goodParts(), { pnpRows: rows, cutouts: [] });
     const r = runGate(d);
-    check('★ 模组封装不在几何表 → exit 1（不许沉默）', r.code === 1, `exit=${r.code}`);
-    check('★ 说来由', /无法判定|几何表/.test(r.out),
+    check('★ 天线 U1 朝向可判定：模组封装不在几何表 → exit 1（不许沉默）', r.code === 1, `exit=${r.code}`);
+    check('★ 天线 U1 朝向可判定：说来由', /无法判定|几何表/.test(r.out),
       r.out.split('\n').find((l) => /天线/.test(l)) || '(无相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
+}
+
+// ── 16b. ★ base 的尺寸/体积/内腔 4 类判据各来一个反例 ──────────────
+//
+// 为什么补这一组：目标要求「每条判据都必须有『会红』的反例自测」。
+// 补之前实测：35 条 chk 断言里 **14 条没有任何反例**，其中就包括
+// `base 宽/高/厚 = 规划值` 这四条**结构性尺寸**判据。
+//
+// 后果很具体：如果 `_enclosure-verify.mjs` 把 `p.size[0]` 读成 `p.size[1]`、
+// 或把容差写成 `<= 1e9`，套件照样全绿 —— 而外壳尺寸错了，打出来装不上。
+// lid 那 7 项正是因为这个理由被补过（见上一节注释），现在轮到 base。
+//
+// 每条都给一个**单点坏值**，红了能直接定位到哪一项。
+{
+  const badBases = [
+    ['有 base 部件', (p) => { delete p.base; }, /有 base 部件/],
+    ['base 宽 = 规划值', (p) => { p.base.size[0] += 1.5; }, /base 宽 = 规划值/],
+    ['base 高 = 规划值', (p) => { p.base.size[1] += 1.5; }, /base 高 = 规划值/],
+    ['base 厚 = 规划值', (p) => { p.base.size[2] += 1.5; }, /base 厚 = 规划值/],
+    ['base 底面在 z=0', (p) => { p.base.bbox_min[2] = 1.5; }, /base 底面在 z=0/],
+    ['base 体积量级正确（±25%，只抓结构性错误）', (p) => { p.base.volume *= 2; }, /base 体积量级正确/],
+  ];
+
+  for (const [label, mutate, wantInOut] of badBases) {
+    const p = goodParts();
+    mutate(p);
+    const d = makeOutDir(p);
+    const r = runGate(d);
+    check(`★ ${label} 被改坏 → exit 1`, r.code === 1, `exit=${r.code}`);
+    check(`★ ${label} → 指出是哪一项`, wantInOut.test(r.out),
+      r.out.split('\n').find((l) => /base/.test(l)) || '(无 base 相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
+
+  // 截面环数读不到 ⇒ 必须红，不许当成「0 个螺柱，正好对上 0 个孔」。
+  // 这是「读不到输入不许沉默」的形状：缺 section 行时 loops 无从计算。
+  {
+    const d = makeOutDir(goodParts(), { sectionOverride: null });
+    const r = runGate(d);
+    check('★ 缺 section 自查行 → exit 1（环数读不到不许沉默）', r.code === 1, `exit=${r.code}`);
+    check('★ 缺 section 行 → 说明读不到',
+      /螺柱截面环数可读|section/.test(r.out),
+      r.out.split('\n').find((l) => /螺柱|section/.test(l)) || '(无相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
+
+  // 内腔高度不够 ⇒ 必须红（装不进去）
+  {
+    const d = makeOutDir(goodParts(), { planOverride: { innerZMm: 1.0 } });
+    const r = runGate(d);
+    check('★ 内腔高度不够 → exit 1', r.code === 1, `exit=${r.code}`);
+    check('★ 内腔不够 → 指出容不下',
+      /内腔高度容得下最高器件/.test(r.out),
+      r.out.split('\n').find((l) => /内腔/.test(l)) || '(无相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
+
+  // 用了回退默认高度 ⇒ 必须红（「没实测」不等于「通过」）
+  {
+    const d = makeOutDir(goodParts(), { planOverride: { usedFallback: true } });
+    const r = runGate(d);
+    check('★ 最高器件高度用了回退 → exit 1（没实测 ≠ 通过）', r.code === 1, `exit=${r.code}`);
+    check('★ 回退 → 指出非实测',
+      /最高器件高度已实测/.test(r.out),
+      r.out.split('\n').find((l) => /回退|实测/.test(l)) || '(无相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
+
+  // 产物文件缺失 / 过小 ⇒ 必须红（交不出东西就是没交付）
+  {
+    const d = makeOutDir(goodParts(), { noStep: true });
+    const r = runGate(d);
+    check('★ 产物 enclosure.step 存在：缺文件 → exit 1', r.code === 1, `exit=${r.code}`);
+    check('★ 产物 enclosure.step 存在：指出不存在',
+      /enclosure\.step 存在/.test(r.out),
+      r.out.split('\n').find((l) => /step/.test(l)) || '(无相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
+  {
+    const d = makeOutDir(goodParts(), { smallFiles: true });
+    const r = runGate(d);
+    check('★ 产物 enclosure.step 非空：文件过小 → exit 1', r.code === 1, `exit=${r.code}`);
+    check('★ 产物 enclosure.step 非空：指出字节数不足',
+      /非空/.test(r.out) && /B </.test(r.out),
+      r.out.split('\n').find((l) => /非空/.test(l)) || '(无相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
+
+  // 选墙依据必须是 rotation（不是「猜的」）。
+  // 这条为什么必须有反例：如果它写成 `wallSource === 'rotation' || true`、
+  // 或漏读这个字段，那么一个**靠猜**推出的墙面照样通过 ——
+  // 而墙面猜错 = USB-C 开口开在没有插头的墙上 = **用户插不进去**。
+  // 这正是用户报的原始问题（「USB 方向反了」）的同一类错误。
+  {
+    // 样本必须**完备**，否则它红的不是我们要验的那一项：
+    //
+    // ① `footprint` 不能省 —— USB-C 判据靠它分流；缺了就退回「最近墙」分支，
+    //    「选墙依据必须是 rotation」那条根本不会被执行（`if (isUsbC && rotOk)`）。
+    // ② `rot` 必须让腔口真的朝 +Y。闸门 L318：`ang = (rot - 90) mod 360`，
+    //    ang=90 ⇒ +Y。**rot=0 的腔口朝 -Y**，所以我第一版（rot 默认 0 + side '+Y'）
+    //    必然红 —— 那是样本错，不是闸门错。
+    // ③ `cy` 必须精确落在墙上：`|c.cy - halfH| < 0.01`，halfH = outerMm.h/2。
+    const halfH = PLAN.outerMm.h / 2;
+    const halfW = PLAN.outerMm.w / 2;   // cx 取 0（用不到），留着便于以后改墙
+    void halfW;
+    const goodCut = [{
+      des: 'USB1',
+      footprint: 'USB-C_SMD-TYPE-C-31-M-12_1',
+      side: '+Y', distToEdge: 5.66, wallSource: 'rotation',
+      cx: 0, cy: halfH, cz: 6.55,
+      sx: 9.5, sy: 8, sz: 4.1, width: 9.5, height: 4.1,
+    }];
+    // PnP 行：rot=180 ⇒ 腔口朝 +Y，与 goodCut.side 一致。
+    // x/y 从 cutout 的模型坐标反推（modelX = pcbX − W/2，modelY = pcbY + H/2）。
+    const goodRows = [{
+      des: 'USB1',
+      device: 'USB-C', footprint: 'USB-C_SMD-TYPE-C-31-M-12_1', rot: 180,
+      x: 0 + PLAN.boardMm.w / 2,
+      y: halfH - PLAN.boardMm.h / 2,
+    }];
+
+    // 先确认好样本是绿的（否则下面的红不是这条造成的）
+    const dOk = makeOutDir(goodParts(), { cutouts: goodCut, pnpRows: goodRows });
+    const rOk = runGate(dOk);
+    check('★ 选墙依据 rotation 的好样本通过', rOk.code === 0,
+      `exit=${rOk.code}` + (rOk.code ? ' ' + rOk.out.split('\n').filter((l) => /✗/.test(l)).join(' | ').slice(0, 200) : ''));
+    rmSync(dOk, { recursive: true, force: true });
+
+    // 坏值：把 wallSource 改成 'guess'（其余全对）
+    const badCut = [{ ...goodCut[0], wallSource: 'guess' }];
+    const d = makeOutDir(goodParts(), { cutouts: badCut, pnpRows: goodRows });
+    const r = runGate(d);
+    check('★ USB1 选墙依据标注为 rotation：写成 guess → exit 1', r.code === 1, `exit=${r.code}`);
+    check('★ USB1 选墙依据标注为 rotation：指出应为 rotation',
+      /选墙依据/.test(r.out),
+      r.out.split('\n').find((l) => /选墙依据|rotation/.test(l)) || '(无相关输出)');
     rmSync(d, { recursive: true, force: true });
   }
 }
@@ -581,6 +719,34 @@ function runGate(dir) {
     ['lid 宽 = 规划值', (p) => { p.lid.size[0] += 1.5; }, /lid 宽 = 规划值/],
     ['lid 高 = 规划值', (p) => { p.lid.size[2] += 1.5; }, /lid 高 = 规划值/],
   ];
+
+  // ★ base 的网格类 5 项：与 lid 同一段 `for (const name of ['base','lid'])` 代码。
+  //
+  // 为什么必须单独补：`badLids` 那 7 项是**只针对 lid** 造的。
+  // base 的 水密/非流形/边界/退化/单连通 **从来没有被喂过坏值** ——
+  // 如果循环的 base 分支被改坏（比如 `p` 取错、索引写错），
+  // 套件照样全绿，而 **base 是承重件**：它不水密/有非流形边，全都拦不住。
+  //
+  // 反例覆盖率闸门（test/negative-coverage.mjs）在收紧匹配后把这条暴露出来 ——
+  // 之前用宽松的「反向包含」规则，一直被蒙过去。
+  const badBaseMesh = [
+    ['base 水密', (p) => { p.base.watertight = false; }, /base 水密/],
+    ['base 无非流形边', (p) => { p.base.non_manifold_edges = 3; }, /base 无非流形边/],
+    ['base 无边界边', (p) => { p.base.boundary_edges = 2; }, /base 无边界边/],
+    ['base 无退化面', (p) => { p.base.degenerate_faces = 5; }, /base 无退化面/],
+    ['base 单连通', (p) => { p.base.components = 2; }, /base 单连通/],
+  ];
+
+  for (const [label, mutate, wantInOut] of badBaseMesh) {
+    const p = goodParts();
+    mutate(p);
+    const d = makeOutDir(p);
+    const r = runGate(d);
+    check(`★ ${label} 被改坏 → exit 1`, r.code === 1, `exit=${r.code}`);
+    check(`★ ${label} → 指出是哪一项`, wantInOut.test(r.out),
+      r.out.split('\n').find((l) => /base/.test(l)) || '(无 base 相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
 
   for (const [label, mutate, wantInOut] of badLids) {
     const p = goodParts();
