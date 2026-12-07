@@ -97,14 +97,14 @@ node cli/pcb.mjs place-audit examples/d1         # degenerate input: one part, a
 
 > **To run the checks / gates yourself, use `git clone`, not the Release `.tgz`.**
 > The release package follows a whitelist (`tools/pack-release.mjs`) and **deliberately excludes `test/`** —
-> it ships only what is needed to run. So inside the `.tgz`, `npm test` (47 gates), `npm run release-check`,
+> it ships only what is needed to run. So inside the `.tgz`, `npm test` (the whole gate suite; count via `node scripts/run-gates.mjs --list`), `npm run release-check`,
 > `npm run mutants` and similar scripts fail with `MODULE_NOT_FOUND` (see `INSTALL-NOTE.md` in the
 > package); **that is not a broken install**. The package suits "I only want to drive the CLI / MCP / plugin";
 > recomputing, verifying gates and checking evidence consistency all need a clone:
 >
 > ```bash
 > git clone https://github.com/XinwangTao/pcb-auto.git && cd pcb-auto
-> npm install && npm test        # 47 gates
+> npm install && npm test        # whole gate suite (count changes; query with --list)
 > ```
 
 ## Electrical sanity checks (items 15–17 of the 17)
@@ -159,7 +159,7 @@ Every `run-all.ps1` shares one EDA headless session, so **concurrent runs contam
 - **`--review` opt-in attachment**: `fabcheck` / `verify` can attach a review **without changing their verdict or exit code**.
 - **Automatic A3/A2 schematic sheet selection**: picks one of A4 / A3 / A2 from measured metrics (`chooseSchematicPaper()`, shared with 4 schematic gates); **whether the EDA accepts A2 is not verified yet**, and a failure falls back A2 → A3 → A4 with a log line.
 - **6 schematic / relayout gates** now measure **the sheet the shipping code actually selects** instead of hard-coding A4.
-- **47 gates** run and aggregate through `scripts/run-gates.mjs` (no more `&&` short-circuit, so one red gate cannot swallow the rest).
+- **The whole gate suite** runs and aggregates through `scripts/run-gates.mjs` (no more `&&` short-circuit, so one red gate cannot swallow the rest).
 
 Details in [CHANGELOG.md](CHANGELOG.md) and [docs/releases/README.md](docs/releases/README.md). This release **still does not** include live EDA build acceptance (deferred).
 

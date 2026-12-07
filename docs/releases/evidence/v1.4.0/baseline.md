@@ -27,7 +27,7 @@
 
 1. `node tools/release-check.mjs` 退出 0（版本多处一致、CHANGELOG 段存在、四件套齐且哈希逐字节相符、
    两份结论均为 `pass`、用例行合格、证据已被 git 跟踪）。
-2. `npm test`（即 `node scripts/run-gates.mjs`）退出 0：**47 道闸门全跑、无失败、无环境缺件**。
+2. `npm test`（即 `node scripts/run-gates.mjs`）退出 0：**48 道闸门全跑、无失败、无环境缺件**。
    条数从 `scripts/run-gates.mjs` 的 `GATES` 现读，不在本文写死。
 3. 在范围内的用例（`test-cases.md` 里未标 `deferred` 的行）状态必须为 `pass`；
    延期用例保持 `not-run`。

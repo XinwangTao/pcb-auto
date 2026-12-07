@@ -1,0 +1,105 @@
+fix(enclosure): 开口按腔口朝向选墙；天线朝外变成闸门；PnP 双格式解析
+
+## 1. 接插件开口开错墙（真 bug，会让外壳作废）
+
+原来按「器件中心离哪条板边最近」选墙。在板角器件上这是错的：
+
+  usbc-port: USB1 中心距 +Y 边 5.38mm、距 +X 边 5.67mm ⇒ 旧逻辑选 +Y
+  但三维腔口实际朝 +X（EDA 导出 OBJ 逐端渲染：+X 端是圆角开口，
+  −X 端是后端引脚）⇒ 洞开在没口的那面墙上，线插不进去。
+
+改为按 PnP 的 Rotation 推腔口朝向，约定用同封装三块板实测校准：
+  rot=0 → −Y / rot=90 → +X / rot=180 → +Y / rot=270 → −X
+（即局部腔口 = −Y，绕 Z 逆时针转 rot）。且只在腔口朝向那侧真贴边（≤6mm）
+才开洞；朝向明确但离得远就记进 skipped，因为那是布局问题不是开洞问题。
+
+cutout.wallSource 记录本次用的是 rotation 还是退化的 nearest，
+闸门对「USB-C 且已知 rotation 时必须是 rotation」单独断言，防止静默退化。
+
+证据（docs/showcase/usb-audit/）：
+  01-usbc-port-腔口朝+X.png  从 +X 端看到圆角开口
+  02-usbc-port-后端引脚.png  从 −X 端看到后端引脚
+  05-修复后-开口在+X墙.png    修复后 cut at=(26.212,…) = 外壳半宽
+
+闸门不是自洽的：拿旧错版跑会红「应为 +X，实际开在 +Y」；
+同一块板修复后 PASS。
+
+## 2. 天线必须朝外（用户硬规则）
+
+ESP32/ESP8266 模组的 PCB 天线前方若压着板料或壳壁，2.4GHz 直接被吃掉。
+板子单独通电能用，一装壳就断连。而 DRC 与 fabcheck 都不看射频朝向。
+
+新增 planAntenna()：按封装查表推天线端位置。表里的数是 EDA 导出 OBJ
+实测的，不是抄手册：
+  ESP32-C3-WROOM-02  天线端 13.10 / 后端 6.90（和 = 20.00 = 包围盒长轴 ✓）
+  ESP32-S3-WROOM-1   天线端 16.66 / 后端 9.50（748×1030mil，天线段 282mil）
+
+tipToEdge = 焊盘中心到该墙距离 − 天线端：
+  >0 埋在板内 / ≈0 齐边 / <0 悬出板外（Espressif 推荐）
+  阈值 ≤3mm outward、>8mm buried 报红；封装不在表里报 unknown 也报红
+  （判不出不等于通过）。
+
+实测三块板全部不合格：
+  ...12pvch8  朝 −Y  埋 12.82mm
+  ...13pc12u  朝 +Y  埋 13.60mm
+  ...15pl29e  朝 −Y  埋 14.37mm
+与 OBJ 高度剖面独立吻合（屏蔽罩 3.21mm、天线区 0.82mm）。
+有外壳的 17 个目录里 3 个因此新增红，全是 ESP32。
+
+自测新增 5 条反例：贴边绿 / 埋入红 / 极性未知红，且坏样本必须指出埋深。
+
+## 3. 修好两块 ESP32 板的天线摆放
+
+新增 scripts/antenna-placement.mjs：枚举四面墙、按碰撞数与位移排序选最优，
+挡路的被动件就近挪到空位，生成 _placement（显式摆放，会整段跳过 autoLayout）。
+坐标口径用 mic-esp32s3-v6a-usb 的 36/36 条对照钉死：mil、y 与 PnP 同号。
+
+重建实证：U1 @(34.239, −22.327) rot=180，天线端悬出板外 0.5mm，
+闸门天线判据由红转绿。
+
+顺带钉住板框：设计声明 1400×1100 mil，产物实际 1750×1375（重试阶梯
+expand-1.25x 扩板没回写，1400×1.25=1750 ✓）。不钉住的话重建会按小板建，
+模组直接出界。
+
+## 4. 新增 pnp-io.mjs：PnP.csv 有两种格式
+
+同一天实测出现两种：
+  归一化后     UTF-8 BOM / 逗号 / 数值裸写 41.952
+  EDA 原生导出 UTF-16LE / 制表符 / 加引号 / 带单位 "34.239mm"
+
+构建失败时归一化那步不跑，产物里就是原生格式（fabcheck.js 对此只报警告）。
+而按「UTF-8+逗号」解析的代码**不报错**，只是读成空数组，表现为
+「板上没有接插件」「没有模组」—— 又一次「读不到输入却给出通过结论」。
+
+pnp-io.mjs 判 BOM 定编码、按表头定分隔符、剥引号、去单位（mm/mil），
+读不到时返回 { ok:false, why } 而不是空数组。enclosure.mjs /
+_enclosure-verify.mjs / antenna-placement.mjs 三处全部接入，
+消除三份会漂移的内联实现。
+
+## 5. docs/FAILURES.md 重锚
+
+pipeline3.js 被并发重写导致行号漂移。用仓库自有工具
+scripts/_reanchor-failures.mjs --write 按内容重锚：
+  DOC-ANCHORS 从 FAIL 转为 PASS（26 符号全覆盖 / 155 处引用无一越界）
+
+doc-refs 仍有 27 处红：它们要求「行号指向的那行里含这段代码原文」，
+而重写把代码挪走或改写了。硬改会把引用指到不存在的代码上，比红着更糟，
+留待单独处理。
+
+## 未解决（明确不掩盖）
+
+pipeline3.js 当前对**原始设计**也产生 Clearance Error | Slot Region to Track。
+对照实验（同日同机）：
+  原始设计 + 旧流水线  → 通过，0 违规
+  原始设计 + 当前流水线 → 不通过，leaf 2/4
+  天线摆放 + 当前流水线 → 不通过，leaf 4/8
+所以 DRC 回退是流水线重写引入的，与本次改动无关；本次只是让同类违规从 2 变 4。
+板子仍不可下单，头号阻断是那条 slot-region 违规。
+
+## 验证
+
+  test/enclosure-verify-selftest.mjs  20 条用例全绿（17 组坏样本全被抓）
+  out/_probe/test-pnp-io.mjs          两种真实格式都解析正确
+  test/doc-anchors.mjs                PASS
+  test/doc-links.mjs                  PASS 303 链接
+  test/syntax-gate.mjs                PASS 711 个文件

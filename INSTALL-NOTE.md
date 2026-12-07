@@ -24,7 +24,7 @@
 —— **这不是装坏了**：
 
 ```
-npm test                     # 47 道闸门
+npm test                     # 48 道闸门
 npm run test:ci
 npm run mutants
 npm run doc-links
@@ -63,7 +63,7 @@ kicad-happy 分析脚本（Python ≥3.10，纯标准库，不用 `pip install`�
 ```bash
 git clone https://github.com/XinwangTao/pcb-auto.git && cd pcb-auto
 npm install
-npm test                              # 47 道闸门
+npm test                              # 48 道闸门
 node tools/release-check.mjs          # 发布证据包的哈希与结论对账
 ```
 

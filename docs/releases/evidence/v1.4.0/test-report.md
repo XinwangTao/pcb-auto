@@ -22,7 +22,7 @@
 | T5 | pass | `node test/mutants.mjs` → `MUTANTS=PASS 16/16 命中 · 覆盖判据 15 / 共 72（20.8%）· 未命中 0`，退出 0 | 20.8% 的分母是 `fabcheck` 的 72 个注册判据；覆盖只统计真的在突变输出里出现的 id。`fabcheck` 本体的 sha256_12 见索引 A1 |
 | T6 | pass | `pwsh -NoProfile -ExecutionPolicy Bypass -File verify-delivery.ps1 -SkipCensus` → 退出 0，`VERDICT=PASS`，**PASS 20 / INFO 20 / WARN 3 / FAIL 0 / ERROR 0**。用的是本版工作树里的 `verify-delivery.ps1`（sha256_12 见索引 A2）。WARN 3 条是「同名键不同义」，不是证据矛盾 | **必须带 `-SkipCensus`**：不带它脚本会重跑普查并**重写 `out/_probe/fab-census.json`**，等于验证动作改掉被测证据。带上它则读磁盘上「上一次」的快照 —— 而作者语料是**活的**（并行构建在跑），所以本行 INFO 里的普查口径是**那份 JSON 的读数**，与发布冻结快照是两个时刻的测量，各自带 as-of，不可混引。裸 clone 缺 `out/` 与 `video/out` → 同一命令给 `VERDICT=NOSAMPLE` + 退出 2（没法判定，不是通过） |
 | T7 | pass | `node cli/pcb.mjs census --settle 180` → `source=live`，`dirs=237` / `174` 可下单 / `63` 有阻断（`fabOk` / `blocked`） / `parseErrors=0`，`fabcheck` 的 sha256_12 见索引 A1 | 分母随 settle 与在飞目录变（本版同日就出现过 236 → 237，且 `fabOk` 在 173/174 之间变过一次，因为并行构建在往语料里加目录）。**快照会被 `census` 与 `verify-delivery.ps1` 重写**，所以「复算：读快照」只对**随本版入库的那一版**成立。本行 as-of 见索引 T7 |
-| T8 | pass | **真实 EDA 构建验证 A2 图幅**（本版最重要的新证据，时刻见索引 T8）：`pwsh -NoProfile -File .\\run-all.ps1 -Design designs\\d14b-stepper-closed-loop.json` 跑通，产物目录 `out/AI_闭环步进驱动板_58pha76-<该次构建的时间戳>`（58 器件 / 210 连接。。三条判据同时成立：① `layout-report.json` 的 `page` 是 `A2`、`sheet` 为 A2 尺寸；② **成品 `Schematic.pdf` 的 `/MediaBox` 折算成毫米为 A2 幅面**（这是「EDA 真的接受了」与「代码自说自话」的唯一分界）；③ 日志里没有 `paperSizeRetryA3` / `paperFallback`。旁证：`_run.json` 的 `ok` 为真、`drcPassed` 为真、导出齐全 | **这是一次观测**（58 件设计 × 这一版 EDA），不是保证。换 EDA 版本或更大的设计仍可能退化，退化时会留 `paperSizeRetryA3` / `paperFallback` 日志 —— 那才是判据。本行 as-of 见索引 T8 |
+| T8 | pass | **真实 EDA 构建验证 A2 图幅**（本版最重要的新证据）：`pwsh -NoProfile -File .\\run-all.ps1 -Design designs\\d14b-stepper-closed-loop.json` 跑通，58 器件 / 210 连接。三条判据同时成立：① `layout-report.json` 的 `page` 是 `A2`、`sheet` 为 A2 尺寸；② **成品 `Schematic.pdf` 的 `/MediaBox` 折算成毫米为 A2 幅面**（这是「EDA 真的接受了」与「代码自说自话」的唯一分界）；③ 日志里没有 `paperSizeRetryA3` / `paperFallback`。旁证：`_run.json` 的 `ok` 为真、其 `gates.drcPassed` 为真、`gates.exportsOk` 为 6/6 | **这是一次观测**（58 件设计 × 这一版 EDA），不是保证。换 EDA 版本或更大的设计仍可能退化，退化时会留 `paperSizeRetryA3` / `paperFallback` 日志 —— 那才是判据。**被测产物目录与 as-of 只在读数索引 T8 里各写一份**（目录名含构建时间戳，正文按「零例外」规则不重复） |
 | T9 | pass | 两个新操作的行为契约：`node test/review-gate.mjs` → 35/35 通过、退出 0；`node test/place-audit-gate.mjs` → 78 通过 / 0 失败、退出 0（`--selftest` 23/0）；`node test/vendor-drift.mjs` → 退出 0（256 文件与体积被钉住，改一字节即红）。确定性：`review` 对同一输入两次 stdout **逐字节相同**；对真实 KiCad 工程也逐字节相同。`fabcheck --review` 与不带 `--review` 的退出码**相同**（都退 1），`orderable` / `blockerCount` 不变 | 上游许可证逐字保存、清单 sha256 钉住。`review` 是**静态规则评审不是电气验证**；`place-audit` 是**代理指标不是布线成本**。两者都不改变 `fabcheck` 的可下单结论。本行 as-of 见索引 T9 |
 | E1 | pass | 在 `baseline.md` 最终字节追加 1 个空格 → `node tools/release-check.mjs` 退出 1 且报 `[SHA256] baseline.md` 不符；逐字节还原后与 `manifest.json` 相同（三个哈希见索引 E1）。另在 `--root` 夹具上验证「唯一阻断项是 `independentReview`」：改成 `pass` 即 `RELEASE-CHECK=PASS`、退出 0 | 夹具是本机临时目录合成的（含合成 CHANGELOG），只验判定逻辑；真实仓库的字节级负样本另有记录 |
 | N1 | pass | `node cli/pcb.mjs nosuchop` → 退出 2 + `code=UNKNOWN_OP` 并列出合法操作；`node cli/pcb.mjs fabcheck`（无参数）→ 退出 2 的结构化信封；`describe` 大小写不同 → 退出 2；`describe __proto__` → 退出 2 | 退出码 2 = 调用错误；不许退 0 或 1 |
@@ -125,9 +125,9 @@ node tools/release-check.mjs
       "id": "E1",
       "file": "baseline.md",
       "injection": "在最终字节追加 1 个空格",
-      "diskSha256": "982614bf98ea",
-      "manifestSha256": "e6a1b36412d3",
-      "restoredSha256": "e6a1b36412d31b97",
+      "diskSha256": "d5fd3020d9ec",
+      "manifestSha256": "731c1e4b2f29",
+      "restoredSha256": "731c1e4b2f295a87",
       "expect": "release-check 退出 1 且报 [SHA256] baseline.md 不符；还原后逐字节相同"
     }
   ],
@@ -139,7 +139,7 @@ node tools/release-check.mjs
     { "case": "T5", "asOf": "2026-12-07T18:31:00+08:00", "commit": null, "noCommitReason": "script: 突变测试跑的是脚本自身，未锚定特定提交" },
     { "case": "T6", "asOf": "2026-12-07T18:41:00+08:00", "commit": null, "noCommitReason": "worktree: 用工作树里的 verify-delivery.ps1 + 真实语料；语料是活的，非某个提交" },
     { "case": "T7", "asOf": "2026-12-07T18:50:05+08:00", "commit": null, "noCommitReason": "snapshot: T7 的 as-of 就是普查快照自身的 measured_at —— 语料是活的，不属于任何提交" },
-    { "case": "T8", "asOf": "2026-12-07T18:50:05+08:00", "commit": null, "noCommitReason": "corpus: 读数取自那次构建的产物目录（其 _run.json 的 generatedAt 就是 asOf；目录名见正文 T8），构建由并行会话驱动，不对应某个提交" },
+    { "case": "T8", "asOf": "2026-12-07T18:13:18+08:00", "commit": null, "noCommitReason": "corpus: 读数取自 out/AI_闭环步进驱动板_58pha76-20261207-180253 —— 该目录 _run.json 的 generatedAt 就是这条 asOf（UTC 10:13:18.317Z = +08 18:13:18）；构建由并行会话驱动，不对应某个提交", "productDir": "out/AI_闭环步进驱动板_58pha76-20261207-180253" },
     { "case": "T9", "asOf": "2026-12-07T18:28:00+08:00", "commit": null, "noCommitReason": "worktree: 两条新 op 的契约测试跑在工作树上" }
   ]
 }

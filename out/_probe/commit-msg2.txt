@@ -1,0 +1,75 @@
+feat(ops): 新增 build-board —— 主入口原来是半份交付物（没有安装孔、没有外壳）
+
+## 问题：`build` 只跑 stage 1
+
+`pcb_build` / `cli build` 映射到 `run-all.ps1`，也就是**只跑 pipeline3.js**。
+产出的目录：
+
+  · 没有 3.2mm NPTH 安装孔（NPTH 里只有 0.6mm 孔）
+  · 没有 _mounting-holes.json，没有 enclosure/
+
+完整链本来就存在于 `scripts/build-board.mjs`（它的头部注释写着
+"流水线 → 安装孔 → 外壳"，且明确设计为不改 pipeline3.js），
+但它从未被暴露成 op —— 所以主入口给的是半份交付物。
+
+## 为什么这会真的让外壳闸门变红
+
+`enclosure.mjs` 是按「安装孔」规划螺柱的。于是拿 `build` 的产物去跑外壳闸门，
+红在「螺柱 4 个 / 钻孔 0 个」—— 一边按有孔规划、一边说没孔，因为那个孔
+从来没被注入。这不是闸门误报，是交付物真的缺了一段。
+
+## 实测（2026-12-07，同一份产物，注入前后）
+
+注入前：
+  Hole size 行 = ['Hole size 1 = 0.60000 METRIC']
+  外壳闸门     = FAIL，红在「螺柱 4 个 / 钻孔 0 个」，31/32 项通过
+
+跑 `build-board --skipPipeline` 后：
+  Hole size 行 = ['Hole size 1 = 0.60000 METRIC', 'Hole size (mounting) = 3.20000 METRIC']
+  3.2mm 孔坐标 = (3.5,-3.5) (40.95,-3.5) (3.5,-31.425) (40.95,-31.425)
+  外壳闸门     = PASS 32/32，含「螺柱与 PCB 安装孔同轴」
+
+## 为什么不直接改 build 的语义
+
+已有调用方（批处理、CI、别的会话、smoke）依赖 `build` = 「只跑流水线」这件事。
+悄悄让它多跑十几分钟并改写 Gerber.zip，是破坏性变更。所以新增一个 op，
+两个操作各自回答不同问题：
+
+  build       = 只跑流水线（快；产物不含安装孔与外壳）
+  build-board = 流水线 → 3.2mm NPTH 安装孔 → 3D 外壳 → 外壳自证闸门
+
+## op 实现要点
+
+· 直接 spawn node 而不是 pwsh：build-board.mjs 本身是 node 脚本，
+  多套一层 pwsh 只会多一次运行时加载，还让退出码多一层转述。
+· 复用 buildLimiter 排队语义，与 build 共享并发名额。
+· 结果读 `build-report.json`（build-board 自己写的阶段表）。
+  **读不到就明说「阶段结果未知」**，绝不用「阶段全绿」冒充
+  —— 这是本仓库反复踩的「未验证 != 通过」。
+· 额外给两个可观测字段而不是靠自述：
+  mountingHolesInjected（_mounting-holes.json 是否存在）、
+  enclosureBuilt（enclosure/proof.json 是否存在）。
+· fabcheck 只转述 readings/worst 供解释，权威仍是**退出码**。
+  实测本板 worst=1（DRC slot-region 阻断），所以这个 op 现在正确返回 1。
+
+## 契约同步（两处硬编码期望值）
+
+`test/cli-contract.mjs` 与 `test/smoke.mjs` 都**故意硬编码**操作集合
+（不从 core.OPS 推导，否则删掉一个操作也是绿的）。两处都加上 build-board，
+并把「哪些操作可以声明 eda 依赖」改成显式集合 EDA_OPS = {build, build-board}：
+新增一个会拉 EDA 的操作而不改这里，就是没把契约当回事。
+
+## 验证
+
+  test/cli-contract.mjs            25 项全过（含 MCP pcb_build_board 存在）
+  test/smoke.mjs                   96 项全过
+  node cli/pcb.mjs list            9 个操作
+  MCP tools/list                   9 个工具，含 pcb_build_board
+  build-board --skipPipeline 实测   安装孔 ✓ / 外壳 ✓ / 外壳闸门 32/32 PASS
+
+## 仍未解决
+
+fabcheck 仍 exit 1：唯一阻断是 `drc.leaves.open`
+（Clearance Error | Slot Region to Track，2 条 GND 走线离槽 0.46/0.51mm）。
+那条是 pipeline3.js 层面的问题，与本次改动无关 —— 本次只是让交付物变完整，
+并把「缺孔→外壳闸门红」这条因果固定下来。

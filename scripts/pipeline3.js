@@ -3270,18 +3270,55 @@ try {
   // 只修 `got` 为空的；`got` 是**别的网**（短路）一律不碰 —— 那不是「没接上」，
   // 是「接错了」，自动改写会掩盖问题。修完必须重新读网表复核，修不好就保持红。
   // ══════════════════════════════════════════════════════════════════════
+  // ── 纯决策函数：把「该修哪几个脚、每个脚修什么」算清楚，不碰任何 API ──────
+  // 【为什么单独拆出来】副作用（add）没法在 `npm test` 里跑，但**决策**必须能被钉住。
+  // 拆开之后 `test/sch-pin-repair-gate.mjs` 能按花括号配对把下面这个纯函数抽出来，
+  // 用固定样例断言「只治净空、不碰短路、不重复补标志」。否则这段逻辑只有真跑构建才验证得到，
+  // 而一次构建要十几分钟 —— 那就等于没有回归保护。
+  function planPinRepair(bad, specs) {
+    const out = { actions: [], skipped: [],
+      stats: { input: 0, empty: 0, shortIgnored: 0, noSpec: 0, netMismatch: 0, deduped: 0 } };
+    const list = Array.isArray(bad) ? bad : [];
+    out.stats.input = list.length;
+    const seen = new Set();
+    for (const b of list) {
+      if (!b) continue;
+      const g = b.got;
+      // 只认「净空」。got 是别的网 = 短路（接错了），自动改写会掩盖问题 ⇒ 一律不碰。
+      const isEmpty = (g === '' || g === null || g === undefined);
+      if (!isEmpty) { out.stats.shortIgnored++; continue; }
+      out.stats.empty++;
+      const key = String(b.des) + '#' + String(b.pinKey);
+      if (seen.has(key)) { out.stats.deduped++; continue; }   // 同一脚重复出现只修一次
+      seen.add(key);
+      const spec = specs && typeof specs.get === 'function' ? specs.get(key) : (specs || {})[key];
+      if (!spec) { out.skipped.push({ des: b.des, pin: b.pinKey, why: 'no-spec' });
+        out.stats.noSpec++; continue; }
+      // 规格里的网必须与设计期望一致，否则说明记错了脚 —— 宁可不修
+      if (String(spec.net) !== String(b.want)) {
+        out.skipped.push({ des: b.des, pin: b.pinKey, why: 'net-mismatch' });
+        out.stats.netMismatch++; continue;
+      }
+      out.actions.push({
+        key, des: b.des, pin: b.pinKey, net: b.want, spec,
+        rewire: true,
+        // 【只有原标志也没建成时才补】无条件补会在同一锚点留重复标签
+        // （实测自检轮 201657：+1 span / +1 压字对）。flagOk 在建标志时就记下了。
+        reflag: spec.flagOk === false,
+      });
+    }
+    return out;
+  }
   const repairEmptyPins = async (bad) => {
-    const targets = (bad || []).filter((b) => {
-      const g = b && b.got;
-      return g === '' || g === null || g === undefined;
-    });
-    const rep = { candidates: targets.length, rewired: 0, reflagged: 0,
-      reflaggedSkipped: 0, skipped: [], stillBad: 0 };
-    if (!targets.length) return rep;
+    const plan = planPinRepair(bad, flagSpecs);
+    const rep = { candidates: plan.stats.empty, rewired: 0, reflagged: 0,
+      reflaggedSkipped: 0, skipped: plan.skipped.slice(), stillBad: 0,
+      stats: plan.stats };
+    if (!plan.actions.length) return rep;
     await waitDoc(pageUuid, 90000);
-    for (const b of targets) {
-      const spec = flagSpecs.get(String(b.des) + '#' + String(b.pinKey));
-      if (!spec) { rep.skipped.push({ des: b.des, pin: b.pinKey, why: 'no-spec' }); continue; }
+    for (const act of plan.actions) {
+      const spec = act.spec;
+      const b = { des: act.des, pinKey: act.pin };
       // ① 重画引出线（与首次逐点相同）
       try {
         const w = await eda.sch_SourcePrimitiveWire.add({

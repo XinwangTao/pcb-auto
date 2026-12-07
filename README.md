@@ -97,14 +97,14 @@ node cli/pcb.mjs place-audit examples/d1         # 退化输入：1 器件 / 全
 
 > **想自己跑校验/闸门，请用 `git clone`，不要用 Release 的 `.tgz`。**
 > 发布包走白名单（`tools/pack-release.mjs`），**故意不含 `test/`** —— 它只装「跑得起来所需」的
-> 运行时文件。所以 `.tgz` 里 `npm test`（47 道闸门）、`npm run release-check`、
+> 运行时文件。所以 `.tgz` 里 `npm test`（整套闸门，条数以 `node scripts/run-gates.mjs --list` 为准）、`npm run release-check`、
 > `npm run mutants` 等脚本都会 `MODULE_NOT_FOUND`（清单见包内 `INSTALL-NOTE.md`），**这不是装坏了**。
 > 打包件适合「只想调 CLI / MCP / 插件」的场景；要复算、要验闸门、要看证据一致性，
 > 都得从仓库克隆：
 >
 > ```bash
 > git clone https://github.com/XinwangTao/pcb-auto.git && cd pcb-auto
-> npm install && npm test        # 47 道闸门
+> npm install && npm test        # 整套闸门（条数会变，用 --list 查当前值）
 > ```
 
 ## 电气合理性检查（17 项校验的第 15–17 项）
@@ -159,7 +159,7 @@ Headline（as-of **2026-12-07T18:50:05+08:00**，`census --settle 180`，`source
 - **`--review` 可选挂载**：`fabcheck` / `verify` 可附加一份评审，**不改变它们原有的结论与退出码**。
 - **原理图排版 A3/A2 图幅自动选择**：按实测指标在 A4 / A3 / A2 里选一档（判据是 `chooseSchematicPaper()`，与 4 道原理图闸门同源）；**A2 是否被 EDA 接受尚未验证**，改不成时按 A2 → A3 → A4 回退并写日志。
 - **6 道原理图 / relayout 闸门**改成「量出货代码**选中的那一档图幅**」，不再把 A4 写死。
-- **47 道闸门**由 `scripts/run-gates.mjs` 全跑 + 汇总（不再用 `&&` 短路，任一道红不会吞掉后面的）。
+- **闸门全套**由 `scripts/run-gates.mjs` 全跑 + 汇总（条数不写进文档：它会变，用 `--list` 查）（不再用 `&&` 短路，任一道红不会吞掉后面的）。
 
 细节见 [CHANGELOG.md](CHANGELOG.md)、[docs/releases/README.md](docs/releases/README.md)。本版**仍不含**现场 EDA 构建验收（deferred）。
 

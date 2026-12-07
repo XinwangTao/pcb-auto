@@ -1,0 +1,78 @@
+fix(docs): 给操作表补内容锚点；plugin 工具清单补 build-board
+
+## 1 · ARCHITECTURE.md 的操作表：12 处引用全部无锚点且全部失效
+
+`doc-refs` 只验「被指到的那一行非空」。一张表里 12 个 `ops.mjs:NNN` 引用
+集体漂移后，指针会落到别人的代码上 —— 非空、合法、但完全无关，闸门一个字都不说。
+
+实测（2026-12-07，对 core/ops.mjs 新增 build-board 之前就已经是错的）：
+
+| 操作 | 文档写 | 真实 | 偏差 |
+|---|---|---|---|
+| `idea-to-design` | 288 | 420 | +132 |
+| `build` | 381 | 466 | +85 |
+| `fabcheck` | 706 | 832 | +126 |
+| `census` | 470 | 927 | **+457** |
+| `verify` | 614 | 1122 | **+508** |
+| `doctor` | 888 | 1183 | +295 |
+
+另外 `orderable: r.code === 0` 写 450（真实 872）、`PCB_AUTO_PWSH` 写 184（真实 265）、
+`PCB_AUTO_PYTHON` 写 191（真实 271）、`OPS` 表写 1277（真实 1403）。
+
+修法不是把数字改对就完事 —— 那样下次还会一样地烂。改成 `ops.mjs:NNN "锚点原文"`：
+
+  · 行号后面那对双引号是**内容锚点**，`doc-refs` 会核对「这一行现在还含这段文字」
+  · 于是整体位移落到另一个有意义的行时，它会红，而不是静默通过
+  · 57 处引用现在真的核对了内容（此前该表只验到「非空」）
+
+同时补上 `build-board` 一行 —— `build` 与 `build-board` 是两个不同的问题：
+`build` 只跑 pipeline3.js（产出不含 3.2mm NPTH 安装孔、不含外壳），
+`build-board` 才是完整链。实测：注入前 NPTH 只有 0.6mm 孔，
+注入后多出 `;Hole size (mounting) = 3.20000`，外壳闸门从红转 32/32 PASS。
+
+## 2 · docs/FAILURES.md：27 处内容锚点按原文重锚
+
+新增 build-board 往 core/ops.mjs 插了约 170 行，把 FAILURES.md 里
+27 处「行号 + 锚点原文」全部推偏。**逐处按锚点原文重新定位**，不加偏移
+（本文件自己记着漂移量不是常数：stitchErr +497、patchNoGeo +582）。
+
+其中 1 处（`log('viaRestoreDiag'`）在源文件里出现 3 次，取第一处并留了复核提示，
+没有假装唯一。
+
+还把一行「无锚点的 14 个数字串」（`4963,4971,4971,4982,…`）换成三条带锚点的
+语义引用 —— 那种数字串无法维护、无法验证，正是本节自己记的那条教训。
+
+ANCHOR-BASE 更新为 sha256_12=1DC6DF715EC6（8846 行），并在头部追加了重锚记录
+（不覆盖历史）。
+
+## 3 · test/plugin-harness.mjs：工具清单补 pcb_build_board
+
+这份测试**故意硬编码**工具集合（期望值不从 core.OPS 推导，否则删掉一个操作也是绿的）。
+新增 op 后它正确地红了 —— 说明它没瞎。补上 build-board，9 个工具：
+
+  pcb_build pcb_build_board pcb_census pcb_doctor pcb_fabcheck
+  pcb_idea_to_design pcb_place_audit pcb_review pcb_verify
+
+同时更新了 cli-contract.mjs / smoke.mjs 的操作集合与「哪些 op 可以声明 eda 依赖」
+（改成显式集合 EDA_OPS = {build, build-board}）。
+
+## 验证
+
+  test/doc-anchors.mjs      PASS  26 个符号全覆盖 / 142 处引用无一越界 / ANCHOR-BASE 与当前一致
+  test/doc-refs.mjs         PASS  135 处引用有效（57 处核对了内容锚点）
+  test/doc-links.mjs        PASS  303 个本地链接
+  test/plugin-harness.mjs   PASS  10 项全过（9 个工具）
+  test/cli-contract.mjs     PASS  25 项全过
+  test/smoke.mjs            PASS  96 项全过
+
+## 仍未解决（如实记录，不是我这次造成的）
+
+`node scripts/run-gates.mjs` 仍是 GATES=FAIL，47 项里 3 项红：
+
+  · test/numbers-consistency.mjs  根 README 写「47 道闸门」而实测 48（闸门数漂移，
+                                  正是 AGENTS.md「文件数别记」那条禁令的反例）
+  · test/tz-consistency.mjs       连带 numbers-consistency 的结论
+  · test/numbers-consistency-adversarial.mjs  环境问题（缺依赖），按契约归 2
+
+这三条都不在我这次改动的文件里（我这三个提交没碰 package.json / README /
+MEASUREMENTS.md），是并发会话引入的既存状态。下一版处理。

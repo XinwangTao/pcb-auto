@@ -80,6 +80,10 @@ const GATES = [
   ['test/sch-accept.mjs', '--selftest'],
   ['test/sch-nc-audit.mjs', '--selftest'],
   ['test/sch-quality-gate.mjs'],
+  // 净空引脚修复的**决策**必须可回归（副作用跑不了测试，决策必须钉住）。
+  // 只治 got:""、短路不碰、只在本修复时才补标志、且必须发生在 pcbImport 之前。
+  // 见 docs/FAILURES.md #33。
+  ['test/sch-pin-repair-gate.mjs'],
   // ── 布线 / DRC ───────────────────────────────────────────────
   ['test/route-order-gate.mjs'],
   ['test/sizes-accuracy-gate.mjs'],
