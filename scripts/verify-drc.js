@@ -38,6 +38,25 @@ if (!projectUuid) {
   process.exit(2);
 }
 
+// ---------- 锁感知（不改控制流，只让人看见）----------
+//
+// 生产路径：run-all.ps1 持锁后调本脚本，环境里有 PCB_AUTO_EDA_LOCK_TOKEN —— 什么都不做。
+// 手工直调：没有令牌 ⇒ 你在锁外驱动 EDA。两个会话同时这样做就会互相打断
+//           （表现是 REQUEST_TIMEOUT / SESSION_CLOSED 这类看起来像「代码有问题」的错）。
+//
+// 只警告、不阻止：本脚本被 run-all 在生产里实调，改控制流的风险大于收益；
+// 强制互斥由 run-all 的 Acquire-Lock 与 `cli/pcb.mjs eda-lock run` 保证。
+const edaLockToken = process.env.PCB_AUTO_EDA_LOCK_TOKEN;
+if (!edaLockToken) {
+  console.error('');
+  console.error('⚠ 正在**锁外**驱动 EDA（环境里没有 PCB_AUTO_EDA_LOCK_TOKEN）。');
+  console.error('  若同时有另一个流水线/会话在跑，两边会互相打断，报错会看起来像「代码坏了」。');
+  console.error('  建议改成：');
+  console.error(`    node cli/pcb.mjs eda-lock run --label verify-drc -- node scripts/verify-drc.js ${projectUuid}${session ? ' ' + session : ''}`);
+  console.error('  （生产路径由 run-all.ps1 持锁后调用，不会有这条警告。）');
+  console.error('');
+}
+
 // ---------- 内层脚本（跑在 EDA 进程里）----------
 const INNER = `
 const args = __CLI__.args;
