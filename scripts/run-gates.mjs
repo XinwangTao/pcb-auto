@@ -121,6 +121,11 @@ const GATES = [
   // 只对「不在基线里」的失败退 1；「没产物」归 2 而不是 1（全新 clone 的正确状态）。
   // 基线每修好一条必须缩小一条，矩阵发现「声明过但没失败」会提示。
   ['test/fabcheck-matrix.mjs'],
+  // 天线覆盖：带天线模组的设计必须有 _placement（或在基线里声明）。
+  // 填的是「天线朝外」这条规则的盲区 —— 那个判据（_enclosure-verify）只在
+  // **有外壳产物**的目录上跑，于是「还没 build 的新设计」它一个字都不说。
+  // 实测 2026-12-07T21:53+08:00：18 个带模组设计里 9 个没有 _placement。
+  ['test/antenna-coverage.mjs'],
 ];
 
 const argv = process.argv.slice(2);
