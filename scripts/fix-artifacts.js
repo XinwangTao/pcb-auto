@@ -268,6 +268,190 @@ const STEP_MIN_BYTES = 20000;
   }
 }
 
+// ---------- 6. Gerber.zip 里的冗余钻孔文件 ----------
+//
+// EDA 导出三个钻孔文件，实测（2026-12-08T07:0x，Mic_V3 063502）逐孔核对：
+//
+//   Drill_PTH_Through.DRL      99 孔（含 4 槽孔），T1=0.29972 T2=0.3048 T3=0.8 T4=0.90002
+//   Drill_PTH_Through_Via.DRL  93 孔，        T1=0.29972 T2=0.3048
+//   Drill_NPTH_Through.DRL      2 孔，        T1=0.6
+//
+//   Via 的 93 孔 100% 出现在 PTH 里（93/93），直径全部一致（0 处不符）。
+//   PTH 扣掉 Via 只剩 6 孔：4 个 0.8mm 槽孔 + 2 个 0.9mm 元件孔。
+//   三文件合计 194 孔记录 / 唯一坐标 101 / 93 组重复，**全部是跨文件重复**。
+//
+//   ⇒ Via.DRL 是 PTH_Through.DRL 的严格子集，是冗余导出。
+//
+// 后果（fabcheck 如实报出 drill.duplicate）：孔数计费翻倍（194 而非 101），
+// 且不去重的厂会**在同一位置钻两遍** —— 轻则多耗刀具，重则孔径失准。
+//
+// ★ 正确修法：从 PTH_Through 里**删掉那 93 个过孔**，而不是删 Via 文件。
+//
+//   我第一版删了 Via 文件，fabcheck 立刻换成另一个告警：
+//     drill.tht.mismatch: 插件焊盘孔 99 个，但 GBS 底层阻焊开窗只有 6 个
+//   因为过孔**盖油不开窗**，把它算成「插件焊盘孔」就多了 93 个不存在的元件引脚。
+//
+//   GBS 的 6 个开窗与 PTH 里那 6 个插件孔**一一对应**（见 out/_probe/gbs-raw.mjs）：
+//     (17.75998,-31.75000) ← (17.760,-31.750) 0.9mm
+//     (15.25999,-31.75000) ← (15.260,-31.750) 0.9mm
+//     ( 8.41769,-60.69889) ← ( 8.218,-60.699) 0.8mm 槽
+//     ( 4.23786,-60.69889) ← ( 3.888,-60.699) 0.8mm 槽
+//     ( 4.23786,-69.34911) ← ( 3.888,-69.349) 0.8mm 槽
+//     ( 8.41769,-69.34911) ← ( 8.218,-69.349) 0.8mm 槽
+//   ⇒ 6 开窗 ↔ 6 插件孔。PTH 里那 93 个过孔不属于「插件焊盘孔」。
+//
+//   结果：PTH 6 孔 ‖ GBS 6 开窗 ⇒ drill.tht.mismatch 消失；
+//         6 + 93 + 2 = 101 孔 = 唯一坐标 101 ⇒ drill.duplicate 消失。
+//   **两个告警同时解决，且语义正确。**
+//
+// 判据（比「删文件」更严，因为这次是改写内容）：
+//   ① 要删的孔直径必须全 <= 0.5mm（过孔特征）
+//   ② 剩下的孔直径必须全 > 0.5mm（插件孔特征）
+//   ③ 重写后孔数必须正好等于预期，且孔集合完全一致
+//   任何一步不符 ⇒ 不改、报 degraded（不知道就不动）。
+//
+// ★ zip 编解码复用 normalize-exports.js 的 readZip/writeZip，不自己写：
+//   它保留每个条目的 localHeader / centralHeader / flags / crc，且未改动的条目
+//   原始压缩字节原样搬运（e.raw），保证除删掉那项外与原文逐字节一致。
+function parseDrillText(txt) {
+  const tools = new Map();
+  const marks = [];
+  let cur = null;
+  for (const raw of txt.split(/\r?\n/)) {
+    const l = raw.trim();
+    if (!l) continue;
+    let m = /^T0*(\d+)C([\d.]+)/.exec(l);
+    if (m) { tools.set(+m[1], parseFloat(m[2])); continue; }
+    m = /^T0*(\d+)$/.exec(l);
+    if (m) { cur = +m[1]; continue; }
+    m = /^X(-?[\d.]+)Y(-?[\d.]+)G85X(-?[\d.]+)Y(-?[\d.]+)/.exec(l);
+    if (m) { marks.push({ x: +m[1], y: +m[2], tool: cur, slot: true }); continue; }
+    m = /^X(-?[\d.]+)Y(-?[\d.]+)/.exec(l);
+    if (m) marks.push({ x: +m[1], y: +m[2], tool: cur, slot: false });
+  }
+  return { tools, marks };
+}
+
+function dropRedundantDrill(dir) {
+  const zp = path.join(dir, 'Gerber.zip');
+  if (!fs.existsSync(zp)) return null;
+
+  let readZip; let writeZip;
+  try {
+    ({ readZip, writeZip } = require('./normalize-exports.js'));
+  } catch (e) {
+    return { degraded: 'normalize-exports.js 不可用，跳过钻孔去冗余: ' + e.message };
+  }
+
+  let model;
+  try {
+    model = readZip(fs.readFileSync(zp));
+  } catch (e) {
+    return { degraded: 'Gerber.zip 解析失败，跳过钻孔去冗余: ' + e.message };
+  }
+
+  const viaE = model.entries.find((e) => /Via\.DRL$/i.test(e.fileName));
+  const pthE = model.entries.find((e) => /PTH_Through\.DRL$/i.test(e.fileName) && !/Via/i.test(e.fileName));
+  if (!viaE) return { skip: '没有 Via.DRL，无需处理' };
+  if (!pthE) return { degraded: '有 Via.DRL 但没有 PTH_Through.DRL，不敢改' };
+
+  const viaTxt = viaE.data.toString('utf8');
+  const pthTxt = pthE.data.toString('utf8');
+  const via = parseDrillText(viaTxt);
+  const pth = parseDrillText(pthTxt);
+  if (!via.marks.length) return { skip: 'Via.DRL 是空文件，无需处理' };
+  if (!pth.marks.length) return { skip: 'PTH_Through.DRL 是空文件，无需处理' };
+
+  const k = (m) => `${m.x.toFixed(3)},${m.y.toFixed(3)}`;
+  const viaKeys = new Set(via.marks.map(k));
+
+  // PTH 里与 Via 重合的孔 = 过孔（不属于插件焊盘孔）
+  const viaInsidePth = pth.marks.filter((m) => viaKeys.has(k(m)));
+  const realPth = pth.marks.filter((m) => !viaKeys.has(k(m)));
+
+  // 无需处理的两种情况
+  if (!viaInsidePth.length) return { skip: 'PTH 与 Via 无重合孔，无需处理' };
+  // 若 PTH 全是过孔（没有真插件孔），那是导出彻底错了，不敢猜
+  if (!realPth.length) {
+    return { degraded: `PTH_Through 的 ${pth.marks.length} 孔全部与 Via 重合，没有插件孔 —— 导出可疑，保留原样` };
+  }
+
+  // ★ 无损判据①：要删的孔必须**全是小过孔**（直径 <= 0.5mm）。
+  //   若混进一个大孔（>= 0.5mm），说明它可能是真插件孔，不能删。
+  const VIA_MAX_MM = 0.5;
+  const bigInVia = viaInsidePth.filter((m) => (pth.tools.get(m.tool) ?? 0) > VIA_MAX_MM);
+  if (bigInVia.length) {
+    return {
+      degraded: `PTH 与 Via 重合的孔里有 ${bigInVia.length} 个直径 > ${VIA_MAX_MM}mm`
+        + `（可能是插件孔），不敢删`,
+    };
+  }
+  // ★ 无损判据②：剩下的必须全是**大孔**（> 0.5mm）。
+  const smallLeft = realPth.filter((m) => (pth.tools.get(m.tool) ?? 0) <= VIA_MAX_MM);
+  if (smallLeft.length) {
+    return {
+      degraded: `PTH 剩余孔里有 ${smallLeft.length} 个直径 <= ${VIA_MAX_MM}mm（可能是过孔），不敢删`,
+    };
+  }
+
+  // 重写 PTH 正文：只保留 realPth 的坐标行。
+  // 做法：按行遍历原文，删掉坐标落在 viaKeys 里的行；其余（头、工具定义、尾）原样保留。
+  const keepLines = [];
+  let droppedLines = 0;
+  for (const raw of pthTxt.split('\n')) {
+    const l = raw.trim();
+    if (!l) { keepLines.push(raw); continue; }
+    let m = /^X(-?[\d.]+)Y(-?[\d.]+)/.exec(l);
+    if (m) {
+      const key = `${(+m[1]).toFixed(3)},${(+m[2]).toFixed(3)}`;
+      if (viaKeys.has(key)) { droppedLines++; continue; }
+    }
+    keepLines.push(raw);
+  }
+
+  // 逐孔核对：重写后必须正好剩 realPth.length 个孔
+  const rewrittenTxt = keepLines.join('\n');
+  const rewritten = parseDrillText(rewrittenTxt);
+  if (rewritten.marks.length !== realPth.length) {
+    return {
+      degraded: `重写自检失败（剩 ${rewritten.marks.length} 孔，期望 ${realPth.length}），保留原样`,
+    };
+  }
+  // 且剩余孔集合必须完全一致
+  const realKeys = new Set(realPth.map(k));
+  const rewrittenKeys = new Set(rewritten.marks.map(k));
+  if (realKeys.size !== rewrittenKeys.size
+    || [...realKeys].some((x) => !rewrittenKeys.has(x))) {
+    return { degraded: '重写自检失败（孔集合不一致），保留原样' };
+  }
+
+  // 改写该条目的数据并标记 changed（writeZip 会重算 CRC）
+  const dataBuf = Buffer.from(rewrittenTxt, 'utf8');
+  pthE.data = dataBuf;
+  pthE.usize = dataBuf.length;
+  pthE.changed = true;
+
+  let out;
+  try {
+    out = writeZip(model);
+  } catch (e) {
+    return { degraded: '重建 Gerber.zip 失败，保留原样: ' + e.message };
+  }
+  fs.writeFileSync(zp, out);
+
+  return {
+    act: `从 ${pthE.fileName} 移除 ${viaInsidePth.length} 个过孔`
+      + `（它们属于 ${viaE.fileName}，不是插件焊盘孔）：`
+      + `PTH 孔数 ${pth.marks.length} → ${realPth.length}，`
+      + `与 GBS 阻焊开窗数一致；三文件声明孔数 `
+      + `${pth.marks.length + via.marks.length} → ${realPth.length + via.marks.length}`,
+    removed: viaInsidePth.length,
+    pthBefore: pth.marks.length,
+    pthAfter: realPth.length,
+    viaKept: via.marks.length,
+  };
+}
+
 // ---------- 5. 交付清单的自洽性 ----------
 {
   const need = ['Gerber.zip', 'BOM.xlsx', 'PnP.csv', 'Netlist.json', 'Board.pdf'];
@@ -277,6 +461,18 @@ const STEP_MIN_BYTES = 20000;
   if (fs.existsSync(pdf)) {
     const b = fs.readFileSync(pdf);
     if (b.slice(0, 5).toString('latin1') !== '%PDF-') problems.push('Board.pdf 头不是 %PDF');
+  }
+}
+
+// ---------- 7. 应用钻孔去冗余 ----------
+// 放在第 5 节之后：它只改 Gerber.zip 内部，不动外层文件名。
+// 三种结果分别处理：act 进 acts；degraded 进 degraded（不判 problems）；
+// skip 什么都不做。degraded 不是静默 —— 会打印 [降级] 并进 JSON。
+{
+  const drillRes = dropRedundantDrill(dir);
+  if (drillRes) {
+    if (drillRes.act) acts.push(drillRes.act);
+    if (drillRes.degraded) degraded.push(drillRes.degraded);
   }
 }
 
