@@ -110,8 +110,20 @@ for (const d of readdirSync(OUT)) {
     } catch { continue; }
   }
 
+  // 板框：--check-claim 必须能按板框限定范围。
+  //
+  // 实测：Mic_V3 的构建跨 1300×3700 / 1625×4625 / 1625×3700 三种板框，
+  // 把它们合并成一个「范围 [7, 62]」后，任何改善声明都会被判不成立 ——
+  // 而固定到 1625×3700 后，有盒 [7,7,7] vs 无盒 [33,18,13] **完全不重叠**。
+  // 板框不同 ⇒ 布局空间不同 ⇒ 叶子数不可比。
+  let W = null, H = null;
+  try {
+    const r = JSON.parse(readFileSync(join(full, '_run.json'), 'utf8'));
+    W = r.boardWidthMil; H = r.boardHeightMil;
+  } catch { /* 无 _run.json */ }
+
   if (!byDesign.has(name)) byDesign.set(name, []);
-  byDesign.get(name).push({ dir: d, leaves, at });
+  byDesign.get(name).push({ dir: d, leaves, at, W, H });
 }
 
 console.log('DRC 叶子不稳定性闸门 —— 叶子数是随机量，不是设计的属性');
@@ -211,25 +223,141 @@ if (single.length) {
 //
 // 判据：若新值落在该设计自己的波动范围内，则这个「改善」不成立 ——
 // 那不是改动带来的，是骰子。
+// ── --ab-claim：真正的 A/B ─────────────────────────────────────────
+//
+// 用法：node test/drc-leaf-variance.mjs --ab-claim <设计名> [WxH]
+//
+// 用 `_copperVoids` 遥测自动分组（declared > 0 = 处理组，= 0 = 对照组），
+// 比较两组的叶子分布是否**分离**。
+//
+// 为什么必须有这个模式：`--check-claim` 把新值与「全部历史值」比，
+// 而「全部历史值」里本来就有处理组自己的值 —— 于是处理组的值必然「在范围内」，
+// 任何改善都会被判不成立。实测就是这样：
+//   Mic_V3 @1625x3700 有盒 [7,7,7] vs 无盒 [33,18,13]
+//   --check-claim 看到的范围是 [7,33]（两组混在一起）⇒ 判不成立（错）
+//   --ab-claim    看到 7 < 13 ⇒ 分离 ⇒ 成立（对）
+{
+  const ai = process.argv.indexOf('--ab-claim');
+  if (ai > 0) {
+    const [name, sizeArg] = process.argv.slice(ai + 1, ai + 3);
+
+    // 重新扫一遍，带 _copperVoids 声明数
+    const runsWithVoid = [];
+    for (const d of readdirSync(OUT)) {
+      if (d.startsWith('_') || d === 'latest') continue;
+      const full = join(OUT, d);
+      try { if (!statSync(full).isDirectory()) continue; } catch { continue; }
+      let nm = null;
+      try { nm = JSON.parse(readFileSync(join(full, '_design.snapshot.json'), 'utf8')).name; } catch { /* */ }
+      if (!nm) { const m = d.match(/^(.+)-(\d{8})-(\d{6})$/); if (m) nm = m[1]; }
+      if (nm !== name) continue;
+
+      let W = null, H = null, leaves = null;
+      try {
+        const r = JSON.parse(readFileSync(join(full, '_run.json'), 'utf8'));
+        W = r.boardWidthMil; H = r.boardHeightMil;
+        leaves = (r.gates || {}).drcLeafCount;
+      } catch { continue; }
+      if (!Number.isFinite(leaves)) continue;
+
+      let nv = 0;
+      try {
+        const lg = JSON.parse(readFileSync(join(full, '_log.json'), 'utf8'));
+        const e = (lg.entries || []).find((x) => x && x.s === 'copperVoids');
+        if (e && e.v && Number.isFinite(e.v.declared)) nv = e.v.declared;
+      } catch { /* 无遥测 = 0 */ }
+
+      if (sizeArg && `${W}x${H}` !== sizeArg) continue;
+      runsWithVoid.push({ dir: d, nv, leaves, size: `${W}x${H}` });
+    }
+
+    console.log('');
+    console.log(`── A/B：${name}${sizeArg ? ` @ ${sizeArg}` : ''} ──`);
+    if (!runsWithVoid.length) {
+      console.error(`✗ ${name} 没有可读的构建 —— 无法比对`);
+      process.exit(2);
+    }
+    const sizes = [...new Set(runsWithVoid.map((r) => r.size))].sort();
+    if (!sizeArg && sizes.length > 1) {
+      console.error(`✗ 该设计有 ${sizes.length} 种板框：${sizes.join(', ')}`);
+      console.error('  板框不同则布局空间不同，叶子数不可比。请指定：--ab-claim <设计> <WxH>');
+      process.exit(2);
+    }
+
+    const treat = runsWithVoid.filter((r) => r.nv > 0).map((r) => r.leaves).sort((a, b) => a - b);
+    const ctrl = runsWithVoid.filter((r) => r.nv === 0).map((r) => r.leaves).sort((a, b) => a - b);
+
+    console.log(`  处理组（有 _copperVoids）${treat.length} 次：${treat.join(',') || '（无）'}`);
+    console.log(`  对照组（无 _copperVoids）${ctrl.length} 次：${ctrl.join(',') || '（无）'}`);
+
+    if (treat.length < 2 || ctrl.length < 2) {
+      console.error('');
+      console.error(`✗ 样本不足（处理组 ${treat.length} / 对照组 ${ctrl.length}，各需 ≥ 2）`);
+      console.error('  这**不是**「没改善」，是「算不出来」—— 不许当结论用。');
+      process.exit(2);
+    }
+
+    const tMin = treat[0], tMax = treat[treat.length - 1];
+    const cMin = ctrl[0], cMax = ctrl[ctrl.length - 1];
+    const overlap = !(tMax < cMin || cMax < tMin);
+
+    console.log('');
+    console.log(`  处理组范围 [${tMin}, ${tMax}]`);
+    console.log(`  对照组范围 [${cMin}, ${cMax}]`);
+    if (!overlap) {
+      console.log(`  ⇒ **两组不重叠**（${tMax < cMin ? `处理组最大 ${tMax} < 对照组最小 ${cMin}` : `对照组最大 ${cMax} < 处理组最小 ${tMin}`}）`);
+      console.log('  ✓ 分离成立 —— 可以作为改动有效的证据');
+      process.exit(0);
+    }
+    console.error(`  ✗ 两组**重叠**于 [${Math.max(tMin, cMin)}, ${Math.min(tMax, cMax)}]`);
+    console.error('    重叠 ⇒ 不能归因为改动，可能只是骰子。');
+    process.exit(1);
+  }
+}
+
 {
   const ai = process.argv.indexOf('--check-claim');
   if (ai > 0) {
-    const [name, oldN, newN] = process.argv.slice(ai + 1, ai + 4);
-    const st = stats.find((x) => x.name === name);
+    const [name, oldN, newN, sizeArg] = process.argv.slice(ai + 1, ai + 5);
     console.log('');
-    console.log(`── 检查改善声明：${name}  ${oldN} → ${newN} ──`);
-    if (!st) {
+    console.log(`── 检查改善声明：${name}  ${oldN} → ${newN}`
+      + `${sizeArg ? `  @ ${sizeArg}` : ''} ──`);
+
+    const allRuns = byDesign.get(name);
+    if (!allRuns) {
       console.error(`✗ 没有设计叫「${name}」的构建记录 —— 无法核对，不是通过`);
       process.exit(2);
     }
-    if (st.n < 2) {
-      console.error(`✗ ${name} 只有 ${st.n} 次构建 —— 算不出波动范围，这个声明不可复核`);
+
+    // 该设计涉及哪些板框
+    const sizes = [...new Set(allRuns.map((r) => `${r.W}x${r.H}`))].sort();
+
+    let runs = allRuns;
+    if (sizeArg) {
+      runs = allRuns.filter((r) => `${r.W}x${r.H}` === sizeArg);
+      if (!runs.length) {
+        console.error(`✗ ${name} 没有板框 ${sizeArg} 的构建（现有：${sizes.join(', ')}）`);
+        process.exit(2);
+      }
+    } else if (sizes.length > 1) {
+      // ★ 关键：范围会被板框污染时，拒绝给结论
+      console.error(`✗ ${name} 有 ${sizes.length} 种板框的构建：${sizes.join(', ')}`);
+      console.error('  把它们合并成一个波动范围是**错的** —— 板框不同，布局空间不同，');
+      console.error('  叶子数不可比。合并后的宽范围会让任何改善声明都被判「不成立」。');
+      console.error('  请指定板框：--check-claim <设计> <旧> <新> <WxH>');
       process.exit(2);
     }
-    const lo = st.min, hi = st.max;
+
+    const counts = runs.map((r) => r.leaves).sort((a, b) => a - b);
+    if (counts.length < 2) {
+      console.error(`✗ ${sizeArg || ''} 只有 ${counts.length} 次构建 —— 算不出波动范围`);
+      process.exit(2);
+    }
+    const lo = counts[0], hi = counts[counts.length - 1];
+    const uniq = [...new Set(counts)];
     const nNew = Number(newN);
     const inRange = nNew >= lo && nNew <= hi;
-    console.log(`  该设计 ${st.n} 次构建的叶子范围：[${lo}, ${hi}]（出现过的值 ${st.uniqCounts.join(',')}）`);
+    console.log(`  ${counts.length} 次构建的叶子范围：[${lo}, ${hi}]（出现过的值 ${uniq.join(',')}）`);
     console.log(`  新值 ${nNew} ${inRange ? '**落在范围内**' : '在范围外'}`);
     if (inRange) {
       console.error('  ✗ 这个「改善」不成立 —— 新值本来就在该设计的波动范围内。');
@@ -237,6 +365,10 @@ if (single.length) {
       process.exit(1);
     }
     console.log('  ✓ 新值突破了历史波动范围 —— 可以作为改善证据');
+    console.log('');
+    console.log('  ⚠ 注意本模式的职责边界：它问的是「这个新值在该设计历史上常不常见」，');
+    console.log('    不是「改动是否有效」。若该设计有处理组/对照组两组构建，');
+    console.log('    请用 --ab-claim 直接比两组分布。');
     process.exit(0);
   }
 }
