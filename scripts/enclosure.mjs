@@ -19,6 +19,7 @@
 // ── 退出码（与仓库其它闸门一致）───────────────────────────────────
 //   0 = 成功   1 = 生成几何失败（结论为否）   2 = 环境问题（forma 不在）
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readPnp } from './pnp-io.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -593,30 +594,19 @@ if (isMain) {
   console.log(`最高器件 ${plan.maxCompH} mm${plan.tallest ? ` (${plan.tallest.des} ${plan.tallest.footprint})` : ' [回退值]'}`);
   console.log(`下壳高 ${plan.baseH} mm，上盖 ${plan.lidH} mm`);
 
-  // 接插件开口：位置只从 PnP 实测坐标推，不猜
+  // 接插件开口：位置只从 PnP 实测坐标推，不猜。
+  //
+  // 解析统一走 scripts/pnp-io.mjs —— 2026-12-07 实测 PnP.csv 存在两种格式
+  // （旧：UTF-8+逗号；新：UTF-16LE+制表符+引号）。原来这里的「UTF-8 按逗号切」
+  // 在遇到新格式时**不报错**，只是 pnp 变成空数组，于是「没有 PnP 坐标，无法
+  // 判定开口位置（不猜）」—— 一个读不到输入却给出正常结论的检查。
   let pnp = [];
-  const pnpPath = join(dir, 'PnP.csv');
-  if (existsSync(pnpPath)) {
-    const lines = readFileSync(pnpPath, 'utf8').split(/\r?\n/).filter(Boolean);
-    const head = lines[0].split(',');
-    const idx = (name) => head.findIndex((h) => h.trim().toLowerCase() === name.toLowerCase());
-    const iDes = idx('Designator'), iDev = idx('Device'), iFp = idx('Footprint');
-    const iX = idx('Mid X'), iY = idx('Mid Y');
-    // Rotation 决定接插件的**腔口朝向**。少了它就只能按「离哪条边最近」猜，
-    // 而那个启发式在角上的器件上会选错墙（实测 usbc-port：中心离 +Y 边 5.38，
-    // 离 +X 边 5.67，于是选了 +Y，但腔口实际朝 +X —— 外壳开错墙，插不进线）。
-    const iRot = idx('Rotation');
-    if (iX >= 0 && iY >= 0) {
-      for (const l of lines.slice(1)) {
-        const c = l.split(',');
-        const rot = iRot >= 0 ? Number(c[iRot]) : NaN;
-        pnp.push({
-          des: c[iDes] || '', device: c[iDev] || '', footprint: c[iFp] || '',
-          x: Number(c[iX]), y: Number(c[iY]),
-          rot: Number.isFinite(rot) ? ((rot % 360) + 360) % 360 : null,
-        });
-      }
-    }
+  const pnpRead = readPnp(dir);
+  if (pnpRead.ok) {
+    pnp = pnpRead.rows;
+  } else if (pnpRead.why && !/没有 .*PnP\.csv/.test(pnpRead.why)) {
+    // 文件在但读不了：必须让人看见，不能静默当成「板上没有接插件」
+    console.log(`  ⚠ PnP 读取失败（${pnpRead.why}）—— 开口与天线判定将全部判为「无法判定」`);
   }
   const cut = planCutouts({ pnp, boardMm: plan.boardMm, outerMm: plan.outerMm });
   if (cut.cutouts.length) {

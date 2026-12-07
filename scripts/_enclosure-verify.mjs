@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { planAntenna } from './enclosure.mjs';
+import { readPnp } from './pnp-io.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -252,31 +253,19 @@ for (const [f, minBytes] of [['enclosure.3mf', 5000], ['enclosure.png', 20000], 
 // 现在改法：读 PnP 的**元件真实坐标**，按 `modelX = pcbX - W/2`、
 // `modelY = pcbY + H/2` 算出它该在哪面墙，再与开口的墙比对。
 // PnP 是独立来源（流水线写的），不是我们从 plan 推的。
+// 解析统一走 pnp-io.mjs：PnP.csv 实测有两种格式（旧 UTF-8+逗号 / 新 UTF-16LE+tab+引号），
+// 自己按逗号切在遇到新格式时会**静默读成空数组**，于是「读不到 PnP」被当成
+// 「板上没有接插件」或「没有模组」—— 读不到输入却给出通过的结论。
 let pnpRows = [];
+let pnpWhy = '';
 try {
-  const pnpPath = join(dir, 'PnP.csv');
-  if (existsSync(pnpPath)) {
-    const raw = readFileSync(pnpPath, 'utf8').replace(/^\uFEFF/, '');
-    const lines = raw.split(/\r?\n/).filter((l) => l.trim());
-    const head = lines[0].split(',').map((h) => h.trim().toLowerCase());
-    const ix = head.indexOf('mid x'), iy = head.indexOf('mid y'), ides = head.indexOf('designator');
-    const ifp = head.indexOf('footprint'), irot = head.indexOf('rotation');
-    if (ix >= 0 && iy >= 0) {
-      for (const l of lines.slice(1)) {
-        const c = l.split(',');
-        const rot = irot >= 0 ? Number(c[irot]) : NaN;
-        pnpRows.push({
-          des: (c[ides] || '').trim(),
-          x: Number(c[ix]), y: Number(c[iy]),
-          footprint: ifp >= 0 ? (c[ifp] || '').trim() : '',
-          // Rotation 决定腔口朝向。没有它就只能退回「最近墙」，
-          // 而那个启发式在板角器件上会选错墙（见下方 ③ 的注释）。
-          rot: Number.isFinite(rot) ? ((rot % 360) + 360) % 360 : null,
-        });
-      }
-    }
-  }
-} catch { pnpRows = []; }
+  const r = readPnp(dir);
+  if (r.ok) pnpRows = r.rows.filter((x) => Number.isFinite(x.x) && Number.isFinite(x.y));
+  else pnpWhy = r.why || '读不到 PnP';
+} catch (e) {
+  pnpRows = [];
+  pnpWhy = '解析 PnP 抛错: ' + String(e && e.message).slice(0, 120);
+}
 
 {
   const cutouts = proof.cutouts || [];

@@ -25,9 +25,34 @@ const ROOT = resolve(HERE, '..');
 const GATE = join(ROOT, 'scripts', '_enclosure-verify.mjs');
 
 let fails = 0;
+let envFaults = 0;
+/**
+ * ## 超时不是「闸门分辨不出好坏」，是「这一条没量成」
+ *
+ * 实测（2026-12-07T19:51，本机）：`scripts/run-gates.mjs` 报本闸门 FAIL、日志写
+ * 「自证失败 2 项」。同一时刻机器上有 **13 个 lceda 进程 + 4 条 run-all** 在跑
+ * （另一条会话的 overnight 构建）。单独复跑 14 次全绿 —— 说明不是判据问题。
+ *
+ * 根因：`runGate()` 给 `spawnSync` 设了 `timeout: 60000`；负载高时子进程被 kill，
+ * `r.status` 变成 `null`，于是紧随其后的**两条** check（`好几何 → exit 0` 与
+ * `好几何 → 打印 PASS`）一起 FAIL —— 正好对上「2 项」。
+ *
+ * 这与本仓库退出码契约明令禁止的那类错同源：**把「没量成」记成「发现了失败」**。
+ * 两者处置完全相反（前者等负载降下来重跑，后者要改判据），所以必须分开：
+ *   - `runGate` 超时（`status === null`）⇒ 该次调用之后的断言记 `envFaults`，最终退 **2**；
+ *   - 子进程正常退出但行为不符预期 ⇒ 才记 `fails`，退 1。
+ *
+ * 用「最近一次 runGate 是否超时」这个**模块级标志**，而不是逐个断言加参数：
+ * 每段断言都紧跟在它自己的 `runGate` 之后，所以标志在判定时刻是准确的，
+ * 而逐个改 20+ 个调用点既易漏又易错（漏一个就退回旧行为）。
+ */
+let lastRunTimedOut = false;
 const check = (name, cond, detail) => {
   if (cond) { console.log(`  ok   ${name}`); }
-  else { console.log(`  FAIL ${name}${detail ? ' — ' + detail : ''}`); fails++; }
+  else if (lastRunTimedOut) {
+    console.log(`  SKIP ${name} — 子进程 60s 超时被杀（多半是并行 EDA 构建占满机器），这条没量成`);
+    envFaults++;
+  } else { console.log(`  FAIL ${name}${detail ? ' — ' + detail : ''}`); fails++; }
 };
 
 // 一份结构完整的 plan（与 enclosure.mjs 的输出同形）
@@ -183,6 +208,7 @@ function runGate(dir) {
   const r = spawnSync(process.execPath, [GATE, dir, '--quiet'], {
     encoding: 'utf8', timeout: 60000,
   });
+  lastRunTimedOut = r.status === null;
   return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
 }
 
@@ -533,6 +559,13 @@ console.log('');
 if (fails) {
   console.error(`✗ 自证失败 ${fails} 项 —— 这个闸门分辨不出好坏`);
   process.exit(1);
+}
+// 有断言因为**没量成**（子进程超时）而跳过 ⇒ 本次结论不成立，退 2。
+// 不许把它算成「通过」：那样一台过载的机器会让这个自证闸门永远绿。
+if (envFaults) {
+  console.error(`✗ ${envFaults} 条断言因超时没量成 —— 本次自证结论不成立（不是失败，是没量成）`);
+  console.error('  等并行构建结束后重跑；不要再压机器上同时跑 47 道闸门。');
+  process.exit(2);
 }
 console.log('外壳自证闸门自测：全部符合预期（好样本通过，17 组坏样本全部被抓，'
   + '含天线埋入 / 极性未知两类新增反例）');
