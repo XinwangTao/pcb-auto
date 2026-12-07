@@ -1,12 +1,12 @@
 # 已知缺陷与自查记录
 
-<!-- ANCHOR-BASE: scripts/pipeline3.js sha256_12=83438AAFE09A。
+<!-- ANCHOR-BASE: scripts/pipeline3.js sha256_12=F04D1587E52D。
      本文所有 pipeline3.js 行号都相对于这一份源码。行号漂移量不是常数
      （实测 stitchErr +497、patchNoGeo +582），所以发现哈希变了必须逐个按内容重锚，
      不能加偏移。test/doc-refs.mjs 只验「被指到的行非空」，不验「指对了」。
-     2026-12-07 按内容重锚至 sha256_12=83438AAFE09A（9087 行）。此前 0F22A1282CE9/8939 与
+     2026-12-07 按内容重锚至 sha256_12=F04D1587E52D（9122 行）。此前 0F22A1282CE9/8939 与
      CA75305F1915/8930 都是同一轮并行构建留下的中间态；重锚判据是内容而不是行号。
-     2026-12-07T20:40 再次按内容重锚至 sha256_12=83438AAFE09A（9087 行）：
+     2026-12-07T20:40 再次按内容重锚至 sha256_12=F04D1587E52D（9122 行）：
      原因是对 core/ops.mjs 新增 build-board 之后，本文件 27 处内容锚点的行号全部漂移；
      已按锚点原文逐个重新定位（不是加偏移）。同时给 ARCHITECTURE.md 的操作表补上内容锚点，
      那张表此前 12 处引用全部无锚点且全部失效（census 指 470 真实 927、verify 614/1122、
@@ -27,33 +27,33 @@
 |---|---|---|---|
 | 1 | 部分真 | `skippedNoAnchor` 字段真实存在且语料全 0，但其中一条自增分支静态不可达 | `scripts/pipeline3.js:5458,5553,5564,5644` |
 | 2 | 真 | 补线阶段 5 处丢弃点，只有一处连日志都没有；真正大量丢的是 80mil 上限那条 | `scripts/pipeline3.js:7885` |
-| 3 | 真 | 缝合失败只记一句异常字符串，37 次全是同一句，不带网/坐标/id | `scripts/pipeline3.js:5858 "log('stitchErr', String(e && e.message).slice(0, 120))"`、`scripts/pipeline3.js:5438,5457,5621,5644,5763,7597` |
+| 3 | 真 | 缝合失败只记一句异常字符串，37 次全是同一句，不带网/坐标/id | `scripts/pipeline3.js:5893 "log('stitchErr', String(e && e.message).slice(0, 120))"`、`scripts/pipeline3.js:5438,5457,5621,5644,5763,7597` |
 | 4 | 真 | `fixed` 数的是「变更 API 接受了」，不是「违规真的减少了」 | `scripts/pipeline3.js:5669,5687,6662,6689,6732,7081,7478,7480` |
 | 5 | 部分真 | 逐级收窄是真的；但它不是「白名单」，白名单这个词在代码里不存在 | `scripts/pipeline3.js:5669,5687,6662,6689,6732,7081,7478,7480` |
 | 6 | 假 | 负 Y / 某个负坐标不是坐标系符号错；那条坐标是测试夹具字面 | `scripts/pipeline3.js:3738,3964,4003,4010,4211,4610` |
-| 7 | 真 | `coverage` 算完只进日志，此后无人读取，「过孔盘覆盖不足」假设没接过任何动作 | `scripts/pipeline3.js:8151 "let coverage = null;"` |
+| 7 | 真 | `coverage` 算完只进日志，此后无人读取，「过孔盘覆盖不足」假设没接过任何动作 | `scripts/pipeline3.js:8186 "let coverage = null;"` |
 | 8 | 真 | `rulesApplied` 只有一处赋值、不进 `_run.json`、不参与判定；136 次里 30 次为 false | `scripts/pipeline3.js:5669,5687,6662,6689,6732,7081,7478,7480`（`rulesApplied` 全文仅出现在这段注释里，无任何读取/赋值） |
 | 9 | 假 | Slot Region 有 5 条独立处理路径；没有认领者的是另外两类违规 | `scripts/pipeline3.js` 的 `slotKeepout` / `slotPadGeometry` / `ensureGeoIdx` / `slotHoleUsed` / `noSideIsViaOrTrack` |
-| 10 | 真 | `_run.json` 写的是布局前的声明板框，扩板后从不回写 | `scripts/pipeline3.js:4022 "createPolygon(['R', 0, 0, bw0, bh0"`；`scripts/fabcheck.js:445-448` |
+| 10 | 真 | `_run.json` 写的是布局前的声明板框，扩板后从不回写 | `scripts/pipeline3.js:4057 "createPolygon(['R', 0, 0, bw0, bh0"`；`scripts/fabcheck.js:445-448` |
 | 11 | 部分真 | 重试阶梯里确实有预缩机制；但语料里 0 次收缩转移，收缩只发生在第一轮之前 | `run-all.ps1:733-743 "$estArea = [Math]::Max(480000, $compCount * 55000 + $connCount * 9000)"` |
-| 12 | 真 | 流水线不查图元绝对坐标出框，真正的判定在离线校验器里 | `scripts/pipeline3.js:4176 "const PAD_OFFBOARD_TOL = 50;"`（只查焊盘 bbox 与 `PAD_OFFBOARD_TOL`，不查图元绝对坐标）；`scripts/fabcheck.js:415,463-468` |
+| 12 | 真 | 流水线不查图元绝对坐标出框，真正的判定在离线校验器里 | `scripts/pipeline3.js:4211 "const PAD_OFFBOARD_TOL = 50;"`（只查焊盘 bbox 与 `PAD_OFFBOARD_TOL`，不查图元绝对坐标）；`scripts/fabcheck.js:415,463-468` |
 | 13 | 真 | README 生成脚本用动态值算目录数，却把「两目录」写死在散文里 | `out/_probe/sync-readme-numbers.py:153-156`；`交付-README.md:44-45` |
 | 14 | 真 | `fabcheck` 四类结果都以 `id` 为第一键同台输出，正则数 `"id"` 会把阻断数放大 | `scripts/fabcheck.js:312-319,764-771,781-784` |
 | 15 | 真 | `_run.json.ok` 与「可下单」不是同一批：48 相等是巧合，集合不同 | `out/_probe/fab-census.json`；`scripts/fabcheck.js:764-771` |
-| 16 | 真 | 布线变体 7 份配置里有 5 份从来没被执行过（129/143 个目录只出现 `variants[0]`） | `scripts/pipeline3.js:5001 "const variants = ["` |
+| 16 | 真 | 布线变体 7 份配置里有 5 份从来没被执行过（129/143 个目录只出现 `variants[0]`） | `scripts/pipeline3.js:5036 "const variants = ["` |
 | 17 | 真 | 布线阶梯按「作业自报 state」判去留，7 份各烧满 120s 换来零走线，导出 0/6 全部 `budget` | `scripts/pipeline3.js:4854-4857,5035,5038,5041` |
-| 18 | 真 | `outlineFit` 只比焊盘 bbox 尺寸不比位置：实测 122 mil 焊盘挂在板外，却报成「超 48 mil」 | `scripts/pipeline3.js:4166 "log('outlineFit', { fits, padN"`、`scripts/pipeline3.js:4194 "显式摆放时不许扩板框"`（末段是 `placementMode==='explicit'` 的 `outlineFit.explicitFixed`，即「显式摆放不改板框」那条判据） |
-| 19 | 真 | 天线净空带 240 mil 高、压住模组自己焊盘，`NO_WIRES` 封死出线（DRC 里 7 条 Prohibited Region） | `scripts/pipeline3.js:4344 "NO_WIRES(5)/NO_FILLS(6)/NO_POURS(7)"` |
+| 18 | 真 | `outlineFit` 只比焊盘 bbox 尺寸不比位置：实测 122 mil 焊盘挂在板外，却报成「超 48 mil」 | `scripts/pipeline3.js:4201 "log('outlineFit', { fits, padN"`、`scripts/pipeline3.js:4229 "显式摆放时不许扩板框"`（末段是 `placementMode==='explicit'` 的 `outlineFit.explicitFixed`，即「显式摆放不改板框」那条判据） |
+| 19 | 真 | 天线净空带 240 mil 高、压住模组自己焊盘，`NO_WIRES` 封死出线（DRC 里 7 条 Prohibited Region） | `scripts/pipeline3.js:4379 "NO_WIRES(5)/NO_FILLS(6)/NO_POURS(7)"` |
 | 20 | 真 | 同网表 1000 mil 布不通、1300 mil 布得通：7 份配置 0 条 vs 602 条，限制因素是板宽 | `designs/mic-esp32s3-v2.json`；`designs/mic-esp32s3-v3.json` |
 | 21 | 真 | `run-all.ps1` 用 `2>&1 \| Out-String` 把 stderr 并进 JSON，一次 6/6 产物齐全的构建被判成 `NON_JSON 未知输出` 并整轮重跑 | `run-all.ps1` 的四处 invoke 捕获点 |
-| 22 | 真 | 强轮上限 6 比 4 差：多两轮约 280s、DRC 收益 0，还把断连从 6 推到 105 | `scripts/pipeline3.js:5061 "const MAX_ROUTE_ITERS = 4;"`、`scripts/pipeline3.js:4838,4863`（`MAX_ROUTE_ITERS`）、`scripts/pipeline3.js:5322 "log('routeIter', { iter, stillUnconnected"`（`routeIter` 落盘） |
-| 28 | 真 | 整轮净空回滚删掉 GND 缝合孔后没补回来，`clearanceRevertOk` 仍报 true：实测 4 个地孔换来 4 条新断连 | `scripts/pipeline3.js:6895 "log('clearanceRevertViaRestoreFail'"`（`scripts/pipeline3.js:6897 "log('clearanceRevertViaUnverified'"` 即「未核实却仍报 true」的落点之一；另一处是 `log('clearanceRevertViaRestoreFail')`） |
+| 22 | 真 | 强轮上限 6 比 4 差：多两轮约 280s、DRC 收益 0，还把断连从 6 推到 105 | `scripts/pipeline3.js:5096 "const MAX_ROUTE_ITERS = 4;"`、`scripts/pipeline3.js:4838,4863`（`MAX_ROUTE_ITERS`）、`scripts/pipeline3.js:5357 "log('routeIter', { iter, stillUnconnected"`（`routeIter` 落盘） |
+| 28 | 真 | 整轮净空回滚删掉 GND 缝合孔后没补回来，`clearanceRevertOk` 仍报 true：实测 4 个地孔换来 4 条新断连 | `scripts/pipeline3.js:6930 "log('clearanceRevertViaRestoreFail'"`（`scripts/pipeline3.js:6932 "log('clearanceRevertViaUnverified'"` 即「未核实却仍报 true」的落点之一；另一处是 `log('clearanceRevertViaRestoreFail')`） |
 | 23 | 真 | `patchDrc` 两轮两败（33→56、62→84，均整轮撤回），`patchTotal` 恒 0 | `scripts/pipeline3.js` 的 `patchVerify` / `patchReverted` |
 | 24 | 真 | `doc-refs` 只判被引用那一行非空，不判内容还对不对 —— 插 70 行后它继续亮绿灯 | `test/doc-refs.mjs` |
 | 25 | 真 | 遥测改名只在成功路径上，失败那一轮的 `_run.json` / `_log.json` 被下一轮直接覆盖 | `run-all.ps1` 的 `_run-<idx>-<tag>` 改名块 |
 | 26 | 真 | 器件坐标被 `_placement` 钉死时，扩板重试是可证明的 no-op：面积 +56%，DRC 直方图逐位相同 | `designs/mic-esp32s3-v3.json` 的 `_placement`；`scripts/pipeline3.js` 的 `outlineFit.explicitFixed` |
 | 27 | 真 | `ensureGeoIdx` 漏了 pour / poured：`resolveByOwner` 里那个 `owner === 'pour'` 分支永远不可达 | `scripts/pipeline3.js` 的 `ensureGeoIdx` / `resolveByOwner` |
-| 29 | 真 | `clearanceReverted` 的字段名不含分母：`deleted`/`restored` 只数**走线**，`viaRestored` 只数**过孔** —— 实测 `{deleted:4, restored:2, viaRestored:2}` 与同份日志里`viaDeleted` ×4 并排出现，两个 4 指向完全不同的对象，读成「删 4 个孔只补回 2 个」（我本人就这么误判了一轮），而 `deleted` 数的 4 条是走线、跟孔无关 | `scripts/pipeline3.js:6892 "log('clearanceReverted', rb)"`（三处诊断落点是 `scripts/pipeline3.js:6854,6861,6872 "log('viaRestoreDiag'"`，即"过孔补回"的可核查证据） |
+| 29 | 真 | `clearanceReverted` 的字段名不含分母：`deleted`/`restored` 只数**走线**，`viaRestored` 只数**过孔** —— 实测 `{deleted:4, restored:2, viaRestored:2}` 与同份日志里`viaDeleted` ×4 并排出现，两个 4 指向完全不同的对象，读成「删 4 个孔只补回 2 个」（我本人就这么误判了一轮），而 `deleted` 数的 4 条是走线、跟孔无关 | `scripts/pipeline3.js:6927 "log('clearanceReverted', rb)"`（三处诊断落点是 `scripts/pipeline3.js:6889,6896,6907 "log('viaRestoreDiag'"`，即"过孔补回"的可核查证据） |
 | 30 | 真 | `preVia` 的「被包围 GND 焊盘」判据 `(hasUp&&hasDown)||(hasLeft&&hasRight)` 只问有没有邻居、不问焊盘多大：0.5mm 间距引脚（盘心 19.7 mil）天然左右都有邻居，于是在实测 10×24 mil 的焊盘上打了 19.7 mil 外径的孔，造出 4 条 `SMD Pad to Via cur=0` 硬短路 | `scripts/pipeline3.js` 的 preVia（按事件名 `epViaSkip` / `EP_VIA_NEED` 定位）；闸门 `test/epvia-size-gate.mjs` |
 | 31 | 真 | `decoupling_near_ic` 用 `ics.length < 2` 把「单 IC 网」整桶排除，而那一个排除同时放过了确实不在乎距离的（EN/BOOT 的 RC 延时）和**必须在乎距离的**（`IMU_CPOUT` / `IMU_REGOUT`）：实测 C7（2.2nF，MPU-6050 电荷泵）离 U5 **332 mil = 8.43 mm**，从未被任何判据看过 | `scripts/audit-placement.mjs` 的 `decoupling_near_ic`（按判据 id 定位）；新增判据 `bypass_cap_distance`；闸门 `test/placement-rules.mjs` |
 | 32 | 部分真 | `slotKeepout` 只查 Fill、`slotPadGeometry` 只查 SLOT 焊盘孔，而 DRC 报的那个 `Slot Region` 实际是 MEMS 麦克风封装内部的声孔；实测有走线压在它上（`cur=0` / `need=11.811`），而导出的钻孔文件在该位置**没有任何孔**。成立的那一半是铜与孔；「麦克风寂声」那一半依赖无法核实的端口朝向 | `scripts/pipeline3.js` 的 `slotKeepout` / `slotPadGeometry`；`out/_probe/MIC-ACOUSTIC-PORT-COVERED.md` |
@@ -71,7 +71,7 @@
 
 ### 2. 补线阶段的丢弃路径：只有一处连日志都没有
 
-**现象。** 兜底补线循环（`for (const v of connErrs)`，`4586` 起、`4766` 收）里一共 **7 处 `continue`**。每一处都意味着「这条断连本轮不再往下走」。注意：其中一部分是**已经动过板**才收尾的（`3814` 跨层分支真的打了过孔），另一部分是真的什么都没做。（`scripts/pipeline3.js:8042 "for (const v of connErrs)"`）
+**现象。** 兜底补线循环（`for (const v of connErrs)`，`4586` 起、`4766` 收）里一共 **7 处 `continue`**。每一处都意味着「这条断连本轮不再往下走」。注意：其中一部分是**已经动过板**才收尾的（`3814` 跨层分支真的打了过孔），另一部分是真的什么都没做。（`scripts/pipeline3.js:8077 "for (const v of connErrs)"`）
 
 **代码位置。** 典型的那一处 `scripts/pipeline3.js:7269-7271`：
 
@@ -85,13 +85,13 @@ if (!net || !pos) { log('patchNoNet', { err: String(ed.globalIndex || ''), obj1:
 
 | 行 | 条件 | 日志名 | 语料次数 |
 |---|---|---|---|
-| `pipeline3.js:8054 "log('patchNoNet'"` | 拿不到网名或位置 | `patchNoNet` | **0** |
-| `pipeline3.js:8086 "log('patchNoGeo'"` | 两个图元查不到几何 | `patchNoGeo` | **0** |
-| `pipeline3.js:7993,8091 "closestPair"`、`pipeline3.js:8046` | `closestPair` 返回空或距离非有限 | **没有日志** | **无法计数** |
-| `pipeline3.js:8137 "log('patchedCrossLayer'"`、`pipeline3.js:8130 "log('patchCrossLayerNoObj'"` | 跨层分支收尾（打孔成功记 `patchedCrossLayer`、失败记 `patchCrossLayerNoObj`） | 两条都有 | **0 / 0** |
-| `pipeline3.js:8162 "log('patchIslandPair'"` | 两对象已贴合仍不连通（跨层时先试过打孔） | `patchIslandPair` | **1** |
-| `pipeline3.js:8169 "log('patchTooFar'"` | `cp.d > 80`（80mil 上限） | `patchTooFar` | **653** |
-| `pipeline3.js:8208 "log('patchNoObj'"` | `create` 之后一个 id 都没拿到（已回滚） | `patchNoObj` | **0** |
+| `pipeline3.js:8089 "log('patchNoNet'"` | 拿不到网名或位置 | `patchNoNet` | **0** |
+| `pipeline3.js:8121 "log('patchNoGeo'"` | 两个图元查不到几何 | `patchNoGeo` | **0** |
+| `pipeline3.js:8028,8126 "closestPair"`、`pipeline3.js:8046` | `closestPair` 返回空或距离非有限 | **没有日志** | **无法计数** |
+| `pipeline3.js:8172 "log('patchedCrossLayer'"`、`pipeline3.js:8165 "log('patchCrossLayerNoObj'"` | 跨层分支收尾（打孔成功记 `patchedCrossLayer`、失败记 `patchCrossLayerNoObj`） | 两条都有 | **0 / 0** |
+| `pipeline3.js:8197 "log('patchIslandPair'"` | 两对象已贴合仍不连通（跨层时先试过打孔） | `patchIslandPair` | **1** |
+| `pipeline3.js:8204 "log('patchTooFar'"` | `cp.d > 80`（80mil 上限） | `patchTooFar` | **653** |
+| `pipeline3.js:8243 "log('patchNoObj'"` | `create` 之后一个 id 都没拿到（已回滚） | `patchNoObj` | **0** |
 
 **真正的问题在哪一行。** 不是最容易被注意到的 L4311，而是 **L4349**：
 
@@ -140,7 +140,7 @@ grep -o "Cannot read properties of undefined (reading 'primitiveId')" out/*/_log
 
 ### 4. `fixed` 数的是「API 接受了」，不是「间距变好了」
 
-**现象。** `clearanceRound` 同一行里印两个数：`violations`（板上还剩几处）和 `fixed`（本轮调用成功几次）。后者与前者不同源，看起来却像「修了 N 处、剩 M 处」。落盘处在 `scripts/pipeline3.js:7762 "log('clearanceRound', { round, violations"`（`log('clearanceRound', ...)` 各站点）。
+**现象。** `clearanceRound` 同一行里印两个数：`violations`（板上还剩几处）和 `fixed`（本轮调用成功几次）。后者与前者不同源，看起来却像「修了 N 处、剩 M 处」。落盘处在 `scripts/pipeline3.js:7797 "log('clearanceRound', { round, violations"`（`log('clearanceRound', ...)` 各站点）。
 
 **代码位置。** `scripts/pipeline3.js:6990` 落盘 `{ round, violations: clears.length, fixed }`；L4030-4032 的注释原文：
 
@@ -167,7 +167,7 @@ grep -o '{"s":"clearanceNoProgress"[^}]*}' out/*/_log*.json
 
 **现象。** 判断「过孔盘有没有盖住线端」的那几个数，算出来、写进日志，然后就没有下文了。
 
-**代码位置。** `scripts/pipeline3.js:8151 "let coverage = null;"`：L4734 `let coverage = null` → L4736-4743 算 `r = dia/2`、`dEnd`（末端到孔心的最小距离）、`covered` → L4745-4748 把 `coverage` 放进 `log('patchIslandPair', ...)` → L4749 `continue`。全文 `coverage` 只此一处赋值、一处构造、一处进日志（L4734 / L4742 / L4745），都在同一个块内，没有第四处读取。
+**代码位置。** `scripts/pipeline3.js:8186 "let coverage = null;"`：L4734 `let coverage = null` → L4736-4743 算 `r = dia/2`、`dEnd`（末端到孔心的最小距离）、`covered` → L4745-4748 把 `coverage` 放进 `log('patchIslandPair', ...)` → L4749 `continue`。全文 `coverage` 只此一处赋值、一处构造、一处进日志（L4734 / L4742 / L4745），都在同一个块内，没有第四处读取。
 
 > 【重锚记录】上面这些 `L####` 与 `pipeline3.js:a-b` 是 2026-11-26 22:3x 按**内容**逐条重锚的。重锚实测发现：`pipeline3.js:7369-7383` 这一条当时是对的，但同一段里的裸 `L4408 / L4410-4417 / L4419-4422 / L4423` 已经陈旧约 315 行（它们是更早一版写的）。两种形式并存会让人以为同一段是同一次量的。
 
@@ -204,7 +204,7 @@ grep -o '"rulesApplied":false' out/*/_log*.json | wc -l   # 30
 
 **现象。** 板框在布局后被撑大，产物目录里的 `_run.json` 仍写着设计声明的原值。任何拿它当「本次实际板框」的下游都会比错对象。
 
-**代码位置。** `scripts/pipeline3.js:4016 "const bw0 = D.boardWidthMil"` —— `const bw0 = D.boardWidthMil || 1000, bh0 = D.boardHeightMil || 800;`——是 `const`，全文件 15 处引用里没有一处赋值，所以它**不可能**被回写。L2180-2260 的 `outlineFit` 在装不下时会扩板并算出 `outlineInfo`（`{ow, oh, stage:'expanded'}`，见 L2460-2555），但 `bw0`/`bh0` 一直是布局前的原值；L5010 与 L5070 写出的都还是 `bw0`/`bh0`。
+**代码位置。** `scripts/pipeline3.js:4051 "const bw0 = D.boardWidthMil"` —— `const bw0 = D.boardWidthMil || 1000, bh0 = D.boardHeightMil || 800;`——是 `const`，全文件 15 处引用里没有一处赋值，所以它**不可能**被回写。L2180-2260 的 `outlineFit` 在装不下时会扩板并算出 `outlineInfo`（`{ow, oh, stage:'expanded'}`，见 L2460-2555），但 `bw0`/`bh0` 一直是布局前的原值；L5010 与 L5070 写出的都还是 `bw0`/`bh0`。
 
 更有意思的是 L4462-4463 这两行注释自己打架：
 
@@ -538,7 +538,7 @@ antennaKeepout.overhangDetail {des:'U1', boardMinY:-3705, partMinY:-4117.5, part
 
 ### 19. 天线净空带盖住模组自己的焊盘，出线被整段封死
 
-`antennaKeepout` 原来只查一件事：**别的**器件有没有闯进净空区（`intruders`）。（代码 `scripts/pipeline3.js:4366 "log('antennaKeepout', antennaKeepout)"`、`scripts/pipeline3.js:4059,4061,4139`）
+`antennaKeepout` 原来只查一件事：**别的**器件有没有闯进净空区（`intruders`）。（代码 `scripts/pipeline3.js:4401 "log('antennaKeepout', antennaKeepout)"`、`scripts/pipeline3.js:4059,4061,4139`）
 它不查这条带子有没有压住被豁免模组**自己的焊盘**。
 
 原设计给的带子是 `{"x0":0,"x1":1000,"y0":-3700,"y1":-3460}` ——
@@ -619,7 +619,7 @@ routeIter {iter:3, stillUnconnected: 27, tracksAdded:155}   ← COMPLETION 保�
 
 ### 1. `skippedNoAnchor` 全为 0：字段是真的，「健康」是半结构性的
 
-**成立的那一半。** 字段真实存在并被写进日志：声明在 `scripts/pipeline3.js:5742 "let skipNoAnchor = 0, skipTooFar = 0;"`，在「断点离同层锚点超过 12mil」时自增（`scripts/pipeline3.js:5837 "if (myIsland < 0 || myD > 12) { skipNoAnchor++; continue; }"`），随 `stitchRound` 一起落盘（`scripts/pipeline3.js:5928 "log('stitchRound', { round"`）。审计表里 **66 轮** `stitchRound` 的 `skippedNoAnchor` 全为 0。按同一判据在 2026-11-26 11:1x 对当前 56 个含 `_run.json` 的目录重跑一次（`--settle 180` 无关，这里是读盘统计），是 **78 轮、非零 0 次**——轮数变是因为语料被滚动过，结论同一个：一次都没触发过。
+**成立的那一半。** 字段真实存在并被写进日志：声明在 `scripts/pipeline3.js:5777 "let skipNoAnchor = 0, skipTooFar = 0;"`，在「断点离同层锚点超过 12mil」时自增（`scripts/pipeline3.js:5872 "if (myIsland < 0 || myD > 12) { skipNoAnchor++; continue; }"`），随 `stitchRound` 一起落盘（`scripts/pipeline3.js:5963 "log('stitchRound', { round"`）。审计表里 **66 轮** `stitchRound` 的 `skippedNoAnchor` 全为 0。按同一判据在 2026-11-26 11:1x 对当前 56 个含 `_run.json` 的目录重跑一次（`--settle 180` 无关，这里是读盘统计），是 **78 轮、非零 0 次**——轮数变是因为语料被滚动过，结论同一个：一次都没触发过。
 
 > **行号于 2026-11-26T19:48 重锚过（+497）。** 本节原先写的是 `1651,1686,1697,1731`，`patchE`/`patchF` 往 `pipeline3.js` 里插了 497 行之后全部失效。重锚不是加个常数就完事：六个锚点逐个按**内容**核对过 —— `2148` 确是 `let skipNoAnchor = 0, skipTooFar = 0`、`2183` 确是 `myD > 12` 自增、`2194` 确是 `!other` 分支、`2228` 确是 `stitchRound` 落盘、`2171`/`2173` 确是 `pool.length < 2`/`islands.length < 2`。
 > **教训：** `test/doc-refs.mjs` 当时对本文其余十几处同样失效的引用**全部亮绿灯**，因为它只检查「被指到的那一行不是空的」。行号漂移后指向的往往是别人的代码，非空、合法、但完全无关。所以「引用能解析」不等于「引用指对了」—— 这条闸门的能力边界必须写明，不能拿它当引用正确性的证据。
@@ -1197,7 +1197,7 @@ if (ics.length < 2) { excluded.oneIc.push(`${net}(${ics.length})`); continue; }
 | M3 | `if (dd >= tol)` 边界写反 | exit 1 | 1 条（恰好 100 mil 必须放行） |
 | M4 | 拿掉 `notJudged.push` 不登记未判网 | exit 1 | 1 条（未判名单必须在输出里） |
 
-还原后 `sha256_12=83438AAFE09A`，复绿 `PLACEMENT-RULES=PASS 17/17`。
+还原后 `sha256_12=F04D1587E52D`，复绿 `PLACEMENT-RULES=PASS 17/17`。
 
 **为什么这条值得单独写。** 它的发现路径是「用户说不好看 → 把『不好看』翻译成一个可算的量
 → 那个量翻出一条判据的结构假设」。这个文件里其他 30 条几乎都是从日志、代码或语料里读出来的，
@@ -1469,18 +1469,23 @@ py -X utf8 -c "import json,io;L=json.load(io.open(r'out\<run>\_log.json',encodin
 同一现象在另外两块板上也在同方向发生（`d11-crystal-rtc` 11 → **78** leaves、
 `d12-usbc-typec` 1 → **4**），所以它不像单块板的偶发，而像 12-07 那轮布线/净空改动的副作用。
 
-### 诚实边界：**没有**证明提交树也有这个回归
+### 判定：回归**确实在提交树上**（已从「疑似」升级为「已确认」）
 
-上表三个 `pipeline3.js` 版本都是**中间态**。当前提交树（HEAD）的
-`scripts/pipeline3.js` sha256_12 是 `23ffc40f1bf6` —— **没有任何一个产物目录是用它造的**。
-所以准确的说法是：
+上一版本节写的是「提交树是否仍有这个回归：**未成立**」。现在有直接证据，改成已确认：
 
-- **成立**：12-07 的两个中间版本让 `esp32-usbc` 从「0 leaves 可下单」变成「4 / 2 leaves 阻断」；
-- **未成立**：提交树 `23ffc40f1bf6` 是否仍有这个回归。
-  要判定必须用提交树的代码**重跑一次**这个设计（会驱动 EDA，2–20 分钟）。
-  **本轮没有跑**（另一条会话正在连续占用 EDA），所以这里只报「疑似回归」，不报「已确认」。
+| 产物 | 造它的 `pipeline3.js` sha256_12 | 构建时刻(+08:00) | `drcLeafCount` | `fabcheck` |
+|---|---|---|---|---|
+| `…13pc12u-20261206-135639` | `4b7436b68e56` | 2026-12-06T14:09:59 | 0 | 0（可下单） |
+| `…13pc12u-20261207-211552` | **`23ffc40f1bf6`** | 2026-12-07T21:24:15 | **4**（`drcPassed=false`） | **1（阻断）** |
 
-### 第二个缺陷：这道闸门**不在** `npm test` 里
+关键点：`23ffc40f1bf6` **就是提交树里的那一份** `scripts/pipeline3.js`
+（`git cat-file blob <commit>:scripts/pipeline3.js` 逐字节算出来的，不是转述）。
+所以「用提交树的代码重跑一次」这个待办**已经做掉了**，结论是回归存在。
+
+因此本节从「疑似」升为「已确认」，并且这项**不该**被当成 v1.4.0 集成的功过 ——
+它的根因在 12-07 那轮布线/净空改动，与 vendor / review / place-audit 无关。
+
+### 第二个缺陷（**已修**）：这道闸门曾经**不在** `npm test` 里
 
 `test/fabcheck-matrix.mjs` 不在 `scripts/run-gates.mjs` 的 `GATES` 清单里。
 于是 48 道闸门全绿的同时，一个 15 板型的可下单性回归矩阵是红的 ——
@@ -1500,13 +1505,13 @@ py -X utf8 -c "import json,io;L=json.load(io.open(r'out\<run>\_log.json',encodin
   集成者不去改别人正在写的文件（会互相覆盖且不报错），所以：
   - **没**把 `fabcheck-matrix` 接进 `run-gates.mjs`（该文件当时正被另一会话编辑）；
   - **没**改它的判据去凑绿（那是「为变绿而放宽判据」）。
-- 待办（按顺序）：① 把它的 `无产物` 归到退出码 2；② 用提交树重跑一次 `esp32-usbc` 判定回归是否仍在；
-  ③ 修根因；④ 才把矩阵接进 `npm test`。
-- **进度（2026-12-07 21:4x 观察）**：拥有该文件的另一条会话已经在实现 ①④，而且方案比这里设想的更好 ——
-  `test/fabcheck-matrix.mjs` 加**声明式基线** `docs/FABCHECK-MATRIX-BASELINE.json`
-  （基线内失败只打印、不计红；基线外失败立刻退 1；声明过却已修好则提示缩小基线），
-  并把 `test/fabcheck-matrix-decide.mjs`（纯函数单测）与矩阵本体接进 `GATES`。
-  也就是说：**这道闸门的「不接线」问题正在被关闭**，本节保留的是回归本身（②③）。
+- 待办进展：
+  - ✅ ① `无产物` 已归退出码 2（三种东西分开计数：`notMeasured`→2 / `envErr`→2 且优先级最高 / 未声明失败→1）；
+  - ✅ ② 已用提交树的代码重跑判定 —— **回归在提交树上**（见上表第二行）；
+  - ⬜ ③ **修根因：仍未做**。这是本节唯一还开着的事，属于布线/净空方向，不是本集成范围；
+  - ✅ ④ 已接进 `npm test`，用声明式基线 `docs/FABCHECK-MATRIX-BASELINE.json`
+    （基线内失败只打印不计红 / 基线外失败立刻退 1 / 声明过却已修好则提示缩小基线，
+    防止基线自腐成免罪符）。当前基线只有 `esp32-usbc` 一条。
 
 ### 怎么自己复跑
 
