@@ -2747,7 +2747,7 @@ text = text[:m.start()] + repl + sep + m.group(0)[q:] + text[m.end():]
 
 ### 还有一条：引用可以是「行号列表」
 
-`docs/FAILURES.md` 有一条引用是 `pipeline3.js:7069,7076,7087 "log('viaRestoreDiag'"` ——
+`docs/FAILURES.md` 有一条引用是 `pipeline3.js:7116,7123,7134 "log('viaRestoreDiag'"` ——
 **三个行号**，而锚点正好有 **3 处**（L7069/7076/7087）。
 
 我的正则只支持 `(\d+)(?:,(\d+))?`（最多两个），所以整条没被匹配 ——
