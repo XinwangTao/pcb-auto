@@ -6453,7 +6453,8 @@ const resolveByOwner = async (owner, id, obType) => {
     const x1 = Number(l.getState_StartX()), y1 = Number(l.getState_StartY());
     const x2 = Number(l.getState_EndX()), y2 = Number(l.getState_EndY());
     if (![x1, y1, x2, y2].every(Number.isFinite)) return null;
-    return { kind: 'seg', x1, y1, x2, y2, w, owner, padKind: 'TRACK' };
+    // src 必须诚实：这是**真实线段读数**（getState_StartX/EndX 等），不是轮廓。
+    return { kind: 'seg', x1, y1, x2, y2, w, owner, padKind: 'TRACK', src: 'line' };
   }
   if (owner === 'via') {
     const vv = await eda.pcb_PrimitiveVia.get(id);
@@ -6464,7 +6465,9 @@ const resolveByOwner = async (owner, id, obType) => {
     // "Hole to X" 量的是孔径，"Via to X" 量的是外径；两者都是真实读数。
     const r = (/hole/.test(t) ? (hole || dia) : (dia || hole)) / 2;
     if (!Number.isFinite(cx) || !Number.isFinite(cy) || !(r > 0)) return null;
-    return { kind: 'circle', cx, cy, r, owner, padKind: /hole/.test(t) ? 'HOLE' : 'VIA' };
+    // src 必须诚实：这是**真实圆形读数**（getState_X/Y/Diameter）。
+    return { kind: 'circle', cx, cy, r, owner, src: 'via',
+      padKind: /hole/.test(t) ? 'HOLE' : 'VIA' };
   }
   if (owner === 'pad') {
     const pad = await eda.pcb_PrimitivePad.get(id);
@@ -6503,8 +6506,20 @@ const resolveByOwner = async (owner, id, obType) => {
     }
     if (!box) return null;
     // 焊盘用外接矩形当轮廓：bbox ⊇ 真实焊盘铜，走廊只会更远不会更近（保守方向安全）
+    //
+    // ★ src 必须是 'pad-bbox'，不能留空。
+    //   留空时下游 `obs.src || 'contour'` 会把它打印成 `contour` —— 一个读起来像
+    //   「读到了真实轮廓」的词，而这里的 pts 只是外接盒的四个角。
+    //   L6791-6797 的注释早就为 universalGeo 承认过同一件事并加了 `src: 'bbox'`，
+    //   这个分支漏了；同一份认知只落实了一半。
+    //
+    //   这不是纯命名问题：实测 Mic_V3 的 SMD Pad to Track 五次恒定为 7，其中一条
+    //   报 obsSrc='contour'、padKind='POLYGON'、obsBox=[-263,-263,656,656]
+    //   （919×919 mil，且 y 最大 +656 —— 板上没有正 y）。一个假的大盒子会让布线器
+    //   以为两侧都堵死而直接放弃（bothSidesTried:true）。
+    //   只有标签诚实，才能统计「多少条违规是因为几何是假的而修不动」。
     return {
-      kind: 'poly', owner, padKind: pk || 'PAD',
+      kind: 'poly', owner, padKind: pk || 'PAD', src: 'pad-bbox',
       pts: [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]],
     };
   }
@@ -6546,7 +6561,10 @@ const resolveByOwner = async (owner, id, obType) => {
         log('geoOwnerOk', { objId: id, owner, pts: poly.pts.length,
           acc: typeof (pol && pol.getSource) === 'function' ? 'polygon' : 'unknown' });
       }
-      return { ...poly, owner, padKind: owner.toUpperCase() };
+      // poly.src 是 geoPolyFromPolygon 从 getSource() 解出来的来源；
+      // 没有就标 'poly-unparsed'，不许留空被下游默认成 'contour'。
+      return { ...poly, owner, padKind: owner.toUpperCase(),
+        src: poly.src || 'poly-unparsed' };
     }
     // 【区分三种"取不到"】旧日志只记 head，下面三种情况全都长成 head:"undefined"：
     //   (a) 对象根本不属于这个类 —— get(id) 返回 null（id 属于另一个图元类，
@@ -7581,7 +7599,7 @@ for (let round = 0; round < MAX_CLEAR_ROUNDS; round++) {
             : null,
           need: Number.isFinite(needDist) ? Math.round(needDist) : null,
           cur: Number.isFinite(curDist) ? Math.round(curDist) : null,
-          obsSrc: obs ? (obs.src || 'contour') : null,
+          obsSrc: obs ? (obs.src || 'unlabeled') : null,
           // bbox 不再进入本分支（见上面 (a)/(b) 的拆分），这里只剩"真拿不到几何"
           reason: 'obstacle geometry unavailable; corridor reroute forbidden',
         });
@@ -7782,7 +7800,7 @@ for (let round = 0; round < MAX_CLEAR_ROUNDS; round++) {
             geoKind: obs.kind, need: Math.round(needDist), cur: Math.round(curDist),
             bothSidesTried: true,
             padKind, layerNo: Number(layer),
-            obsSrc: obs.src || 'contour',
+            obsSrc: obs.src || 'unlabeled',
             obsBox: [Math.round(bx0), Math.round(by0), Math.round(bx1), Math.round(by1)],
             obsWH: [Math.round(bx1 - bx0), Math.round(by1 - by0)],
             viol: [Math.round(violX), Math.round(violY)],
@@ -7930,7 +7948,7 @@ for (let round = 0; round < MAX_CLEAR_ROUNDS; round++) {
         // 一律拦在上面（clearanceSkipNoGeo），所以到了这一行它**恒为 true** ——
         // 一个永远为真的判据没有判别力，比没有更糟：它看起来在报平安。
         // 需要判断几何来源时看 obsSrc / clearanceSkipNoGeo，那两个才真的会变。
-        obsSrc: obs.src || 'contour',
+        obsSrc: obs.src || 'unlabeled',
         need: Math.round(needDist), cur: Math.round(curDist),
         padBBox: [Math.round(bx0), Math.round(by0), Math.round(bx1), Math.round(by1)] });
     } catch (e) { log('trackFixErr', { id: trackId, m: String(e && e.message).slice(0, 120) }); }
