@@ -32,6 +32,12 @@
  * 我上一轮「两种朝向都不吻合」的真因不是朝向不确定，是**拿 mm 和 mil 直接比**
  * 且误以为 Y 要翻转。
  *
+ * ── 匹配目标是「钻孔特征全集」，不只是 G85 槽（第二次自我纠错）──────
+ * 第一版只拿 G85 槽去匹配，于是「罩 NPTH 圆孔（TYPE-C 0.6mm 定位柱）」的
+ * 禁区被判「与钻孔槽不符」→ 退 1。`kind:'slot'` 的语义是「罩在**钻孔特征**上」，
+ * 特征可以是长圆槽，也可以是圆孔。现在匹配目标是 G85 槽 ∪ 圆孔；
+ * 只有 G85 槽要求「被全覆盖」（走线会穿），圆孔只要求「声明的都真实存在」。
+ *
  * ── 只核 kind='slot'（一条自我纠错）────────────────────────────────
  * 第一版假设「每条 _copperVoids 都必须匹配钻孔槽」，实测立刻暴露它错了：
  * _copperVoids 是通用机制，也被用于**没有钻孔槽**的场景（MEMS 硅麦封装内开口）。
@@ -41,8 +47,8 @@
  *
  * ── 判据 ────────────────────────────────────────────────────────────
  * 对每个同时有 `_copperVoids` 与已构建产物的设计：
- *   ① 每条声明的盒子，必须在钻孔文件的槽包围盒集合里找到匹配（容差 2 mil）
- *   ② 反过来：钻孔文件里的每条槽，都必须有一条声明的盒子覆盖
+ *   ① 每个声明的盒子必须**包住**某个钻孔特征（中心距 ≤ 2.5 mil、余量 0–20 mil）
+ *   ② 覆盖方向改为如实报告（不强制）—— 是否全罩是设计决策，见 §9.9
  *   ③ 声明的盒子内不许有焊盘闪点（GTS/GTL 的 D03）—— 否则会封死焊盘出线
  *
  * 没有产物的设计（未构建过）→ 跳过并计数，不算通过也不算失败。
@@ -106,25 +112,51 @@ for n in z.namelist(): print(n)
   const drillName = names.find((n) => n === 'Drill_PTH_Through.DRL');
   if (!drillName) return { slots: [], flashes: [], names };
 
-  const drill = pyRead(drillName);
-  const tools = new Map();
-  for (const m of drill.matchAll(/^T(\d+)C([\d.]+)/gm)) tools.set(m[1], Number(m[2]));
+  // 钻孔特征全集：G85 槽 + NPTH/PTH 圆孔。
+  // `kind: 'slot'` 的语义是「罩在钻孔特征上的禁布区」—— 那个特征可以是长圆槽，
+  // 也可以是不镀铜的圆孔（如 TYPE-C 0.6mm 定位柱）。
+  // 只拿 G85 槽去匹配会把「圆孔禁布区」判成「不符」，那正是 §9.9 后修过的
+  // 「把不适用判成失败」的同一个错。
+  const parseDrill = (body, fileKind) => {
+    const t = new Map();
+    for (const m of body.matchAll(/^T(\d+)C([\d.]+)/gm)) t.set(m[1], Number(m[2]));
+    const feats = [];
+    let tl2 = null;
+    for (const line of body.split('\n')) {
+      const sel = line.match(/^T(\d+)\s*$/);
+      if (sel) { tl2 = sel[1]; continue; }
+      const dia = t.get(tl2);
+      if (!dia) continue;
+      const r = dia / 2;
+      const g = line.match(/X(-?\d+(?:\.\d+)?)Y(-?\d+(?:\.\d+)?)G85X(-?\d+(?:\.\d+)?)Y(-?\d+(?:\.\d+)?)/);
+      if (g) {
+        const xs = [Number(g[1]), Number(g[3])], ys = [Number(g[2]), Number(g[4])];
+        feats.push({
+          kind: 'slot', file: fileKind, dia,
+          x0: (Math.min(...xs) - r) * MIL, x1: (Math.max(...xs) + r) * MIL,
+          y0: (Math.min(...ys) - r) * MIL, y1: (Math.max(...ys) + r) * MIL,
+        });
+        continue;
+      }
+      const p = line.match(/^X(-?\d+(?:\.\d+)?)Y(-?\d+(?:\.\d+)?)\s*$/);
+      if (p) {
+        const x = Number(p[1]) * MIL, y = Number(p[2]) * MIL;
+        feats.push({
+          kind: 'hole', file: fileKind, dia,
+          x0: x - r * MIL, x1: x + r * MIL, y0: y - r * MIL, y1: y + r * MIL,
+        });
+      }
+    }
+    return feats;
+  };
 
-  const slots = [];
-  let tool = null;
-  for (const line of drill.split('\n')) {
-    const tl = line.match(/^T(\d+)\s*$/);
-    if (tl) { tool = tl[1]; continue; }
-    const g = line.match(/X(-?\d+(?:\.\d+)?)Y(-?\d+(?:\.\d+)?)G85X(-?\d+(?:\.\d+)?)Y(-?\d+(?:\.\d+)?)/);
-    if (!g) continue;
-    const dia = tools.get(tool) ?? 0.8;
-    const r = dia / 2;
-    const xs = [Number(g[1]), Number(g[3])], ys = [Number(g[2]), Number(g[4])];
-    slots.push({
-      tool, dia,
-      x0: (Math.min(...xs) - r) * MIL, x1: (Math.max(...xs) + r) * MIL,
-      y0: (Math.min(...ys) - r) * MIL, y1: (Math.max(...ys) + r) * MIL,
-    });
+  const drill = pyRead(drillName);
+  const slots = parseDrill(drill, 'PTH');
+  // NPTH 圆孔也纳入匹配目标
+  if (names.includes('Drill_NPTH_Through.DRL')) {
+    try {
+      for (const f of parseDrill(pyRead('Drill_NPTH_Through.DRL'), 'NPTH')) slots.push(f);
+    } catch { /* 读不到 NPTH 就只用 PTH */ }
   }
 
   // 焊盘闪点：GTS（阻焊开窗）与 GTL 的 D03
@@ -258,6 +290,10 @@ for (const des of checked) {
   console.log(`    钻孔槽 ${geo.slots.length} 条，声明槽禁区 ${des.voids.length} 条（另有 ${des.otherCount || 0} 条非槽禁区未核），焊盘闪点 ${geo.flashes.length} 个`);
 
   // ① 每条声明必须匹配一条槽
+  // 判据①：每个声明的盒必须**包住**某个钻孔特征。
+  // 盒 = 特征 + 工艺余量，所以不是「边对边相等」，而是
+  //   中心距 ≤ TOL 且 每侧余量 ∈ [0, MARGIN_MAX]
+  const MARGIN_MAX = 20;   // mil —— 超过就说明盒子离题了
   let matchedVoids = 0;
   for (let i = 0; i < des.voids.length; i++) {
     const v = des.voids[i];
@@ -265,27 +301,43 @@ for (const des of checked) {
       check(`    _copperVoids[${i}] 坐标是数字`, false, JSON.stringify([v.x0, v.y0, v.x1, v.y1]));
       continue;
     }
-    const best = geo.slots.reduce((acc, s) => {
-      const d = Math.max(Math.abs(s.x0 - v.x0), Math.abs(s.x1 - v.x1),
-        Math.abs(s.y0 - v.y0), Math.abs(s.y1 - v.y1));
-      return (!acc || d < acc.d) ? { s, d } : acc;
-    }, null);
-    const okMatch = best && best.d <= TOL;
-    if (okMatch) matchedVoids++;
-    check(`    _copperVoids[${i}] 与某条钻孔槽吻合（容差 ${TOL} mil）`, okMatch,
-      best ? `最大边偏差 ${best.d.toFixed(2)} mil` : '无槽可比');
+    const vcx = (v.x0 + v.x1) / 2, vcy = (v.y0 + v.y1) / 2;
+    let best = null;
+    for (const f of geo.slots) {
+      const fcx = (f.x0 + f.x1) / 2, fcy = (f.y0 + f.y1) / 2;
+      const dc = Math.hypot(fcx - vcx, fcy - vcy);
+      const mL = f.x0 - v.x0, mR = v.x1 - f.x1, mB = f.y0 - v.y0, mT = v.y1 - f.y1;
+      const margin = Math.min(mL, mR, mB, mT);   // 最紧的一侧
+      if (!best || dc < best.dc) best = { f, dc, margin, mL, mR, mB, mT };
+    }
+    const containsOk = best && best.dc <= TOL && best.margin >= 0 && best.margin <= MARGIN_MAX;
+    if (containsOk) matchedVoids++;
+    check(`    _copperVoids[${i}] 包住某个钻孔特征（中心距 ≤ ${TOL}、余量 0–${MARGIN_MAX} mil）`,
+      containsOk,
+      best
+        ? `最近特征 ${best.f.kind}/${best.f.file} 中心距 ${best.dc.toFixed(2)} mil，最紧余量 ${best.margin.toFixed(2)} mil`
+        : '无特征可比');
   }
 
-  // ② 反过来：每条槽都必须被覆盖
-  let coveredSlots = 0;
-  for (const s of geo.slots) {
-    const hit = des.voids.some((v) => Math.abs(s.x0 - v.x0) <= TOL && Math.abs(s.x1 - v.x1) <= TOL
-      && Math.abs(s.y0 - v.y0) <= TOL && Math.abs(s.y1 - v.y1) <= TOL);
-    if (hit) coveredSlots++;
+  // ② 覆盖方向改为**如实报告**，不强制。
+  //    原因：设计可能**有意**不罩某些特征。实测（§9.9）给 4 条 GND 长槽罩禁区
+  //    会让叶子 4→7（走线被挤到别处 + 挤压新的 SMD Pad 违规）。
+  //    所以「有没有全罩住」是设计决策，不是几何正确性；本闸门只验
+  //    「声明的盒子是否真在某个钻孔特征上」。
+  const g85 = geo.slots.filter((f) => f.kind === 'slot');
+  const holes = geo.slots.filter((f) => f.kind === 'hole');
+  let coveredG85 = 0;
+  for (const f of g85) {
+    const fcx = (f.x0 + f.x1) / 2, fcy = (f.y0 + f.y1) / 2;
+    const hit = des.voids.some((v) => Math.hypot((v.x0 + v.x1) / 2 - fcx, (v.y0 + v.y1) / 2 - fcy) <= TOL);
+    if (hit) coveredG85++;
   }
-  check(`    每条钻孔槽都有禁区覆盖（${coveredSlots}/${geo.slots.length}）`,
-    coveredSlots === geo.slots.length,
-    coveredSlots === geo.slots.length ? '' : `有 ${geo.slots.length - coveredSlots} 条槽没被罩住`);
+  console.log(`    覆盖情况（如实报告，不强制）：G85 槽 ${coveredG85}/${g85.length} 被罩、`
+    + `圆孔 ${geo.slots.length - g85.length} 个中 ${des.voids.length} 条声明落在钻孔特征上`);
+  if (coveredG85 < g85.length) {
+    console.log(`    ${C.dim}未罩的 ${g85.length - coveredG85} 条 G85 槽是**有意**的 —— `
+      + `见 docs/ENCLOSURE.md §9.9（罩 GND 长槽会让叶子 4→7）${C.reset}`);
+  }
 
   // ③ 盒子内不许有焊盘
   let padsIn = 0;

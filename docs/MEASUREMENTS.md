@@ -20,12 +20,14 @@
 | 阻断实例分类 | `drc.leaves.open` 62 · `gerber.coord.outside` 38 · `file.missing` 18 · `pnp.outside` 8 · `drill.outside` 6 · `netlist.parse` 3 · `gerber.copper.thin` 3 · `antenna.keepout.copper` 2 · `gerber.layer.missing` 1 · `antenna.keepout.unmeasured` 1 · `gerber.copper.empty` 1 · `bom.empty` 1 · `gerber.mask.top.empty` 1 · `gerber.silk.top.empty` 1 | 实例数（一个目录可有多条；合计 146 > 63 个目录，同一目录可有多条阻断） | 180 s | 2026-12-07T18:50:05+08:00（产出这组数的是本版提交里的 `fabcheck` 脚本，sha12 `FA5D001397BD`） | 快照的 `blocker_ids` |
 | `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-07T09:53:49.208Z | `node cli/pcb.mjs fabcheck examples/d1` |
 | `doctor` | 退出 0 · 8 通过 / 2 提醒 / 0 阻塞（**前提：仓库根已 `npm install`**；干净 clone 里会多一条 acorn/eslint-scope 缺失，正确地报成阻塞，退出 1） | 10 项前置检查 | 不设窗口 | 2026-12-07T09:51:55.173Z | `node cli/pcb.mjs doctor` |
-| `npm test` 串起来的闸门数 | 67 | `scripts/run-gates.mjs` 的 `GATES` 清单 | 不设窗口 | 2026-12-08（读源码 + 全跑） | 见下面「闸门数口径」 |
+| `npm test` 串起来的闸门数 | 68 | `scripts/run-gates.mjs` 的 `GATES` 清单 | 不设窗口 | 2026-12-08（读源码 + 全跑） | 见下面「闸门数口径」 |
 | CLI 契约测试 | 25 项全过 | 25 个 `check()` | 不设窗口 | 2026-12-07T17:52:28+08:00 | `node test/cli-contract.mjs` |
 | 插件装载测试 | 10 项全过 | 10 项 | 不设窗口 | 2026-12-07T17:52:40+08:00 | `node test/plugin-harness.mjs` |
 | `fabcheck` 判据突变测试 | 16 / 16 命中 · 覆盖 15 / 72 = 20.8 % | 16 个突变 / 72 个注册判据 | 不设窗口 | 2026-12-07T17:53:13+08:00 | `node test/mutants.mjs` |
 | `npm pack --dry-run` | 790 文件 · 打包 3.68 MiB · 解包 11.52 MiB | `package.json` 的 `files` 白名单 | 不设窗口 | 2026-12-07T18:19:05+08:00（**在主工作树量的**；含并行会话的未跟踪探针文件，干净 worktree 会偏小） | `npm pack --dry-run --json` |
 | 无人值守记录 | 83 条（4 轮）/ ok 70、not ok 13 | `logs/overnight-summary.json` 的条目 | 不设窗口 | 2026-11-26T01:56:18+08:00 – 2026-11-26T09:22:02+08:00 | `node -e "const a=require('./logs/overnight-summary.json');console.log(a.length, new Set(a.map(r=>r.round)).size)"` —— **此命令只能在作者机器上跑**：`logs/` 被 `.gitignore` 忽略（见 `.gitignore` 的 `/logs/`），裸 clone 里没有这个文件，`require` 会 `MODULE_NOT_FOUND`。与 T6/T7 同一口径：**缺语料 = 跑不了，不写进「通过」的分母** |
+| 首个 fabcheck 退出码 0 的产物 | **1 个** （`out/AI_ESP32_C3_最小系统_13pc12u-20261208-005227`） | `scripts/fabcheck.js <dir>` 退出码；分母 = 全部产物目录 | 新构建会改变 —— 这是**某一次构建的读数**，不是通过率 | 2026-12-08T00:56+08:00（构建 235.9 s） | 三处复核一致：fabcheck exit 0、`cli/pcb.mjs fabcheck` orderable:true、`verify` PASS 21/21 |
+
 
 **读这行 as-of 的口径**：`census` 的 `measured_at` 是**扫描开始**的时刻（量具在扫描开头打戳），
 不是命令返回的时刻。同一份快照被 `node cli/pcb.mjs census` 或 `verify-delivery.ps1`（它内部也会跑一次

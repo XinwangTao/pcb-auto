@@ -453,5 +453,25 @@
     "U1.IO10",
     "USB1.SBU1",
     "USB1.SBU2"
+  ],
+  "_copperVoids": [
+    {
+      "x0": 508,
+      "y0": -294,
+      "x1": 555,
+      "y1": -247,
+      "inflateMil": 0,
+      "kind": "slot",
+      "why": "TYPE-C 的 0.6mm 定位柱（NPTH，不镀铜圆孔）。几何取自 Gerber.zip 的 Drill_NPTH_Through.DRL 的 T01=0.60000mm（=23.62 mil）：柱心 (531.17,-270.46) 与 (302.83,-270.46)，与 DRC 报的障碍物 bbox 中心距离 0.0 mil、bbox 24.62 比孔大 1.00 mil（每侧 0.5 mil 余量）。盒子边长 = 直径 23.62 + 2×clearance need 11.811 = 47.24 mil。安全校验：GTS 0/71、GBS 0/14、GTL 0/105、GBL 0/44 闪点在盒内 —— 不封任何焊盘出线。动机：DRC 把这 2 个不镀铜定位柱归类为 \"Slot Region to Track\"，反复报 4 个 Clearance Error（need 11.811）。电气上自洽：不镀铜的孔不需要任何走线连过去。pipeline3.js 的 NPTH 普查只遍历焊盘，而定位柱不是焊盘 ⇒ npthCount 恒 0，所以自动探测永远找不到它们，只能声明式补。"
+    },
+    {
+      "x0": 279,
+      "y0": -294,
+      "x1": 326,
+      "y1": -247,
+      "inflateMil": 0,
+      "kind": "slot",
+      "why": "TYPE-C 的 0.6mm 定位柱（NPTH，不镀铜圆孔）。几何取自 Gerber.zip 的 Drill_NPTH_Through.DRL 的 T01=0.60000mm（=23.62 mil）：柱心 (531.17,-270.46) 与 (302.83,-270.46)，与 DRC 报的障碍物 bbox 中心距离 0.0 mil、bbox 24.62 比孔大 1.00 mil（每侧 0.5 mil 余量）。盒子边长 = 直径 23.62 + 2×clearance need 11.811 = 47.24 mil。安全校验：GTS 0/71、GBS 0/14、GTL 0/105、GBL 0/44 闪点在盒内 —— 不封任何焊盘出线。动机：DRC 把这 2 个不镀铜定位柱归类为 \"Slot Region to Track\"，反复报 4 个 Clearance Error（need 11.811）。电气上自洽：不镀铜的孔不需要任何走线连过去。pipeline3.js 的 NPTH 普查只遍历焊盘，而定位柱不是焊盘 ⇒ npthCount 恒 0，所以自动探测永远找不到它们，只能声明式补。"
+    }
   ]
 }

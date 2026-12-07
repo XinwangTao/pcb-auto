@@ -254,6 +254,13 @@ const GATES = [
   // esp32-usbc 的 4 个 Slot Region 叶子永远消不掉（fabcheck 唯一阻断）。
   // 本闸门不改 pipeline3.js（另一会话持有），只让这个事实持续可见。
   ['test/slot-orientation.mjs'],
+  // DRC「Slot Region」同一性：那个障碍物是槽，还是不镀铜的定位柱？
+  // 实测（2026-12-08，分母 45 个产物 / 105 条 slotGeoCmp 障碍物）：
+  // **44 条（41.9%）实为 NPTH 定位柱**（0.6mm 圆孔），中心距 0.17–0.20 mil。
+  // 这解开了 esp32-usbc 十四轮的 fabcheck 阻断：DRC 报的「Slot Region」不是槽。
+  // 而 pipeline3.js 的 NPTH 普查只遍历焊盘（定位柱不是焊盘）⇒ npthCount 恒 0，
+  // 这个 0 被读成「板上没有 NPTH」，把答案藏了 13 轮。
+  ['test/drc-slot-is-npth.mjs'],
 ];
 
 const argv = process.argv.slice(2);
