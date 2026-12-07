@@ -1611,5 +1611,7 @@
     ],
     "minGapMilToOthers": 0
   },
-  "_placementBy": "scripts/_place-d14b.js（显式摆放，跳过自动布局）"
+  "_placementBy": "scripts/_place-d14b.js（显式摆放，跳过自动布局）",
+  "_avoidFlags": true,
+  "_avoidFlagsWhy": "A2 图幅实测（2026-12-07T22:53:13Z，构建 out/AI_闭环步进驱动板_58pha76-20261207-224357）：导线 19->16、超半页段 5->2、PDF 导线总长 12583->10084pt（-20%）、PDF 超半页段 3->1，同时 mismatches=0 / fabcheck exit 0 / cmp 逐脚一致。历史注释说它在 v5/A3/A4 上会降低实线率（14/20->17/20 的反向），所以只在实测过改善的 d14b 上开启，不改全局默认。"
 }

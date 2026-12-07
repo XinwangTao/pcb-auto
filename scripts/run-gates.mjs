@@ -84,6 +84,9 @@ const GATES = [
   // 只治 got:""、短路不碰、只在本修复时才补标志、且必须发生在 pcbImport 之前。
   // 见 docs/FAILURES.md #33。
   ['test/sch-pin-repair-gate.mjs'],
+  // 布线器标志避让只能是「按设计开启」的开关，不能悄悄变成全局默认 ——
+  // 它在 d14b/A2 上实测改善长绿线，但在 v5/A3/A4 上会降低实线率。见 docs/FAILURES.md #35。
+  ['test/sch-avoidflags-gate.mjs'],
   // ── 布线 / DRC ───────────────────────────────────────────────
   ['test/route-order-gate.mjs'],
   ['test/sizes-accuracy-gate.mjs'],

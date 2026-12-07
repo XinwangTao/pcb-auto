@@ -2657,7 +2657,17 @@ if (WIRE_ROUTING_ENABLED) {
   // 真因修掉之后，这个规避只剩副作用：v5/A3 实测它挡掉 3 条本该连成实线的网
   // （MIC_WS / AMP_LRCLK / AMP_BCLK），两端网实线率 14/20 → 17/20。
   // 关掉后 A3 与 A4 行为一致，也少一个分支。
-  routed = routeWires(allPins, allBoxes, connList, { avoidFlags: false });
+  //
+  // 【2026-12-07 补：改成可由设计显式开启，用于实测「长绿线」那件事】
+  // 上面那些结论全部来自 **v5 / A3 / A4**，**d14b 是 A2，从未测过**。
+  // 而 d14b 现在的最大观感缺陷恰恰是长导线（19 条里 5 条超半页，最长 853pt）。
+  // 所以这里不再写死 false，而是读设计开关：不写 `_avoidFlags` ⇒ **仍是 false**，
+  // 与之前逐字节相同；只有显式写 true 才开。开不开由构建结果决定（mismatches=0 且
+  // fabcheck exit 0 才谈得上可接受），不靠推断。
+  const _avoidFlags = !!(D && D._avoidFlags === true);
+  routed = routeWires(allPins, allBoxes, connList, { avoidFlags: _avoidFlags });
+  if (_avoidFlags) log('schAvoidFlags', { enabled: true,
+    note: '实验开关：布线器避让必然走标志的引脚（电源网 / ≥3 脚网）' });
 } else {
   // 全部引脚走网络标志（上一代行为，已验证 netMismatches 为空）
   const seen = new Set();
