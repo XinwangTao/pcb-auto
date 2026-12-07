@@ -124,7 +124,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { gitLines, gitCommitTimeMs, gitIsShallow } from './_git.mjs'
+import { gitLines, gitCommitTimeMs, gitIsShallow, gitProbe } from './_git.mjs'
 
 const ROOT = resolve(join(dirname(fileURLToPath(import.meta.url)), '..'))
 
@@ -1676,6 +1676,33 @@ if (bad.length) {
       `  这不是「数字算错了」，是「有入口过期了或自相矛盾」—— 同一事实在多点各存一份必然漂。\n` +
       `  修法：权威值只从 docs/MEASUREMENTS.md 取，带上同一个 as-of；旧值要写就标「已过期」。\n${line}\n\n`,
   )
+
+  /*
+   * ── 最常见的假红：快照被某次 census / verify 重写过了 ────────────
+   *
+   * `out/_probe/fab-census.json` **是入库文件**，它就是「已发布的那一次测量」。
+   * 而 `census` 与不带 `-SkipCensus` 的 `verify-delivery.ps1` 都会**重写**它。
+   * 于是语料一变（凌晨的 overnight 构建循环每跑完一轮就涨几个目录），
+   * 快照变成新的一次测量，而文档里记的是上一次 —— 三个闸门一起红，
+   * 看起来像「文档全错了」，实际只是「锚点被换掉了」。
+   *
+   * 实测（2026-12-07 本机）：语料 237 → 243 个目录，该闸门从 PASS 变 FAIL；
+   * `git checkout -- out/_probe/fab-census.json` 之后立刻回到 PASS。
+   */
+  let snapDirty = false
+  // 走 `_git.mjs` 的 gitProbe：git 跑不起来时它会 `exit 2`（环境问题），
+  // 而不是让本闸门崩成 1 —— 那会把「没装 git」说成「文档有错」。
+  const st = gitProbe(['status', '--porcelain', '--', 'out/_probe/fab-census.json'])
+  snapDirty = st.ok && String(st.out || '').trim() !== ''
+  if (snapDirty) {
+    process.stdout.write(
+      `  ⚠ 注意：out/_probe/fab-census.json 与 HEAD 不一致 —— 它刚被某次 census / verify 重写过。\n` +
+        `  这份文件是**已发布的冻结测量**，不是随手可变的缓存。现在闸门是拿「新测量」去比「旧文档」，\n` +
+        `  所以这很可能是假红。判定之前先还原它：\n` +
+        `      git checkout -- out/_probe/fab-census.json\n` +
+        `  真要发布新读数，就是「重写文档 + 连快照一起提交」，而不是只让快照漂着。\n\n`,
+    )
+  }
   process.exit(1)
 }
 
