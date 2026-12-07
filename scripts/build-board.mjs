@@ -25,6 +25,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
+// 与 core/eda-lock.mjs 的 TOKEN_ENV 同名。这里故意不 import 那个模块：
+// build-board.mjs 是零依赖薄壳，为一行常量引入 ESM 模块会让它在
+// `node scripts/build-board.mjs` 直接跑时多一条加载路径。
+// 名称一致性由 test/lock-reentrancy.mjs 检查。
+const EDA_LOCK_TOKEN_ENV = 'PCB_AUTO_EDA_LOCK_TOKEN';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const NODE = process.execPath;
@@ -40,6 +46,45 @@ function run(cmd, args, opts = {}) {
 /** 等 .pipeline.lock 释放。并发会话跑同一仓库时这把锁经常被占。 */
 function waitLock(maxSec = 900) {
   const lock = join(ROOT, '.pipeline.lock');
+
+  // ── 先查一个会白等 900 秒的误用 ──────────────────────────────────
+  //
+  // 血换的现场（2026-12-07T22:57–23:12+08:00）：
+  // 有人照 AGENTS.md 的推荐形态跑
+  //     node cli/pcb.mjs eda-lock run --label X -- node scripts/build-board.mjs --design ...
+  // `eda-lock run` 抢到锁、写下 PCB_AUTO_EDA_LOCK_TOKEN、启动本进程。
+  // 但本脚本**不认识那个令牌**，只在这里无条件等锁文件消失 ——
+  // 于是父进程持锁、子进程等锁，**自己等自己**，900 秒后放弃，整轮白跑。
+  //
+  // 而放弃时的报错信息是「别的会话在跑同一仓库」—— 一句看起来完全合理、
+  // 而且确实经常成立的话。所以 15 分钟会一直被归因成「并发冲突」，
+  // 而不是「这个脚本不支持被包在锁里」。归因错了，下次还会重犯。
+  //
+  // 所以要做的不是等更久，而是**在 1 秒内把误用指出来**：
+  // 带着 eda-lock 令牌 + 锁文件存在 ⇒ 极可能就是我们自己的父进程持有它。
+  const tok = process.env[EDA_LOCK_TOKEN_ENV];
+  if (tok && existsSync(lock)) {
+    let pidInLock = '';
+    try {
+      const txt = readFileSync(lock, 'utf8');
+      const m = txt.match(/^pid=(\d+)/m);
+      if (m) pidInLock = m[1];
+    } catch { /* 读不到不影响判定：有令牌就够了 */ }
+    // 令牌值就是持锁进程的 pid（见 core/eda-lock.mjs 写令牌处）
+    const sameProcess = pidInLock && String(tok).trim() === pidInLock;
+    console.error('');
+    console.error('✗ 检测到「自己等自己」的锁（不是并发冲突，是用法错误）');
+    console.error(`  PCB_AUTO_EDA_LOCK_TOKEN=${JSON.stringify(tok)}，锁文件里的 pid=${pidInLock || '?'}`
+      + (sameProcess ? ' —— **两者相同，就是本进程的父辈持有它**' : ''));
+    console.error('  本脚本不认识这个令牌，只会无条件等 .pipeline.lock 消失。');
+    console.error('  直接跑就会白等 900 秒，而报错会说「别的会话在跑」—— 那是误导。');
+    console.error('');
+    console.error('  正确用法（本脚本内部自己抢锁，不要再包一层）：');
+    console.error('    node scripts/build-board.mjs --design designs/<X>.json');
+    console.error('  不要用：node cli/pcb.mjs eda-lock run -- ... node scripts/build-board.mjs ...');
+    process.exit(2);
+  }
+
   const t0 = Date.now();
   while (existsSync(lock)) {
     if ((Date.now() - t0) / 1000 > maxSec) return false;
