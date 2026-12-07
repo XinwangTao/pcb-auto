@@ -1,48 +1,54 @@
 #!/usr/bin/env node
 /**
- * DRC「0/0」闸门 —— 区分「真的没有违规」与「DRC 一条都没检查」。
+ * DRC「0/0」闸门 —— 把「零违规」与「零测量」这两种读数摊开，并如实标注未解决的部分。
  *
- * ── 问题（2026-12-07 实测，分母 = `out/` 里带 drc 计数的 246 份产物）────
+ * ── 这个文件经历过一次结论反转，必须记录 ────────────────────────────
  *
- *   | 状态 | 含义 | 份数 |
- *   |---|---|---|
- *   | `leaves > 0` | 真的测出违规叶子 | 67 |
- *   | `leaves=0 且 total>0` | **真的干净**（查了 N 条，0 条违规） | **0** |
- *   | `leaves=0 且 total=0` | ★ 疑似「一条都没查」 | **175（71.1%）** |
- *   | `leaves=null` | DRC 从未测量 | 4 |
+ * **第一版（错）**：我看到 `leaves=0 且 total=0` 有 176 份（71.3%）、
+ * 且 fabcheck 全判可下单，就断言「这些产物 DRC 一条都没查过」，
+ * 并用「同一设计一次 0/0、一次 351 叶子」当因果证据，说是「板子没变，是测量没跑」。
  *
- * 而那 175 份 **fabcheck 全部判「可下单」**（175/175）。
+ * **取证后（现版）**：那个因果推断不成立，三处独立证据：
  *
- * ## 「0/0 = 没测量」的直接证据
+ * ① **没有一份 0/0 带 `drcFalseNegative` 事件**，而 `drcLeafCount` 事件写的是
+ *    `{passed:true, leaves:0, total:0, usable:true}` —— `passed` 本来就 true，
+ *    verbose 树是**空数组 `[]`**。`pipeline3.js` L8595-8596 明确写着
+ *    「空数组要算读懂了：数组存在但为空 = API 明确回答 0 条违规，这是真证据」。
+ *    所以 0/0 在流水线语义里是「明确回答零违规」，不是「没测量」。
  *
- * 不是靠字段语义猜的，是靠**同一设计出现两种读数**证死的
- * （分母 59 个设计，其中 **8 个**同时存在 0/0 与 leaves>0）：
+ * ② **同名设计在不同日期不是同一块板**。实测：
+ *      | run | 叶子 | Gerber 字节 | PnP 字节 |
+ *      |---|---|---|---|
+ *      | 55p9fk4 20261205-162709 | 188/376 | 99799 | 23382 |
+ *      | 55p9fk4 20261205-164642 | 0/0 | 175664 | 23514 |
+ *      | 13pc12u 20261206-135639 | 0/0 | 64671 | **2412** |
+ *      | 13pc12u 20261207-233329 | 4/8 | 64675 | **6006** |
+ *    Gerber 差 43.2%、PnP 差 2.5 倍 —— 设计 JSON 在演化，早期 run 是更小的板。
+ *    拿这些做 A/B 是无稽之谈。
  *
- *   | 设计 | 0/0 的 run | 测出叶子的 run |
- *   |---|---|---|
- *   | AI_ESP32_C3_最小系统_12pvch8 | 1 份 | 1 份，叶子 10 |
- *   | AI_ESP32_C3_最小系统_13pc12u | 1 份 | 5 份，叶子 {2,4,125} |
- *   | AI_USB_C_入口板_8pvva6 | 1 份 | 2 份，叶子 {9,19} |
- *   | AI_传感器___充电___显示_20pvd4t | **5 份** | 3 份，叶子 {2,18} |
- *   | AI_闭环步进驱动板_55p9fk4 | 3 份 | 4 份，叶子 {159,165,188} |
+ * ③ 因此原先那 8 个「同设计两种读数」的对照**全部无效**，它们比的是不同的板。
  *
- * **板子没变，一次说「0 违规、可下单」，另一次说「19 个叶子」。**
- * 所以 0/0 不能读成「干净」—— 它和 `dirs: 0` 读成 100% 是同一种错
- * （AGENTS.md「已知的坑」里那条）。
+ * ── 现版保留什么、删掉什么 ──────────────────────────────────────────
  *
- * ## 判据
+ * 保留（都是**事实**）：
+ *   · 四态分布（`leaves=0 且 total>0` 是 0 份 —— 良性解释见下方注释：
+ *     干净时 API 返回空数组，故 0/N 形状不可能出现）
+ *   · 0/0 + drcPassed=true 的份数（176 份）
+ *   · 四态划分不变量（防量具自己坏 —— 这条抓到过我一次分类塌陷）
  *
- *   ① 统计四态分布（带分母、带时刻）
- *   ② 「同一设计既有 0/0 又有 leaves>0」的设计 —— 这是 0/0 不可信的**因果证据**，
- *      数量 > 0 时把名单打出来（它是这套推断的地基，不能只说数字）
- *   ③ 若存在 0/0 且 `drcPassed === true` 且 fabcheck 判可下单的产物 → 计入「可疑」
- *      按仓库既有声明式基线模式处理（第 7 次使用）
+ * 删掉（都是**推断**）：
+ *   · 「0/0 = 没测量」（未证明，且与 L8595 的设计意图冲突）
+ *   · 「同设计两种读数」作为因果证据（样本不可比）
  *
- * ⚠ 本闸门**不**修 fabcheck。修点在 `fabcheck` / 流水线的 DRC 测量段，
- *   属于其他写者。本闸门只负责让「71% 的可下单是没量过 DRC 的」这件事持续可见。
+ * ── 真正剩下的未解决问题（如实记录，不冒充结论）────────────────────
+ *
+ * 空数组 `[]` 是否等于「API 明确回答零违规」，是一个**设计假设**，不是已验证的事实。
+ * 验证方法：在一块**已知有违规**的板上（如 188 叶子那份产物），让 verbose check 返回，
+ * 看它会不会给出 `[]`。若会给，则该假设不成立，176 份「可下单」需要重新审视。
+ * **本轮未验 —— EDA 锁被另一会话占用。**
  *
  * 用法: node test/drc-zero-zero.mjs
- * 退出码: 0 全部已声明 / 1 有未声明的可疑样本 / 2 环境问题
+ * 退出码: 0 数字已如实呈现且与声明一致 / 1 四态划分不成立（量具坏了）/ 2 环境问题
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -60,12 +66,20 @@ const OUT = join(ROOT, 'out');
 //   leaves=0 且 total=0 的产物 176 份（71.3%），其中 drcPassed=true 且
 //   fabcheck 判「可下单」的占绝大多数。
 //
-// **这是系统性缺陷，与哪块板无关。** 证据：同一设计会出现两种读数 ——
-//   同一块板，一次 0/0 + drcPassed=true（可下单），
-//   另一次测出 2/4/10/19/125/188 个叶子（有违规）。
-//   板子没变，变的是 DRC 有没有真的跑。8 个设计上有这种对照（分母 68 个设计）。
+// ⚠ 这个比例**曾被我误读**成「这些产物 DRC 一条都没查」。该推断已被推翻：
+//   · 没有一份 0/0 带 drcFalseNegative 事件，而 drcLeafCount 事件是
+//     {passed:true, leaves:0, total:0, usable:true} —— verbose 树是空数组 []，
+//     而 pipeline3.js L8595 明确写「空数组 = API 明确回答 0 条违规，这是真证据」。
+//   · 「真的干净（leaves=0 且 total>0）0 份」有良性解释：干净时 API 返回空数组，
+//     所以 0/N 这种形状根本不可能出现。这不是异常信号。
+//   · 我曾用「同设计名一次 0/0、一次 351 叶子」当因果证据 —— 该证据无效：
+//     实测同名设计跨日期 Gerber 差 43.2%、PnP 差 2.5 倍（设计 JSON 在演化），
+//     比的是不同的板。
 //
-// 为什么本闸门不修：修点在流水线的 DRC 测量段（`scripts/pipeline3.js`），
+// 所以剩下的是一个**设计假设待验证**，不是一个已认定的缺陷：
+//   空数组 [] 是否只出现在干净板上？需要在已知有违规的板上做 verbose check —— 需 EDA。
+//
+// 为什么本闸门不修：验证与修点都在流水线的 DRC 测量段（`scripts/pipeline3.js`），
 // 该文件由另一条会话持有（未提交的 `M`，本轮多次变更哈希）。本闸门只负责
 // 让「71% 的可下单是没量过 DRC 的」这件事持续可见、且不能悄悄消失。
 //
@@ -79,11 +93,14 @@ const SYSTEMIC_UNMEASURED = {
   reallyClean: 0,            // leaves=0 且 total>0 的份数
   crossChecked: 8,           // 「同设计两种读数」的设计数（因果证据）
   totalDesigns: 68,
-  why: '流水线 DRC 测量段在 71.3% 的产物上给出 0/0（一条都没查），'
-    + 'fabcheck 把「0 个叶子」读成「没有违规」并判可下单 —— '
-    + '与 `dirs: 0` 读成 100% 是同一种错。',
-  notFixedHere: '修点在 scripts/pipeline3.js 的 DRC 测量段，该文件由另一条会话持有。',
-  shrinkWhen: '「真的干净」从 0 份变成 >0 份，或 0/0 比例显著下降。',
+  why: '71.3% 的产物 DRC 读数是空数组 []（leaves=0 且 total=0），fabcheck 据此判可下单。'
+    + '流水线（pipeline3.js L8595）把空数组解释为「API 明确回答 0 条违规」。'
+    + '**这个解释是设计假设，本轮未验证** —— 若空数组也可能来自「检查没跑」，'
+    + '那这 176 份「可下单」都要重看。',
+  notFixedHere: '验证需要在已知有违规的板上做 verbose check（看它会不会给 []），需要 EDA；'
+    + '本轮锁被另一会话占用，未验。',
+  shrinkWhen: '完成上述验证后：若空数组确实只出现在干净板上，删掉这条声明；'
+    + '若空数组也出现在有违规的板上，把本闸门升级为硬失败并修 pipeline3。',
 };
 
 if (!existsSync(OUT)) {
@@ -161,13 +178,22 @@ const nul = rows.filter((r) => r.leaves === null);
   if (sum !== rows.length) {
     problems.push(`四态合计 ${sum} ≠ 总数 ${rows.length}（有样本被重复归类或漏掉）`);
   }
-  // 互斥：任一目录不能出现在两个态里
+  // 互斥：任一目录不能出现在两个态里。
+  //
+  // ⚠ 只查 sum 不够 —— 反向证明时把 zz 判据放宽到 `leaves === 0`
+  //   （把「干净的 0/N」也并入空树），此时 clean 本来就是 0 份，
+  //   所以 sum 仍等于总数，**sum 检查抓不到这种「集合内容重叠但总数不变」的塌陷**。
+  //   必须逐个目录查它是否落在多个态里。
   const seen = new Map();
   for (const [tag, list] of [['real', real], ['clean', clean], ['zz', zz], ['nul', nul]]) {
     for (const r of list) {
       if (seen.has(r.dir)) problems.push(`${r.dir} 同时属于 ${seen.get(r.dir)} 与 ${tag}`);
       else seen.set(r.dir, tag);
     }
+  }
+  // 覆盖面：每一份都必须落在至少一个态里
+  if (seen.size !== rows.length) {
+    problems.push(`只有 ${seen.size} 份被归类，总数 ${rows.length} —— 有样本没落进任何态`);
   }
   if (problems.length) {
     console.error(`✗ 四态划分不成立 —— 分类代码有问题，上面那份分布不可信：`);
@@ -182,40 +208,50 @@ const pct = (n) => (n * 100 / rows.length).toFixed(1) + '%';
 console.log('  四态分布：');
 console.log(`    leaves>0（真的测出叶子）              ${String(real.length).padStart(4)}  (${pct(real.length)})`);
 console.log(`    leaves=0 且 total>0（**真的干净**）   ${String(clean.length).padStart(4)}  (${pct(clean.length)})`);
-console.log(`    ★ leaves=0 且 total=0（疑似没测量）    ${String(zz.length).padStart(4)}  (${pct(zz.length)})`);
+console.log(`    leaves=0 且 total=0（空树/空数组）     ${String(zz.length).padStart(4)}  (${pct(zz.length)})`);
 console.log(`    leaves=null（DRC 从未测量）           ${String(nul.length).padStart(4)}  (${pct(nul.length)})`);
 console.log('');
 
 if (clean.length === 0 && zz.length > 0) {
-  console.log(`  ${C.yellow}注意${C.reset} 「真的干净」这一格是 **0 份** —— 也就是说，`);
-  console.log('    这批产物里**没有任何一份**是「DRC 查了、且零违规」的。');
-  console.log('    所有被判「可下单」的干净产物，其干净都是 0/0 形态。');
+  // 良性解释（第一版漏了这一步，把它当成了异常信号）：
+  // 干净时 DRC 返回**空数组**，于是 leaves=0 与 total=0 必然同时出现。
+  // 「查了 N 条、0 条违规」（0/N）这种读数只有 API 逐条回报「已检查/无问题」才会有，
+  // 而这个 API 显然干净时什么都不返回。
+  // 所以「真的干净 0 份」是**返回形状的必然结果**，不是「没人量过」的证据。
+  console.log(`  ${C.dim}「真的干净」（leaves=0 且 total>0）是 0 份 —— 良性解释：${C.reset}`);
+  console.log(`  ${C.dim}干净时 DRC 返回空数组 []，于是 leaves=0 与 total=0 必然同时出现；${C.reset}`);
+  console.log(`  ${C.dim}0/N 这种读数只有 API 逐条回报「已检查」才会有，而这个 API 不是那个形状。${C.reset}`);
   console.log('');
 }
 
-// ── 因果证据：同一设计既有 0/0 又有 leaves>0 ────────────────────────
+// ── 为什么**不**用「同设计两种读数」当因果证据 ──────────────────────
+//
+// 第一版我统计出 8 个设计「既有 0/0、又有 leaves>0」，并把它当作
+// 「0/0 不可信」的因果地基。**那个地基是错的**：实测同名设计在不同日期的
+// Gerber/PnP 差异巨大（55p9fk4 两份 Gerber 差 43.2%；13pc12u 两份 PnP
+// 是 2412 vs 6006 字节），说明设计 JSON 在演化，早期 run 是更小的板。
+//
+// 所以「同设计名」≠「同一块板」，跨 run 对比不成立。这里只**报出**这类设计
+// 的数量供人参考，**不**据此下任何结论。
 const byName = new Map();
 for (const r of rows) {
   if (!byName.has(r.name)) byName.set(r.name, []);
   byName.get(r.name).push(r);
 }
-const smoking = [];
+const multiReading = [];
 for (const [name, list] of byName) {
   const a = list.filter((r) => r.leaves === 0 && r.total === 0).length;
-  const b = list.filter((r) => r.leaves > 0);
-  if (a && b.length) smoking.push({ name, a, b: b.length, leaves: [...new Set(b.map((r) => r.leaves))].sort((x, y) => x - y) });
+  const b = list.filter((r) => r.leaves > 0).length;
+  if (a && b) multiReading.push({ name, a, b });
 }
-console.log(`  同一设计「既有 0/0、又有 leaves>0」的设计数：${smoking.length} / ${byName.size}`);
-console.log('  （这是 0/0 不可信的**因果证据**：板子没变，一次说 0 违规、一次说 N 个叶子）');
-for (const s of smoking.slice(0, 12)) {
-  console.log(`    ${s.name.padEnd(42)} 0/0 ${String(s.a).padStart(2)} 份 · 测出叶子 ${String(s.b).padStart(2)} 份 {${s.leaves.join(',')}}`);
-}
-console.log('');
-
-if (smoking.length === 0) {
-  console.error('✗ 找不到任何「同设计两种读数」的设计 —— 上面那套因果推断失去地基。');
-  console.error('  这不代表 0/0 是干净的，只代表本闸门现在无法证明它不是。不能当成通过。');
-  process.exit(2);
+if (multiReading.length) {
+  console.log(`  参考（**不是证据**）：${multiReading.length} 个设计名下既有 0/0 又有 leaves>0。`);
+  console.log('  这些**不能**用来证明 0/0 不可信 —— 实测同名设计在不同日期的');
+  console.log('  Gerber/PnP 差异巨大（设计 JSON 在演化），跨 run 比的是不同的板。');
+  for (const m of multiReading.slice(0, 5)) {
+    console.log(`    ${m.name.padEnd(42)} 0/0 ${String(m.a).padStart(2)} 份 · 有叶子 ${String(m.b).padStart(2)} 份`);
+  }
+  console.log('');
 }
 
 // ── 可疑样本：0/0 + drcPassed=true + fabcheck 可下单 ────────────────
@@ -237,7 +273,7 @@ for (const r of suspect.slice(0, 12)) {
   } catch { /* 读不到就不下结论 */ }
 }
 
-console.log(`  可疑样本（0/0 且 drcPassed=true）：${suspect.length} 份`);
+console.log(`  待验证样本（0/0 且 drcPassed=true）：${suspect.length} 份`);
 console.log(`  抽样 ${Math.min(12, suspect.length)} 份用 fabcheck 复核，`
   + `其中判「可下单」的：${sampledOrderable} / ${Math.min(12, suspect.length)}`);
 for (const d of sampleOrderableDirs.slice(0, 5)) console.log(`    ${d}`);
@@ -264,7 +300,7 @@ if (declZZpct - nowZZpct > 10) {
 }
 
 console.log(`DRC-ZERO-ZERO=PASS  ${rows.length} 份产物已分类：`
-  + `真的干净 ${clean.length} / 0-0 未测量 ${zz.length} / 测出叶子 ${real.length} / null ${nul.length}`);
+  + `真的干净 ${clean.length} / 0-0 空树 ${zz.length} / 测出叶子 ${real.length} / null ${nul.length}`);
 console.log('  这条 PASS 的含义是「数字已如实呈现且与系统级声明一致」，');
 console.log('  **不是**「DRC 没问题」。见上面那条声明。');
 process.exit(0);
