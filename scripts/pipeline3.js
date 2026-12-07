@@ -2953,6 +2953,8 @@ const stubOf = new Map();
 // 在那之前，把它当作**已知的、会随机让网表红一下的缺陷**对待：绿了要复查，别当成"已修好"。
 // 【已放置的标签锚点】只用于统计与日后排查，不参与位置决策。
 const flagAnchors = [];
+// 每个标志脚的「重建规格」，供 netlistCheck 阶段修净空引脚用（只读记录，不改位置）。
+const flagSpecs = new Map();
 for (const f of routed.flags) {
   const ctx = findPinCtx(f.des, f.pin);
   if (!ctx) { errors.push(`pin missing ${f.des}.${f.pin}`); continue; }
@@ -2989,6 +2991,15 @@ for (const f of routed.flags) {
   if (horizontal) rotation = (side === 'left') ? 90 : 270;
   else rotation = (isGnd ? 0 : 180);
 
+  // 【修复用的规格表】把这一脚的锚点/朝向/网型记下来，供 netlistCheck 阶段
+  // 「检测到净空引脚 → 就地重建」使用（见下面的 repairEmptyPins）。
+  // 只记不改：这一段不改变任何位置决策。
+  flagSpecs.set(f.des + '#' + String(f.pin), {
+    des: f.des, pin: f.pin, net: f.net,
+    pinX: pin.x, pinY: pin.y, ex, ey, rotation,
+    isPower, type, side,
+  });
+
   // ═══════════════════════════════════════════════════════════════════════
   // 【顺序：先建引出线 → 再放标签；标签失败**不推位置**，直接退回电源符号】
   //
@@ -3019,7 +3030,22 @@ for (const f of routed.flags) {
   // 标志就悬空，引脚净空 ⇒ `got:""`。
   // 而原代码把 `wireOk` **只记了日志、从未据此补救** —— 一个失败被记录却不去处置，
   // 等于没有检查。这里补上重试（锚点一点都不动，纯重试，无电气风险）。
-  for (let attempt = 1; attempt <= 3 && !wireOk; attempt++) {
+  // 【自检钩子：故意漏画一根引出线，用来证明「检测→修复」真的会触发】
+  // 为什么要它：修复环节只在 `mismatches > 0` 时跑，而这块板的红是**随机的**
+  // （同一份代码连跑四次：0/0/0/2）。靠等自然变红来验证，可能等好几轮都等不到，
+  // 于是「修好了」这句话永远没有证据。这个钩子把偶发故障**确定性复现**一次：
+  // 设计 JSON 里写 `"_repairSelfTest": "U4#8"` ⇒ 该脚刻意不画引出线。
+  // 注意只跳过**引出线**、不跳过标志 —— 复现的正是线上那个真实故障形态
+  // （标志在、线没了 ⇒ 该脚净空 ⇒ got:""），而不是另一种人造故障。
+  // **默认不开**；它是一次性验证用的测量装置，不是功能。
+  const _selfTestPin = (D && typeof D._repairSelfTest === 'string') ? D._repairSelfTest : null;
+  const _forcedBreak = (_selfTestPin === (String(f.des) + '#' + String(f.pin)));
+  if (_forcedBreak) {
+    wireOk = false;
+    log('repairSelfTestBreak', { des: f.des, pin: f.pin, net: f.net,
+      note: '自检钩子：刻意不画引出线，用于验证修复环节' });
+  }
+  for (let attempt = 1; attempt <= 3 && !wireOk && !_forcedBreak; attempt++) {
     try {
       const w = await eda.sch_SourcePrimitiveWire.add({
         projectId: projectUuid, schematicName: schName, pageName,
@@ -3087,6 +3113,14 @@ for (const f of routed.flags) {
     } catch (e2) { errors.push(`flag ${f.des}.${f.pin}: ${e2 && e2.message}`); }
   }
   if (flagOk) flagAnchors.push({ net: f.net, x: Math.round(ex), y: Math.round(ey) });
+  // 把「这脚的标志到底建成了没有」记进规格表 —— 修复时要靠它决定是否**需要**再补一个标志。
+  // 【为什么必须记】实测 2026-12-07（自检轮 201657）：3 个净空脚里有 2 个标志本来是好的、
+  // 只缺引出线；无条件补标志会在同一锚点留下重复标签（实测 +1 span / +1 压字对）。
+  // 有 readback 时才能判断「标志在不在」，而 API 没有 readback —— 那就建的时候记下来。
+  {
+    const _sp = flagSpecs.get(f.des + '#' + String(f.pin));
+    if (_sp) _sp.flagOk = !!flagOk;
+  }
   connSteps.push({ des: f.des, pinKey: f.pin, net: f.net, side, power: isPower,
     seg: [pin.x, pin.y, ex, ey], rotation, wireOk, flagOk });
 }
@@ -3216,6 +3250,94 @@ try {
   }
   log('netlist', netSummary);
   log('netMismatches', mismatches);
+
+  // ══════════════════════════════════════════════════════════════════════
+  // 【净空引脚就地修复 —— 把「静默断网」变成「可检测 + 可修复」】
+  //
+  // 动机（2026-12-07 实测）：同一份代码、几何逐字节相同（wires=19 / flags=172 /
+  // pts=46 / netLabelFailed=27），连跑四次 `mismatches` 是 0/0/0/2，
+  // 失败脚每次不同，而且该次构建 `runErrors = 0` —— 断网是**静默**发生的。
+  // 机制：标志建成功了（`flagOk=true`），但 `pin → (ex,ey)` 那根引出线没建成，
+  // 标志悬空 ⇒ 该脚净空 ⇒ `got:""`。
+  //
+  // 为什么放在这里：`phase('netlistCheck')` 在 `pcbImport` **之前**跑
+  // （实测相位顺序 netlistCheck → pcbImport）。所以在这里修，PCB 拿到的就是修好的网表；
+  // 放到最后再修就晚了 —— 那时 PCB 已经按坏网表导入了。
+  //
+  // 修复只做两件、且都不动位置：
+  //   ① 重画同一段引出线 `[pin, (ex,ey)]`（与原来逐点相同 ⇒ 共线同网，电气无新增风险）
+  //   ② 若该脚仍净空，再补一次标志/标签（同坐标、同朝向）
+  // 只修 `got` 为空的；`got` 是**别的网**（短路）一律不碰 —— 那不是「没接上」，
+  // 是「接错了」，自动改写会掩盖问题。修完必须重新读网表复核，修不好就保持红。
+  // ══════════════════════════════════════════════════════════════════════
+  const repairEmptyPins = async (bad) => {
+    const targets = (bad || []).filter((b) => {
+      const g = b && b.got;
+      return g === '' || g === null || g === undefined;
+    });
+    const rep = { candidates: targets.length, rewired: 0, reflagged: 0,
+      reflaggedSkipped: 0, skipped: [], stillBad: 0 };
+    if (!targets.length) return rep;
+    await waitDoc(pageUuid, 90000);
+    for (const b of targets) {
+      const spec = flagSpecs.get(String(b.des) + '#' + String(b.pinKey));
+      if (!spec) { rep.skipped.push({ des: b.des, pin: b.pinKey, why: 'no-spec' }); continue; }
+      // ① 重画引出线（与首次逐点相同）
+      try {
+        const w = await eda.sch_SourcePrimitiveWire.add({
+          projectId: projectUuid, schematicName: schName, pageName,
+          line: [spec.pinX, spec.pinY, spec.ex, spec.ey], net: spec.net });
+        if (w && w.ok) rep.rewired++;
+      } catch (e) { rep.skipped.push({ des: b.des, pin: b.pinKey, why: 'wire:' + String(e && e.message).slice(0, 60) }); }
+      // ② 只有**原标志也没建成**时才补标志。
+      // 实测（自检轮 201657）：3 个净空脚里 2 个标志原本是好的、只缺引出线；
+      // 无条件补标志会在同一锚点留下重复标签（+1 span / +1 压字对），虽然 DRC 不报错，
+      // 但那是白留垃圾。`flagOk` 在建标志时就记下了，这里据此判断。
+      if (spec.flagOk === false) {
+        try {
+          let ok2 = false;
+          if (spec.isPower) {
+            const r = await eda.sch_SourcePrimitiveComponent.addNetFlag({
+              projectId: projectUuid, schematicName: schName, pageName,
+              type: spec.type, net: spec.net, x: spec.ex, y: spec.ey, rotation: spec.rotation });
+            ok2 = !!r?.ok;
+          } else {
+            const r = await eda.sch_SourcePrimitiveAttribute.addNetLabel({
+              projectId: projectUuid, schematicName: schName, pageName,
+              net: spec.net, x: spec.ex, y: spec.ey, rotation: spec.rotation });
+            ok2 = !!r?.ok;
+            if (!ok2) {
+              // 与首次一致：标签建不出来就回落电源符号（唯一能接上的路）
+              const rf = await eda.sch_SourcePrimitiveComponent.addNetFlag({
+                projectId: projectUuid, schematicName: schName, pageName,
+                type: 'Power', net: spec.net, x: spec.ex, y: spec.ey, rotation: spec.rotation });
+              ok2 = !!rf?.ok;
+            }
+          }
+          if (ok2) rep.reflagged++;
+        } catch (e) { /* 补不上就让它保持红，由复核判定 */ }
+      } else {
+        rep.reflaggedSkipped++;
+      }
+      await sleep(120);
+    }
+    return rep;
+  };
+  if (mismatches.length) {
+    const rep = await repairEmptyPins(mismatches);
+    log('netlistRepair', rep);
+    if (rep.candidates) {
+      try {
+        await eda.sch_Drc.check(true, false, true);
+      } catch (e) { /* ignore */ }
+      await sleep(1500);
+      const r3 = await readNetlist();
+      log('netlistRepairRecheck', { before: mismatches.length, after: r3.bad.length,
+        demo: r3.bad.slice(0, 6) });
+      netSummary = r3.summary; mismatches = r3.bad;
+      rep.stillBad = r3.bad.length;
+    }
+  }
 } catch (e) { errors.push('netlist: ' + (e && e.message)); }
 // 原理图 DRC：strict=true 时 warning 也算不通过（未连接引脚 CHECKFLOATPIN 就是 warn）。
 // 官方文档明确说明这是预期行为，因此这里按 type 分级：fatalError/error 才算真错。
