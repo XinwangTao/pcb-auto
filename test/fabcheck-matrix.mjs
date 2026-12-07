@@ -44,7 +44,13 @@ import { fileURLToPath } from 'node:url';
 import { decideMatrix } from './_matrix-decide.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(HERE, '..');
+// ★ root 覆盖只给测试用，见 test/gates-degrade-safely.mjs。默认行为不变。
+const ROOT = process.env.PCB_AUTO_GATE_ROOT
+  ? resolve(process.env.PCB_AUTO_GATE_ROOT)
+  : resolve(HERE, '..');
+if (process.env.PCB_AUTO_GATE_ROOT) {
+  console.error('⚠ PCB_AUTO_GATE_ROOT 生效（仅测试用）: ' + ROOT);
+}
 
 // 15 个设计（与 docs/RECIPES.md 的矩阵一致）
 const DESIGNS = [

@@ -52,7 +52,13 @@ import { fileURLToPath } from 'node:url';
 
 const C = { reset: '\x1b[0m', green: '\x1b[32m', red: '\x1b[31m', yellow: '\x1b[33m', dim: '\x1b[90m' };
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(join(HERE, '..'));
+// ★ root 覆盖只给测试用，见 test/gates-degrade-safely.mjs。默认行为不变。
+const ROOT = process.env.PCB_AUTO_GATE_ROOT
+  ? resolve(process.env.PCB_AUTO_GATE_ROOT)
+  : resolve(join(HERE, '..'));
+if (process.env.PCB_AUTO_GATE_ROOT) {
+  console.error('⚠ PCB_AUTO_GATE_ROOT 生效（仅测试用）: ' + ROOT);
+}
 const OUT = join(ROOT, 'out');
 
 if (!existsSync(OUT)) {

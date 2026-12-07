@@ -42,7 +42,16 @@ import { moduleGeom } from '../scripts/enclosure.mjs';
 
 const C = { reset: '\x1b[0m', green: '\x1b[32m', red: '\x1b[31m', yellow: '\x1b[33m', dim: '\x1b[90m' };
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(join(HERE, '..'));
+// ★ root 覆盖只给测试用（test/gates-degrade-safely.mjs）。
+//   目的：验证本闸门在「designs/ 不存在 / 一个 JSON 都没有」时真的退 2，
+//   而不是退化成「空集合 + 通过」。没有这个开关，那句承诺永远无法被验证。
+//   默认行为完全不变；设置了会打一行说明，避免被误当正常用法。
+const ROOT = process.env.PCB_AUTO_GATE_ROOT
+  ? resolve(process.env.PCB_AUTO_GATE_ROOT)
+  : resolve(join(HERE, '..'));
+if (process.env.PCB_AUTO_GATE_ROOT) {
+  console.error('⚠ PCB_AUTO_GATE_ROOT 生效（仅测试用）: ' + ROOT);
+}
 
 // 与 scripts/enclosure.mjs 的 MODULE_RE 保持一致（那边不导出，这里重复一份并注明）
 const MODULE_RE = /ESP32|ESP8266|WROOM|WROVER/i;

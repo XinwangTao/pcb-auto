@@ -137,6 +137,12 @@ const GATES = [
   // 这是 esp32-usbc 不可下单的唯一阻断（Clearance Error | Slot Region to Track）的根因。
   // 本闸门只读 _log.json 遥测，不跑 EDA（毫秒级）。
   ['test/slot-keepout-telemetry.mjs'],
+  // 闸门的闸门：验证上面那几道「扫目录」的闸门在坏输入下**真的退 2**，
+  // 而不是退化成「空集合 + 通过」。仓库契约写了这条，但此前从未被验证过 ——
+  // 一句没被验证的承诺，和一句没有的承诺，区别只是前者更让人放心地忽略。
+  // 配套反向证明 out/_probe/prove-gates-degrade.py：4 处注入全部被抓到
+  // （含「永远退 2 的废闸门」，这条靠「正常态必须 PASS」的对照断言抓到）。
+  ['test/gates-degrade-safely.mjs'],
 ];
 
 const argv = process.argv.slice(2);
