@@ -34,7 +34,7 @@ try {
   Write-Output ''
 
   # ── 1. 抢到锁并写出可观测字段 ──
-  $got = Enter-EdaLock -Label 'ps-test' -Design 'designs/x.json'
+  $got = Enter-EdaLock -Label 'ps-test' -Design 'designs/x.json' -WaitMinutes 0
   Assert '空目录 -> 抢到锁' ($got -eq $true) "got=$got"
   Assert '锁文件已创建' (Test-Path $script:EdaLockFile)
   $txt = Get-Content -LiteralPath $script:EdaLockFile -Raw
@@ -47,7 +47,7 @@ try {
 
   # ── 2. 可重入：令牌指向活进程，第二次 Enter 立即返回且不改锁 ──
   $before = (Get-Content -LiteralPath $script:EdaLockFile -Raw)
-  $again = Enter-EdaLock -Label 'again' -Design 'y.json'
+  $again = Enter-EdaLock -Label 'again' -Design 'y.json' -WaitMinutes 0
   $after = (Get-Content -LiteralPath $script:EdaLockFile -Raw)
   Assert '★ 可重入：祖先令牌在 -> 直接复用（否则自我死锁）' ($again -eq $true) "got=$again"
   Assert '★ 可重入时不重写锁（label 仍是 ps-test）' ($after -eq $before) '锁被改写了'
@@ -82,7 +82,7 @@ try {
 
   # ── 6. 陈旧锁可接管（死 pid） ──
   Set-Content -LiteralPath $script:EdaLockFile -Value "pid=999999`nstart=$(Get-Date -Format o)`ndesign=dead.json`n" -NoNewline
-  $taken = Enter-EdaLock -Label 'taker' -Design 'z.json'
+  $taken = Enter-EdaLock -Label 'taker' -Design 'z.json' -WaitMinutes 0
   Assert '★ 死 pid 的陈旧锁 -> 能接管（否则一次崩溃永久锁死 EDA）' ($taken -eq $true) "got=$taken"
   $now = Get-Content -LiteralPath $script:EdaLockFile -Raw
   Assert '★ 接管后锁属于本进程' ($now -match ("pid=" + $PID + "\b")) $now
@@ -93,8 +93,38 @@ try {
   $old = (Get-Date).AddHours(-3)
   (Get-Item $script:EdaLockFile).LastWriteTime = $old
   $script:EdaLockHeldByMe = $false
-  $taken2 = Enter-EdaLock -Label 'taker2' -Design 'w.json'
+  $taken2 = Enter-EdaLock -Label 'taker2' -Design 'w.json' -WaitMinutes 0
   Assert '★ 3 小时前的老锁 -> 能接管' ($taken2 -eq $true) "got=$taken2"
+  Exit-EdaLock
+
+  # ── 7b. Try-EnterEdaLock：**非阻塞**，绝不等待 ──────────────────
+  #
+  # 给「顺手做卫生」的场合用（run-overnight.ps1 的进程清理：它等锁会把整晚的循环拖死）。
+  # 三个语义点必须都成立：空目录能抢到、活锁立刻返回 false（不等待）、陈旧锁能接管。
+  Remove-Item -LiteralPath $script:EdaLockFile -Force -ErrorAction SilentlyContinue
+  [Environment]::SetEnvironmentVariable('PCB_AUTO_EDA_LOCK_TOKEN', $null)
+  $script:EdaLockHeldByMe = $false
+  $try1 = Try-EnterEdaLock -Label 'try-plain' -Design 't.json'
+  Assert '非阻塞入口：空目录 → 抢到' ($try1 -eq $true) "got=$try1"
+  Assert '非阻塞入口：抢到后设置了令牌' ([Environment]::GetEnvironmentVariable('PCB_AUTO_EDA_LOCK_TOKEN') -eq "$PID") ''
+  Exit-EdaLock
+
+  # 造一把活锁（另一个真实存在的进程），非阻塞入口必须**立刻**返回 false
+  $livePid2 = $global:PID
+  $liveBody = "pid=$livePid2" + [Environment]::NewLine + "start=$(Get-Date -Format o)" + [Environment]::NewLine + "label=live" + [Environment]::NewLine + "heartbeat=$(Get-Date -Format o)" + [Environment]::NewLine
+  Set-Content -LiteralPath $script:EdaLockFile -Value $liveBody -NoNewline
+  $sw2 = [Diagnostics.Stopwatch]::StartNew()
+  $try2 = Try-EnterEdaLock -Label 'try-busy'
+  $sw2.Stop()
+  Assert '★ 非阻塞入口：活锁在 → 立刻 false（不等待，否则整晚的循环被拖死）' ($try2 -eq $false) "got=$try2"
+  Assert '★ 非阻塞入口：确实没有等（< 3 秒）' ($sw2.Elapsed.TotalSeconds -lt 3) ("等了 " + [math]::Round($sw2.Elapsed.TotalSeconds, 1) + " 秒")
+  Assert '★ 非阻塞入口抢不到时不动别人的锁' (Test-Path $script:EdaLockFile) '锁被删了'
+
+  # 陈旧锁（死 pid）→ 非阻塞入口应当直接接管
+  $deadBody = "pid=999999" + [Environment]::NewLine + "start=$(Get-Date -Format o)" + [Environment]::NewLine + "design=dead.json" + [Environment]::NewLine
+  Set-Content -LiteralPath $script:EdaLockFile -Value $deadBody -NoNewline
+  $try3 = Try-EnterEdaLock -Label 'try-takeover' -Design 'u.json'
+  Assert '★ 非阻塞入口：死 pid 陈旧锁 → 直接接管' ($try3 -eq $true) "got=$try3"
   Exit-EdaLock
 
   # ── 8. 活锁 + 等待超时 -> throw（不许默默插进去） ──

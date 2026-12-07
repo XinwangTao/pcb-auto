@@ -58,61 +58,31 @@ function Get-LcedaMain {
 # 后重新开会话才跑完。对普通运行只是变慢，对**录制的运行**是致命的：
 # 帧会横跨两次会话，画面与叙事就不再是"同一次真实操作"。
 #
-# 所以先判锁：持锁者进程还活着就跳过清空。判活口径与 run-all.ps1 的
-# Acquire-Lock 完全一致（读第一行 pid=，看进程在不在），避免两处各有一套定义。
-function Get-ForeignLockHolder {
-  if (-not (Test-Path $LockFile)) { return $null }
-  $holderPid = $null
-  try {
-    $holderPid = [int]((Get-Content $LockFile -TotalCount 1 -ErrorAction Stop) -replace 'pid=', '')
-  } catch { return $null }   # 读不动/读不成 = 视为没有有效持有者
-  if (-not $holderPid) { return $null }
-  if (Get-Process -Id $holderPid -ErrorAction SilentlyContinue) { return $holderPid }
-  return $null               # 持有者已死 = 陈旧锁，可以清进程
-}
-
-# 修法：清理前**自己先把锁抢到手**，抢到才清。
+# 所以先判锁：持锁者进程还活着就跳过清空。
 #
-# 「先判有没有人持锁、再清」还不够 —— 判与清之间是开着的窗口。实测 2026-11-26
-# 01:20:05 就是这个窗口：循环判锁时无锁，取片在同一瞬间拿到锁，循环的 'after'
-# 随即把取片刚起的 6 个进程杀掉（日志 `6 -> 1`）。判活是"读"，清进程是"做"，
-# 两者之间必须有一个独占期，否则永远修不完。
-#
-# 所以改成「抢锁 → 清理 → 放锁」：抢锁用 CreateNew（原子，与 run-all.ps1 的
-# Acquire-Lock 同一手法），抢不到就说明别人正在跑，直接跳过。
-# 注意本函数**绝不排队**：它只是顺手做卫生，等锁会把整晚的循环拖死。
-# 陈锁（持有者已死）就地清掉再抢一次。
-function Try-Acquire-LockQuiet {
-  for ($i = 0; $i -lt 3; $i++) {
-    try {
-      $fs = [IO.File]::Open($LockFile, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-      $w = New-Object IO.StreamWriter($fs)
-      $w.WriteLine("pid=$PID")
-      $w.WriteLine("start=$(Get-Date -Format o)")
-      $w.WriteLine("design=overnight-cleanup")
-      $w.Flush(); $w.Close(); $fs.Close()
-      return $true
-    } catch {
-      # 抢不到：要么别人活着在跑（跳过），要么是死人的陈锁（清掉重试）
-      $holder = Get-ForeignLockHolder
-      if ($holder) { return $false }
-      Remove-Item $LockFile -Force -ErrorAction SilentlyContinue
-    }
-  }
-  return $false
-}
+# **判据不再在本文件里重复实现**（2026-12-08 合并）。这里原来有自己的一套
+# `Get-ForeignLockHolder` + `Try-Acquire-LockQuiet`，有两个真洞：
+#   ① 放锁不校验所有权 ⇒ A 崩溃 → B 接管 → A 的 finally 删掉 B 的锁 ⇒ 第三方又能抢到；
+#   ② 判旧只看 pid 是否存活，缺 90 分钟 mtime 那条 ⇒ 卡死的锁永远不被接管。
+# 同一个问题两个答案，是这类基础设施最常见的腐坏方式。现在统一用 scripts/eda-lock.ps1。
+. (Join-Path $PSScriptRoot "scripts\eda-lock.ps1")
 
+# 与共享实现同一把锁路径（eda-lock.ps1 从仓库根算，这里显式对齐，便于本文件别处引用）。
+$LockFile = $script:EdaLockFile
 function Reset-LcedaProcesses($when) {
-  if (-not (Try-Acquire-LockQuiet)) {
-    $holder = Get-ForeignLockHolder
-    Log2 "  [$when] 跳过清空 lceda：流水线锁被 pid=$holder 持有（别的运行在跑，清进程会把它打断）" 'Yellow'
+  # 非阻塞：抢不到就跳过。**绝不排队** —— 等锁会把整晚的循环拖死。
+  if (-not (Try-EnterEdaLock -Label "overnight-cleanup" -Design "overnight-cleanup")) {
+    $holder = ""
+    try { $holder = ((Get-Content $LockFile -Raw) -replace "`r?`n", " ").Trim() } catch { }
+    Log2 "  [$when] 跳过清空 lceda：流水线锁被别人持有（别的运行在跑，清进程会把它打断）：$holder" 'Yellow'
     return
   }
   try {
     Reset-LcedaProcessesLocked $when
   } finally {
-    # 只放自己刚拿的那把锁（Try-Acquire-LockQuiet 成功后即为本人）
-    if (Test-Path $LockFile) { Remove-Item $LockFile -Force -ErrorAction SilentlyContinue }
+    # 只放自己的锁（Exit-EdaLock 内部校验所有权：不是自己的就不删）。
+    # 原实现是 Test-Path 就删 —— 会把接管者的锁删掉，第三个进程随即又能抢到。
+    Exit-EdaLock
   }
 }
 

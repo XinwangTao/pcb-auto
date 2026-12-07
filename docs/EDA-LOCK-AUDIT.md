@@ -52,7 +52,7 @@
 | 8 | `run-batch.ps1` | 是（间接） | **是**（间接，逐个调 run-all） | **安全** | `run-batch.ps1:17` `& pwsh -NoProfile -File run-all.ps1 -Design …`（循环内串行） |
 | 9 | `scripts/regress-all.ps1` | 是（间接） | **是**（间接） | **安全** | `regress-all.ps1:25` `$raw = & pwsh … run-all.ps1 -Design $d` |
 | 10 | `accept.ps1` | 默认间接；`-RecheckDrc` 时**直接** | 默认间接持有；`-RecheckDrc` 时**不持有** | **安全（默认）/ 绕开（`-RecheckDrc`）** | `:68` 调 run-all；`:244-253` `if ($RecheckDrc) { … & $NodeExe $vdp … }`；`:237-240` 自述「verify-drc.js … 自己拉起一个 lceda-pro 会话 … 正好复现把端点打挂的故障」 |
-| 11 | `run-overnight.ps1` | 否（不 invoke；只杀进程 + 启 run-all） | 复用**同一把** `.pipeline.lock`（同一路径、同一 `CreateNew` 手法），清理期临时持有 | **安全**（但判陈旧口径不是逐字一致，见 §4/H6） | `:88-93` `CreateNew` + 写 `pid/start/design=overnight-cleanup`；`:106-116` 抢到才清、`finally` 释放；`:198-204` `Start-Process pwsh … run-all.ps1` |
+| 11 | `run-overnight.ps1` | 否（不 invoke；只杀进程 + 启 run-all） | **是**：2026-12-08 起点源 `scripts/eda-lock.ps1`，用非阻塞入口 `Try-EnterEdaLock` + `Exit-EdaLock`，自己那份实现已删除 | **安全**（口径漂移 H6 已消除） | `:88-93` `CreateNew` + 写 `pid/start/design=overnight-cleanup`；`:106-116` 抢到才清、`finally` 释放；`:198-204` `Start-Process pwsh … run-all.ps1` |
 | 12 | `run-all.prev.ps1` / `run-overnight.prev.ps1` / `accept.prev.ps1`（根目录 3 个旧副本） | 是（同现版） | **是**（prev 版里同一套 Acquire-Lock） | **安全**（但与现版是两份实现） | `run-all.prev.ps1:182-222` 与现版同构；`:188` `CreateNew`；`:209` `> 90` 判陈旧；`:1146` `finally { Release-Lock }`；`:20` 硬编码本机 EDA 可执行文件绝对路径（**不在此复述具体路径**——`dev-path-scan` 会把它算成本机路径，正确做法是引述而不抄写） |
 | 13 | `scripts/pipeline3.js`（及 `pipeline3-rec.js` / `pipeline3-rec-zoom.js` / `pipeline3.prev.js`） | 否（**不能直接启动**） | 不涉及 | **安全（不是入口，是载荷）** | `pipeline3.js:13` `const A = __CLI__.args`（变量只由 EDA 注入）；实测 `node scripts/pipeline3.js` → `SyntaxError: await is only valid in async functions…`（`:199`），**exit 1**；只能由某个调用方经 `--code-file` 送进 EDA |
 | 14 | `scripts/run.ps1`（通用 invoke 封装） | **是**（任意 `-Script`） | **是**（`Enter-EdaLock`/`Exit-EdaLock`，可重入） | **安全**（2026-12-07 已接；仍然可送任意代码，但现在必须持锁） | `run.ps1:14` `& $cli invoke --session $sid --ext-uuid eda --code-file $Script …`；全文无 `.pipeline.lock` |
@@ -176,7 +176,7 @@
 - **最小修法建议**：只关自己创建的 session（把 pid→sid 记进会话文件，close 前比对）；或 `session close` 前必须持 `.pipeline.lock`。
 
 ### H6（中）两处判陈旧口径漂移（僵尸清理被跳过）
-- **洞**：`run-overnight.ps1:63-72` 只判 `pid` 存活，不判 90 分钟；与 `run-all.ps1:313-322` 对同一个锁给出相反结论。
+- **洞（已修，2026-12-08）**：`run-overnight.ps1` 原来只判 `pid` 存活、不判 90 分钟，与 `run-all.ps1` 对同一个锁给出相反结论。现在它**不再有自己的实现** —— 点源 `scripts/eda-lock.ps1`（判据单一实现），并由 `test/eda-lock-gate.mjs` 的 ②d 断言钉住「本地取锁函数不许回来 / 必须点源 / 必须用非阻塞入口 / 放锁必须走 Exit-EdaLock」，反向证明 R6/R7/R8 三条退化都会让它变红（共 9/9）。
   后果：一个「pid 活着但已挂死 >90min」的锁，run-all 会删掉并接管（H2 的触发面），overnight 却认为有人在跑而**跳过** lceda 进程清理 ⇒ 进程越攒越多（`run-overnight.ps1:43-59` 记录的实测退化：干净 151s/DRC 0 → 6 进程 742s/52 违规）。
 - **最小修法建议**：把「是否陈旧」抽成一个函数（同一份判据），或让 overnight 直接调用与 run-all 相同的 `Test-LockStale`。
   同一修法顺带解决 H2 的第二半：判陈旧时校验「pid 的进程启动时间晚于锁的 `start=`」（Windows 可用 `Get-Process -Id … .StartTime`），防 PID 复用误判。

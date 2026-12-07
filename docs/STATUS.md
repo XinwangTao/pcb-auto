@@ -56,7 +56,7 @@ EDA 专业版是**单客户端**程序：两个进程同时驱动它 → 导出�
 | `cli/pcb.mjs`（`eda-lock` 子命令） | 否 | 不适用 | 薄壳，转发 `core/eda-lock.mjs` |
 | `core/ops.mjs` `build` / `build-board` | 间接（spawn 的是 run-all / build-board） | 不自己抢 | 锁在被 spawn 的下游；`build` 另有信号量控制并发数（不是 EDA 锁） |
 | MCP `pcb_build` | 间接 | 同上 | 走 `core/ops.mjs`，无独立路径 |
-| `run-overnight.ps1` | 否（调 run-all） | 有自己的取锁实现 | **未合并**：它的陈旧判据缺「mtime 90 分钟」那一条，与权威实现不逐字一致 |
+| `run-overnight.ps1` | 否（调 run-all） | **是**（点源 `scripts/eda-lock.ps1`，非阻塞入口） | 2026-12-08 合并：**自己那份取锁实现已删除**。原来两个洞——放锁不校验所有权（会删掉接管者的锁）、判旧只看 pid（卡死的锁永不接管）——都随合并消失。它用 `Try-EnterEdaLock` 而**不是** `Enter-EdaLock`：卫生清理绝不能排队，等锁会把整晚的循环拖死 |
 | `scripts/verify-drc.js` | **是**（不带 session 时 CLI 自开） | **否** | 由 `run-all` 在锁内调用。直调前自己套 `eda-lock run` |
 | `scripts/audit-run.ps1` / `d7d8-*.ps1` / `record-*.ps1` | **是** | **否** | 同上：手工诊断入口，直调前自己套 `eda-lock run` |
 | `out/film-eda/**` 下 12 个 `run-*.ps1` | **是** | **否** | 同上。它们在 `out/` 里，会被自动清理滚动 |

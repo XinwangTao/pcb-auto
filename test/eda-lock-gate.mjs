@@ -272,6 +272,44 @@ for (const g of GUARDED) {
     '找不到 eda-lock 接线。后果：这个入口能绕过锁直接驱动 EDA —— 正是用户要求消除的那件事。')
 }
 
+// ─────────────────────────────────────────────────────────────────
+// ②d 第二份锁实现必须消失（run-overnight.ps1）
+// ─────────────────────────────────────────────────────────────────
+/*
+ * `run-overnight.ps1` 原来有一份**自己的**锁实现（Get-ForeignLockHolder +
+ * Try-Acquire-LockQuiet），有两个真洞：
+ *   ① 放锁不校验所有权（`if (Test-Path $LockFile) { Remove-Item ... }`）
+ *      ⇒ A 崩溃 → B 接管 → A 的 finally 删掉 B 的锁 ⇒ 第三个进程又能抢到；
+ *   ② 判旧只看 pid 是否存活，缺 90 分钟 mtime 那条 ⇒ 卡死的锁永远不被接管。
+ *
+ * 断言两层：结构（旧的本地实现不许回来）+ 接线（必须点源共享实现、走非阻塞入口）。
+ * 为什么必须是**非阻塞**入口：run-overnight 的注释写得很对 ——
+ * 「本函数绝不排队：它只是顺手做卫生，等锁会把整晚的循环拖死」。
+ */
+{
+  const P2 = join(ROOT, 'run-overnight.ps1')
+  if (!existsSync(P2)) {
+    bad('②d run-overnight.ps1 存在', '文件不见了')
+  } else {
+    const ov = readFileSync(P2, 'utf8')
+    // 去掉注释再判「还有没有本地实现」—— 注释里会提到旧函数名（说明历史），
+    // 那些不该算作「实现还在」。
+    const codeOnly = ov.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).join('\n')
+    check('②d run-overnight 不再定义自己的取锁函数（第二份实现必须消失）',
+      !/function\s+(Get-ForeignLockHolder|Try-Acquire-LockQuiet)\b/.test(codeOnly),
+      'run-overnight.ps1 里又出现了本地锁函数 —— 两套判据一漂移，「谁持有锁」就有两个答案')
+    check('②d run-overnight 点源了共享实现 scripts/eda-lock.ps1',
+      /\.\s*\(Join-Path \$PSScriptRoot "scripts\\eda-lock\.ps1"\)/.test(codeOnly),
+      '找不到点源语句 —— 它又在自己判锁了')
+    check('②d run-overnight 用非阻塞入口（它绝不能排队，否则整晚循环被拖死）',
+      /Try-EnterEdaLock/.test(codeOnly) && !/Enter-EdaLock\b(?!.*Try-)/.test(codeOnly.replace(/Try-EnterEdaLock/g, '')),
+      '要么没用 Try-EnterEdaLock（可能又变回会等的 Enter-EdaLock ⇒ 卫生清理会把整晚拖住），要么两者混用')
+    check('②d run-overnight 放锁走 Exit-EdaLock（带所有权校验）',
+      /Exit-EdaLock/.test(codeOnly),
+      '找不到 Exit-EdaLock —— 放锁又没有所有权校验了，会把接管者的锁删掉')
+  }
+}
+
 console.log('')
 if (fails) {
   console.error(`✗ ${fails} 项不符 —— 「两个会话不同时驱动 EDA」这条不变式没有机制在守`)

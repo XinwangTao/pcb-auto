@@ -86,7 +86,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 const C = { reset: '\x1b[0m', green: '\x1b[32m', red: '\x1b[31m', yellow: '\x1b[33m', dim: '\x1b[90m' };
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -131,10 +131,31 @@ const DECLARED = {
     + '② 查清 24×25 region 是什么之后重写 leafCause。',
 };
 
-const PY = process.env.PCB_AUTO_PYTHON
-  || 'C:\\Users\\UserX\\.dsh\\dsh-runtimes\\dsh-primary-runtime\\dependencies\\python\\python.exe';
-if (!existsSync(PY)) {
-  console.error(`环境问题：找不到 python（${PY}）—— 无法解析 Gerber.zip，没测成`);
+/*
+ * python 的定位：**不要写死绝对路径**（这里原来写的是开发机路径，
+ * 在别的机器上必然不存在 ⇒ 这道闸门永远退 2，等于从来没测过任何东西）。
+ * 用仓库既有惯例（见 test/smoke.mjs）：环境变量 → 按名字试 python / python3。
+ *
+ * 找不到仍然是退 2（没测成），不是通过 —— 这一点不变。
+ */
+function findPython() {
+  const names = [process.env.PCB_AUTO_PYTHON, 'python', 'python3'].filter(Boolean)
+  for (const name of names) {
+    if (name.includes('/') || name.includes('\\')) {
+      // 给了路径（环境变量或 Windows 反斜杠）→ 只验它存在
+      if (existsSync(name)) return name
+      continue
+    }
+    // 给了命令名 → 试跑一次 --version（Windows 上 python 可能只是商店占位符）
+    const r = spawnSync(name, ['--version'], { encoding: 'utf8', timeout: 15000 })
+    if (r.status === 0) return name
+  }
+  return null
+}
+
+const PY = findPython()
+if (!PY) {
+  console.error('环境问题：找不到可用的 python —— 无法解析 Gerber.zip，没测成（设 PCB_AUTO_PYTHON 可指定）');
   process.exit(2);
 }
 if (!existsSync(OUT)) {
