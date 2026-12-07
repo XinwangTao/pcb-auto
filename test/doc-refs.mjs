@@ -38,19 +38,55 @@
  * 行号整体位移后落到**另一个有意义的行**上。这种只能靠人读。所以每节末尾那些
  * `grep -n ...` 才是真正不会腐烂的定位信息，行号只是方便。
  *
+ * ## 两级判决（drift / gone 分开）
+ *
+ * 锚点不符时，现在会在目标文件里**再搜一次锚点文本**，分成两种：
+ *
+ * - **行号漂移（drift）**：锚点还在文件里，只是行号错了。
+ *   2026-12-08 实测 `docs/FAILURES.md` 16 处全红，但 16 处锚点**全部还在**，
+ *   只是被别的提交推移了 +2 行。这种情况机械可修，且修完能自验。
+ * - **锚点消失（gone）**：锚点内容在文件里彻底找不到。
+ *   这说明文档在描述一段**不存在的代码** —— 严重得多，
+ *   是「自查记录」退化成「编造证据」的信号，必须人工重写该条。
+ *
+ * 旧版一律说「锚点已不在这一行」，读者无法分辨该改文档还是该紧张。
+ * **把「可修的小事」和「严重的事」分开报**，否则人只会看到一片红然后忽略它。
+ *
+ * ## --fix（验证式，不猜）
+ *
+ *   node test/doc-refs.mjs --fix
+ *
+ * 只修 `drift`，且必须**修完能自验**：
+ *
+ * 1. 候选位移 `delta` = 锚点命中行 − spec 首个数字。
+ * 2. 要求 spec 里**每一个**数字 + delta 后所在行都含锚点
+ *    （只对齐第一个数字会修出「绿灯的错引用」—— 锚点只跟首个数字比，见 anchorOk）。
+ * 3. 恰好一个可行 delta 才改；零个或多个都跳过并打印原因。
+ * 4. 改写后**重跑整条闸门**，用它的退出码当结论 —— 不许「我改了就算好」。
+ *
+ * `gone` 永远不会被 `--fix` 碰（那需要人判断该引用该删还是该重写）。
+ * 反向证明见 `out/_probe/prove-docrefs.py`（4 处注入：drift / gone / 修 drift / 不碰 gone）。
+ *
  * ## 用法
  *
  *   node test/doc-refs.mjs        # 退出码 0 = 发布文档全部指得准；1 = 有烂引用
+ *   node test/doc-refs.mjs --fix  # 修行号漂移，修完自动重跑
  *
  * @module pcb-auto/test/doc-refs
  */
 
 import { gitLines, untrackedFileLines } from './_git.mjs'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(join(dirname(fileURLToPath(import.meta.url)), '..'))
+// PCB_AUTO_DOCROOT 只给反向证明用：把「读文档」的根指到临时副本，
+// 于是注入不必去改真实的 docs/。
+const DOCROOT = process.env.PCB_AUTO_DOCROOT
+  ? resolve(process.env.PCB_AUTO_DOCROOT)
+  : ROOT
 
 /* ────────────────────────── 引用识别 ────────────────────────── */
 
@@ -197,6 +233,92 @@ function endpointNumbers(spec) {
     .filter((n) => Number.isFinite(n) && n > 0)
 }
 
+/* ────────────────────────── --fix（验证式行号修正）────────────────────────── */
+/*
+ * 只修「锚点还在、但行号漂了」的引用。规则见文件头。
+ * 返回 { fixed: [...], skipped: [...] }，不做任何「改完就算好」的事 ——
+ * 调用方修完必须重跑整条闸门。
+ */
+function planDriftFixes(problems) {
+  const byDoc = new Map()
+  const skipped = []
+  for (const p of problems) {
+    if (p.kind !== 'drift') continue
+    const nums = parseNumbers(p.spec)
+    if (!nums.length) { skipped.push({ ...p, why: 'spec 里没有数字' }); continue }
+    // spec 里数字的字符形态（保留逗号/范围写法）
+    const feasible = []
+    for (const hit of p.hits) {
+      const delta = hit - nums[0]
+      if (!delta) continue
+      // 目标文件的每一行（重新取，避免依赖外部状态）
+      const targetAbs = RESOLVE_CACHE_FOR_FIX.get(p.ref.split(':')[0])
+      if (!targetAbs) continue
+      const L = lines(targetAbs)
+      if (!L) continue
+      const want = normLine(p.anchor)
+      const allOk = nums.every((n) => {
+        const nn = n + delta
+        return nn >= 1 && nn <= L.length && normLine(L[nn - 1]).includes(want)
+      })
+      if (allOk) feasible.push(delta)
+    }
+    const uniq = [...new Set(feasible)]
+    if (uniq.length !== 1) {
+      skipped.push({
+        ...p,
+        why: uniq.length === 0
+          ? '没有任何整体位移能让 spec 里全部行号都含锚点'
+          : `有 ${uniq.length} 个可行位移（${uniq.join(', ')}），无法判定该用哪个`,
+      })
+      continue
+    }
+    const delta = uniq[0]
+    // 重建 spec：把每个数字按原位置替换（保留 , 与 - 分隔符）
+    let out = ''
+    let last = 0
+    for (const mm of p.spec.matchAll(/\d+/g)) {
+      out += p.spec.slice(last, mm.index) + (Number(mm[0]) + delta)
+      last = mm.index + mm[0].length
+    }
+    out += p.spec.slice(last)
+    const list = byDoc.get(p.doc) || []
+    list.push({ oldSpec: p.spec, newSpec: out, anchor: p.anchor, delta, ref: p.ref })
+    byDoc.set(p.doc, list)
+  }
+  return { byDoc, skipped }
+}
+
+/** ref 里的路径（`pipeline3.js:8162` 的 `pipeline3.js`）→ 绝对路径。 */
+const RESOLVE_CACHE_FOR_FIX = new Map()
+
+function fixDocs(problems) {
+  const { byDoc, skipped } = planDriftFixes(problems)
+  const fixed = []
+  for (const [doc, list] of byDoc) {
+    const abs = join(DOCROOT, doc)
+    if (!existsSync(abs)) { skipped.push({ doc, why: '文档不存在' }); continue }
+    let text = readFileSync(abs, 'utf8')
+    for (const it of list) {
+      // 精确替换：`<spec> "<anchor>"` —— 锚点文本唯一，所以不会改错地方
+      const from = `${it.oldSpec} "${it.anchor}"`
+      const to = `${it.newSpec} "${it.anchor}"`
+      const count = text.split(from).length - 1
+      if (count === 0) {
+        skipped.push({ doc, ref: it.ref, anchor: it.anchor, why: `文档里找不到「${from}」` })
+        continue
+      }
+      // 出现多次 ⇒ 同一引用在文档里重复（同样的行号 + 同样的锚点 ⇒ 指向同一处代码）。
+      // 位移量一致，所以**全部**改成同一个新行号才对。
+      // 跳过它们会让这类引用永远修不掉（实测 8259「let coverage = null;」在 L34 与 L170 各一次）。
+      text = text.split(from).join(to)
+      fixed.push({ doc, ...it, occurrences: count })
+    }
+    writeFileSync(abs, text)
+  }
+  return { fixed, skipped }
+}
+
 /* ────────────────────────── 主流程 ────────────────────────── */
 
 const lineCache = new Map()
@@ -224,7 +346,7 @@ const docs = mdFiles()
 for (const doc of docs) {
   let text
   try {
-    text = readFileSync(join(ROOT, doc), 'utf8')
+    text = readFileSync(join(DOCROOT, doc), 'utf8')
   } catch {
     continue
   }
@@ -255,6 +377,8 @@ for (const doc of docs) {
     }
     resolvedVia.set(target.how, (resolvedVia.get(target.how) || 0) + 1)
 
+    // --fix 需要「ref 里的相对路径 → 绝对路径」，就在这里记下来。
+    RESOLVE_CACHE_FOR_FIX.set(target.rel, target.abs)
     const L = lines(target.abs)
     if (!L) {
       sink.push({ doc, ref: `${refPath}:${spec}`, why: '文件读不出来' })
@@ -277,11 +401,39 @@ for (const doc of docs) {
       anchoredRefs += 1
       const first = parseNumbers(spec)[0]
       if (first && first <= L.length && !anchorOk(L[first - 1], anchor)) {
-        sink.push({
-          doc,
-          ref: `${target.rel}:${first}`,
-          why: `锚点「${anchor}」已不在这一行（现在这行是「${normLine(L[first - 1]).slice(0, 60)}」）`,
-        })
+        // 【漂移 vs 消失】这两种情况严重性完全不同，必须分开报：
+        //   · drift —— 锚点文本还在文件里，只是行号错了。机械可修，修完能自验。
+        //   · gone  —— 锚点内容在文件里彻底找不到。文档在描述一件**不存在**的事，
+        //              这是「自查记录」退化成「编造证据」的信号。
+        // 旧版一律说「锚点已不在这一行」，读者无法分辨该改文档还是该紧张。
+        const want = normLine(anchor)
+        const hits = []
+        for (let i = 0; i < L.length; i += 1) {
+          if (normLine(L[i]).includes(want)) hits.push(i + 1)
+        }
+        if (hits.length) {
+          sink.push({
+            doc,
+            ref: `${target.rel}:${first}`,
+            kind: 'drift',
+            spec,
+            anchor,
+            hits,
+            why: `锚点还在，行号漂了：第 ${first} 行现在是`
+              + `「${normLine(L[first - 1]).slice(0, 48)}」；`
+              + `锚点「${anchor}」实际在第 ${hits.join('/')} 行`,
+          })
+        } else {
+          sink.push({
+            doc,
+            ref: `${target.rel}:${first}`,
+            kind: 'gone',
+            anchor,
+            why: `锚点「${anchor}」在 ${target.rel} 里**完全找不到** —— `
+              + `文档在引用一段不存在的代码（现在第 ${first} 行是`
+              + `「${normLine(L[first - 1]).slice(0, 48)}」）`,
+          })
+        }
       }
     }
   }
@@ -299,7 +451,7 @@ const tallyProblems = []
 const noSample = []
 {
   const doc = 'docs/FAILURES.md'
-  const p = join(ROOT, doc)
+  const p = join(DOCROOT, doc)
   if (!existsSync(p)) {
     noSample.push(doc + ' 不存在 —— 分类对账没有样本（这不是「对账通过」）')
   } else {
@@ -417,7 +569,15 @@ const section = (title, list) => {
   console.log(`\n  ── ${title} ──`)
   for (const b of list) console.log(`  ✗ ${b.doc} → ${b.ref}  ${b.why}`)
 }
-section('烂引用（发布文档，必须修）', hard)
+// 【漂移 vs 消失分开报】两者的处置完全不同：
+//   漂移 = 锚点还在、行号错了 → 可以机械修（--fix），也可人工扫一眼
+//   消失 = 锚点在文件里彻底没了 → 文档在描述一段不存在的代码，必须人工重写该条
+const hardDrift = hard.filter((b) => b.kind === 'drift')
+const hardGone = hard.filter((b) => b.kind === 'gone')
+const hardOther = hard.filter((b) => b.kind !== 'drift' && b.kind !== 'gone')
+section('烂引用 · 行号漂移（锚点还在，可用 --fix 机械修正）', hardDrift)
+section('烂引用 · 锚点消失（文档在引用不存在的代码，必须人工）', hardGone)
+section('烂引用（发布文档，必须修）', hardOther)
 section('烂引用（分析记录，历史事实，不拦提交）', soft)
 section('分类对账', tallyProblems.map((p) => ({ doc: 'docs/FAILURES.md', ref: '—', why: p })))
 section('闸门自身问题', selfProblems.map((s) => ({ doc: '(self)', ref: '—', why: s })))
@@ -437,7 +597,9 @@ const bad = hard.length + tallyProblems.length + selfProblems.length
 console.log(
   `\n  ${
     bad
-      ? `DOCREFS=FAIL  发布文档 ${hard.length} 处 + 对账 ${tallyProblems.length} 处 + 闸门自身 ${selfProblems.length} 处`
+      ? `DOCREFS=FAIL  发布文档 ${hard.length} 处`
+        + `（其中行号漂移 ${hardDrift.length}、锚点消失 ${hardGone.length}）+ `
+        + `对账 ${tallyProblems.length} 处 + 闸门自身 ${selfProblems.length} 处`
       : noSample.length
         ? `DOCREFS=ENVSKIP  ${noSample.length} 项没有样本 —— 这不是通过，也不是发现了错误`
         : `DOCREFS=PASS  发布文档 ${publishedRefs} 处引用有效`
@@ -446,4 +608,40 @@ console.log(
   }`,
 )
 // 退出码：真有错 → 1；没有样本 → 2；否则 0。三态互斥，不允许同时成立。
-process.exit(bad ? 1 : (noSample.length ? 2 : 0))
+const exitCode = bad ? 1 : (noSample.length ? 2 : 0)
+
+// ── --fix：只修「行号漂移」，修完**重跑整条闸门**再看退出码 ──────
+// 不许「我改了就算好」：修完必须让闸门自己重新判一次，并把它的退出码当结论。
+if (process.argv.includes('--fix')) {
+  if (!hardDrift.length) {
+    console.log('\n  --fix：没有可机械修正的行号漂移')
+  } else {
+    const { fixed, skipped } = fixDocs(hardDrift)
+    if (fixed.length) {
+      console.log(`\n  ── --fix 已修正 ${fixed.length} 处行号漂移 ──`)
+      for (const f of fixed) {
+        console.log(`  ✓ ${f.doc}  ${f.oldSpec} → ${f.newSpec}  「${f.anchor}」`
+          + `（位移 ${f.delta > 0 ? '+' : ''}${f.delta}`
+          + `${f.occurrences > 1 ? `，${f.occurrences} 处同文本一并修正` : ''}）`)
+      }
+    }
+    if (skipped.length) {
+      console.log(`\n  ── --fix 跳过 ${skipped.length} 处（无法安全修正）──`)
+      for (const k of skipped) {
+        console.log(`  · ${k.doc} ${k.ref || ''} 「${k.anchor || ''}」：${k.why}`)
+      }
+    }
+    if (fixed.length) {
+      // 重跑自己：子进程跑一次不带 --fix 的闸门，用它的退出码当结论。
+      // 这样「修完之后还有没有红」由闸门自己回答，不由 fixer 自述。
+      console.log('\n  ── 重跑闸门验证修正结果 ──')
+      const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)],
+        { encoding: 'utf8', timeout: 600000 })
+      const tail = ((r.stdout || '') + (r.stderr || ''))
+        .split('\n').filter((l) => /DOCREFS=|✗/.test(l)).slice(-8).join('\n')
+      console.log(tail.split('\n').map((l) => '  ' + l).join('\n'))
+      process.exit(r.status === null ? 2 : r.status)
+    }
+  }
+}
+process.exit(exitCode)
