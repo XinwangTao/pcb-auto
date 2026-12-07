@@ -18,11 +18,30 @@
 // 按目录名模糊匹配会把它们全指到同一个目录，得出全错的结论。
 // 必须用 `_design.snapshot.json` 的 `name` 精确匹配。
 //
-// 退出码：0 全部通过 / 1 有板型不合格 / 2 环境问题
+// 退出码：0 全部通过 / 1 有板型不合格 / 2 环境问题或**没能测全**
+//
+// ── 退出码为什么要区分「没产物」与「不合格」（踩过）─────────────────
+// 原先把「`out/` 里找不到该板型的产物」也记成 `bad++`，于是全新 clone
+// （`.gitignore` 里有 `/out/*`，产物不入库）会报「15 个板型不合格」并退 1。
+// **「没有样本」被记成了「发现失败」** —— 与「`dirs: 0` 不许读成 100 %」
+// 是同一条规矩的两个方向（AGENTS.md）。没有样本时正确处置是 2（没量成）。
+//
+// ── 为什么要「声明的已知回归」baseline ─────────────────────────────
+// 这道矩阵曾经**不在** `npm test` 里，于是 48 道闸门全绿的同时它是红的 ——
+// 「一个不被跑的检查不是检查」。但直接接进 `npm test` 又会让套件长期红着，
+// 而长期红着的闸门只会教人忽略它。
+//
+// 所以采用与 `numbers-consistency` 相同的形状：**声明基线 + 只对未声明的红报错**。
+//   · 基线里声明的失败 → 打印 ⚠ 并注明追踪位置，不计入失败（这是已知的存量问题）
+//   · 不在基线里的失败 → 退 1（**新**回归必须立刻红）
+//   · 基线里声明过、其实已经修好 → 打印提示要求缩小基线（防止基线自腐变成免罪符）
+//
+// 基线文件：`docs/FABCHECK-MATRIX-BASELINE.json`，用 `--baseline <path>` 覆盖。
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { decideMatrix } from './_matrix-decide.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -37,6 +56,35 @@ const DESIGNS = [
 
 const outRoot = join(ROOT, 'out');
 if (!existsSync(outRoot)) { console.error('没有 out/ 目录'); process.exit(2); }
+
+// ── 声明的已知回归 baseline ──────────────────────────────────────────
+//
+// 为什么要有它，见文件头注释。一句话：不让套件长期红着，也不让新回归溜过去。
+const baselineArg = process.argv.includes('--baseline')
+  ? process.argv[process.argv.indexOf('--baseline') + 1]
+  : null;
+const baselinePath = baselineArg ? resolve(ROOT, baselineArg)
+  : join(ROOT, 'docs', 'FABCHECK-MATRIX-BASELINE.json');
+
+let baseline = { knownFailures: [] };
+let baselineWhy = '';
+if (existsSync(baselinePath)) {
+  try {
+    const j = JSON.parse(readFileSync(baselinePath, 'utf8'));
+    // 形状校验：错了就说，不要静默当成空基线（空基线会让所有存量失败变成「新回归」）
+    if (!j || !Array.isArray(j.knownFailures)) throw new Error('缺 knownFailures 数组');
+    baseline = j;
+  } catch (e) {
+    baselineWhy = `基线文件读不了（${String((e && e.message) || e).slice(0, 100)}）`;
+  }
+} else if (baselineArg) {
+  // 显式给了路径却不存在 → 这是调用错误，不是「没有基线」
+  console.error(`✗ 指定的基线文件不存在: ${baselinePath}`);
+  process.exit(2);
+}
+const declared = new Map((baseline.knownFailures || []).map((x) => [String(x.design), x]));
+
+
 
 /** 用 _design.snapshot.json 的 name 精确找最新产物目录。 */
 function findRunDir(designName) {
@@ -64,6 +112,7 @@ function findRunDir(designName) {
 const rows = [];
 let bad = 0;
 let envErr = 0;
+let notMeasured = 0;
 
 console.log('板型可下单性回归矩阵');
 console.log('='.repeat(78));
@@ -71,9 +120,10 @@ console.log('='.repeat(78));
 for (const name of DESIGNS) {
   const dir = findRunDir(name);
   if (!dir) {
-    rows.push({ name, verdict: '无产物', ok: false });
-    bad++;
-    console.log(`  ${name.padEnd(16)} 无产物`);
+    // 「没样本」不是「发现失败」：单独计数，最后归到退出码 2。
+    rows.push({ name, verdict: '无产物', ok: null, notMeasured: true });
+    notMeasured++;
+    console.log(`  ${name.padEnd(16)} 无产物（没量成，不计入失败）`);
     continue;
   }
 
@@ -191,14 +241,42 @@ console.log(`安装孔：${withHoles} 块有孔 / ${zeroHoles} 块规划为不�
 console.log('  不放孔不是缺陷：板角被元件占用或只剩共线孔时，planWithKeepout 会判定不放。'
   + '见 docs/MOUNTING-HOLES.md §6。');
 
-if (envErr) {
-  console.error(`\n✗ ${envErr} 个板型的 fabcheck 返回 2（调用/环境问题，不是设计问题）`);
-  process.exit(2);
+const failingNames = rows.filter((x) => x.ok === false).map((x) => x.name);
+const verdict = decideMatrix({
+  total: DESIGNS.length,
+  notMeasured,
+  envErr,
+  failing: failingNames,
+  declaredNames: [...declared.keys()],
+});
+
+console.log('');
+if (baselineWhy) console.error(`⚠ ${baselineWhy} —— 按「没有基线」处理，所有失败都算未声明`);
+if (verdict.declaredFailures.length) {
+  console.log(`⚠ ${verdict.declaredFailures.length} 个已知回归（已在基线里声明，不计入失败）：`);
+  for (const n of verdict.declaredFailures) {
+    const d = declared.get(n) || {};
+    console.log(`    ${n.padEnd(16)} ${d.why || '(未写原因)'}`);
+    if (d.trackedIn) console.log(`    ${''.padEnd(16)} 追踪: ${d.trackedIn}`);
+  }
 }
-if (bad) {
-  console.error(`\n✗ ${bad} 个板型不合格`);
-  for (const r of rows.filter((x) => !x.ok)) console.error('    ' + r.name);
-  process.exit(1);
+if (verdict.stale.length) {
+  console.log(`⚠ 基线里有 ${verdict.stale.length} 条已经不再失败，请把它从 ${baselinePath.replace(ROOT + '\\', '')} 删掉：`
+    + ' ' + verdict.stale.join(', '));
+  console.log('  （基线只是「已知存量」的记账，不是免罪符；它必须随修复一起缩小）');
+}
+
+if (verdict.code !== 0) {
+  console.error(`\n✗ ${verdict.why}`);
+  if (verdict.undeclared.length) {
+    for (const n of verdict.undeclared) {
+      const r = rows.find((x) => x.name === n) || {};
+      console.error(`    ${n.padEnd(16)} fabcheck=${r.fc} leaves=${r.leaves} route=${r.route} `
+        + `exp=${r.expOk}/${r.expTot} add=${r.addOk}/${r.addTot} NPTH=${r.npthMount}/${r.expectMount}`);
+    }
+    console.error('  这是**新**回归：要么修它，要么在基线里显式声明并写清原因与追踪位置。');
+  }
+  process.exit(verdict.code);
 }
 console.log('\nFABCHECK-MATRIX=PASS');
 process.exit(0);

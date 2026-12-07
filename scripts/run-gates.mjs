@@ -112,6 +112,15 @@ const GATES = [
   // （传绝对路径）必然红在「设计文件不存在」，而人手敲相对路径却是好的。
   // 该闸门已被反向证明会红（把 resolve 改回 join 即红）。
   ['test/build-board-args.mjs'],
+  // fabcheck-matrix-decide 是纯函数单测（毫秒级、不碰 out/），先跑它：
+  // 退出码语义（0/1/2 三态）错了的话，下面那张矩阵的结论根本不可信。
+  ['test/fabcheck-matrix-decide.mjs'],
+  // 15 板型的可下单性回归矩阵。**曾经不在这张清单里**，于是 48 道闸门全绿的同时
+  // 它是红的（「一个不被跑的检查不是检查」）。
+  // 接进来的同时加了声明式基线 docs/FABCHECK-MATRIX-BASELINE.json：
+  // 只对「不在基线里」的失败退 1；「没产物」归 2 而不是 1（全新 clone 的正确状态）。
+  // 基线每修好一条必须缩小一条，矩阵发现「声明过但没失败」会提示。
+  ['test/fabcheck-matrix.mjs'],
 ];
 
 const argv = process.argv.slice(2);
