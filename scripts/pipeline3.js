@@ -3131,6 +3131,86 @@ log('connect', { total: connSteps.length,
   wireFail: [...wireOkBy.values()].filter(v => !v).length + connSteps.filter(c => !c.wireOk).length,
   flagFail: connSteps.filter(c => !c.flagOk).length });
 
+// ---------- 4.2 【仅在显式开启时】问 EDA 要标签的**真实几何** ----------
+// 为什么需要：0.4pt 并网那类缺陷（docs/FAILURES.md #34）要靠真实包围盒才能判断
+// 「两个不同网的标签贴在一起」。API 索引里有 `sch_Primitive.getPrimitivesBBox`
+// 与 `sch_PrimitiveAttribute.getAll/getAllPrimitiveId/delete`，但**参数与返回形状未知**。
+// 按本仓库的规矩（不知道就先去问，别按猜测搭构建），这里做一个**只读**探针：
+// 设计 JSON 写 `_labelBBoxProbe: true` 才跑，只把这几个调用的真实形状打进日志，
+// 不改任何图元、不影响网表。拿到形状之后才谈「检测 + 删除重建」的修法。
+if (D && D._labelBBoxProbe === true) {
+  const dump = (v) => {
+    try { return JSON.stringify(v, (k, x) => (typeof x === 'function' ? '[fn]' : x)).slice(0, 300); }
+    catch (e) { return '[unserializable:' + String(e && e.message).slice(0, 60) + ']'; }
+  };
+  const probe = { attr: {}, bbox: {}, byId: {} };
+  let ids = [];
+  try {
+    const all = await eda.sch_PrimitiveAttribute.getAll();
+    const arr = Array.isArray(all) ? all : (all && all.value) || [];
+    probe.attr.typeof = typeof all;
+    probe.attr.isArray = Array.isArray(all);
+    probe.attr.count = arr.length;
+    probe.attr.sampleKeys = arr.length ? Object.keys(arr[0] || {}).slice(0, 20) : [];
+    probe.attr.sample = arr.slice(0, 3).map(dump);
+  } catch (e) { probe.attr.err = String((e && e.message) || e).slice(0, 160); }
+  try {
+    const r = await eda.sch_PrimitiveAttribute.getAllPrimitiveId();
+    const arr = Array.isArray(r) ? r : (r && r.value) || [];
+    ids = arr.slice(0, 200);
+    probe.byId.typeof = typeof r;
+    probe.byId.count = arr.length;
+    probe.byId.sample = arr.slice(0, 5).map(dump);
+  } catch (e) { probe.byId.err = String((e && e.message) || e).slice(0, 160); }
+  // 逐个试几种可能的入参形状 —— 只读，失败就记下来
+  const tries = [
+    ['array', () => eda.sch_Primitive.getPrimitivesBBox(ids)],
+    ['single', () => eda.sch_Primitive.getPrimitivesBBox(ids[0])],
+    ['objProject', () => eda.sch_Primitive.getPrimitivesBBox({ projectId: projectUuid, primitiveIds: ids })],
+  ];
+  for (const [name, fn] of tries) {
+    if (!ids.length) { probe.bbox[name] = 'skip:no-ids'; continue; }
+    try { probe.bbox[name] = dump(await fn()); }
+    catch (e) { probe.bbox[name] = 'err:' + String((e && e.message) || e).slice(0, 120); }
+  }
+  log('labelBBoxProbe', probe);
+
+  // 【第二轮探针】只挑出「网络标签」本身，并把它与建标志时记下的锚点对账。
+  // 目的：校准「锚点 (ex,ey) → 文字实际位置」的偏移与朝向规则。
+  // 上一版靠猜（假设文字以锚点为中心、5 单位/字符）导致「推开相撞标签」根本没命中目标
+  // （见 docs/FAILURES.md #34）。这次用真实 x/y/rotation/fontSize 校准。
+  try {
+    const netNames = new Set();
+    for (const c of (D.connections || [])) {
+      const n = String(c[2] == null ? '' : c[2]).trim();
+      if (n) netNames.add(n);
+    }
+    const all = await eda.sch_PrimitiveAttribute.getAll();
+    const arr = Array.isArray(all) ? all : (all && all.value) || [];
+    const labels = arr.filter((a) => a && netNames.has(String(a.value)));
+    // 与 flagSpecs 对账：找 (des,pin) 的锚点，看属性图元里哪个 (x,y) 对应它
+    const specBy = new Map();
+    for (const [k, v] of flagSpecs) specBy.set(k, v);
+    const rows = labels.slice(0, 60).map((a) => ({
+      value: String(a.value), x: a.x, y: a.y, rot: a.rotation,
+      fontSize: a.fontSize, align: a.alignMode, key: a.key,
+      visible: a.valueVisible, pid: a.primitiveId,
+    }));
+    // 找 TMC_TX / TMCUART 这类曾贴合的对，带上原始坐标
+    const focus = labels.filter((a) => ['TMC_TX', 'TMCUART', 'ENC_A', 'CAN_TX']
+      .includes(String(a.value)))
+      .map((a) => ({ value: String(a.value), x: a.x, y: a.y, rot: a.rotation,
+        fontSize: a.fontSize, align: a.alignMode }));
+    log('labelAttrs', {
+      total: arr.length, netLabelCount: labels.length,
+      netNamesInDesign: netNames.size,
+      sample: rows,
+      focus,
+      note: '真实网络标签图元：x/y 是文字自身位置，rotation 是朝向，fontSize 是字号。用它校准碰撞判定。',
+    });
+  } catch (e) { log('labelAttrsErr', { m: String((e && e.message) || e).slice(0, 160) }); }
+}
+
 // ---------- 4.5 标签压字自检：一次构建同时给出「改前 / 改后」 ----------
 // 【为什么要自检】「图好看点了没有」不能靠眼睛判断 —— 上一版就是靠目测，结果改了三次
 // 都没人说得清到底好了多少。这里把每个标签按「锚点 + 旋转方向 + 网名长度」估成矩形，

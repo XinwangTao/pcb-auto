@@ -1419,14 +1419,45 @@ py -X utf8 -c "import json,io;L=json.load(io.open(r'out\<run>\_log.json',encodin
 - 在流水线里估计标签包围盒、只推开相撞的那几个（沿引脚轴外推）：构建绿、压字 76→61，
   **但目标缺陷一点没修** —— 新旧 PDF 边界框完全相同，推送根本没命中它。
 
-**根因。** **EDA 把标签文字画在锚点旁边、不是居中**，流水线里按「锚点 ± 半长」估的包围盒模型是错的；
-而 `sch_SourcePrimitiveAttribute` **只暴露 `addNetLabel`**，没有读回包围盒的接口 ——
-「按真实几何判断谁和谁相撞」在流水线内做不到。任何基于该模型的锚点数学都是在用错模型算。
+**根因（2026-12-07T22:00 用活体 API 探针查清，此前那句「流水线内做不到」是错的，已修正）。**
+`sch_SourcePrimitiveAttribute` 确实只暴露 `addNetLabel`（建），**但另一个命名空间有读回**：
 
-**现状。** **未修。** 那次实验已整体回退（它让 19 个标签外推最多 52 pt，而 `avoidFlags=false`
-下让线变长本身有短路风险，见 #35）。真实修法只有两条，都要先解决 #35：
-让其中一根网改走导线（消掉一个标签），或改标签文字朝向（`rotation 0↔180`，锚点不动、电气等价）
-—— 后者同样需要真实包围盒才能判断该转谁。
+| 调用 | 实测返回 |
+|---|---|
+| `sch_PrimitiveAttribute.getAll()` | **4643** 个属性图元，每个带 `x / y / rotation / fontSize / key / value / alignMode / primitiveId` |
+| `sch_PrimitiveAttribute.getAllPrimitiveId()` | 4643 个 id（字符串） |
+| `sch_Primitive.getPrimitivesBBox(ids[])` | 返回**并集**包围盒 `{minX,maxX,minY,maxY}`（不是逐个返回；传单个 id 会抛错） |
+| `sch_PrimitiveAttribute.delete / modify / get` | 存在（`modify` 为 beta） |
+
+所以「按真实几何判断谁和谁相撞」**在流水线内做得到**，只是不能用 `getPrimitivesBBox`（它只给并集），
+要用 `getAll()` 里的 `x/y/rotation`。真正仍然缺的是**文字尺寸模型**（`fontSize` 在网络标签上读回 `null`，
+而引脚名是 `9.72222`），需要先校准。
+
+**探针查到的实证（构建 `…-215132`，`_labelBBoxProbe: true`）。** 曾贴合的这对标签，在 API 里是
+同一行上的三个属性图元：
+
+```
+TMCUART  x=1235  y=780  rot=null          ← 与下面两个只差 15/35 单位
+TMCUART  x=1250  y=780  rot=90   align=6
+TMC_TX   x=1270  y=780  rot=null
+```
+
+即：**两个不同网的标签同排、相隔 20 单位**。这解释了为什么按「锚点 ± 半长」估的包围盒推不开它们
+—— 推的是锚点，而真正挨着的是**文字自身**。同一份 PDF 实测该对仍贴合 `dx=0.4pt`（稳定复现）。
+
+**注意一个观测陷阱**：`getAll()` 里 `value` 等于网名的图元有 **441** 个，而真正的网络标签只有 **172** 个
+—— 因为**引脚名属性**（`key: "Pin Name"`）的 `value` 也可能是 `GND`/`OB2`/`SPIAD` 这类与网名同形的字符串。
+按 `value` 盲目筛选会混入引脚名；必须用 `key` 区分。
+
+**现状。** **仍未修。** 那次「推开相撞标签」的实验已整体回退（它让 19 个标签外推最多 52 pt，
+而 `avoidFlags=false` 下让线变长本身有短路风险，见 #35）。
+但现在修法的**前置条件已具备**：能读到每个标签的 `x/y/rotation` 与 `primitiveId`，且有 `delete`/`modify`。
+剩下的工作量是「校准文字尺寸模型 → 检测同排异网相邻 → 用 delete+重建或 modify 挪开 → 重读网表复核」，
+不再是「做不到」。
+
+**探针怎么跑**：设计 JSON 写 `"_labelBBoxProbe": true`，构建后读 `_log.json` 的
+`labelBBoxProbe`（API 形状）与 `labelAttrs`（真实标签坐标 + focus）。默认关闭，只读不改图元。
+夹具 `designs/_d14b-repair-selftest.json` 已带这个开关。
 
 ### 35. `routeWires` 的 `avoidFlags: false`：**任何让导线变长的改动都是电气危险的**
 

@@ -1613,5 +1613,6 @@
   },
   "_placementBy": "scripts/_place-d14b.js（显式摆放，跳过自动布局）",
   "_repairSelfTest": "U4#8",
-  "_note": "自检夹具：与 d14b-stepper-closed-loop.json 完全相同，只多一个 _repairSelfTest 字段，用于确定性复现「标志在、引出线不在 ⇒ 引脚净空」这一真实故障。不是产品设计；验证见 docs/FAILURES.md #33。"
+  "_note": "自检夹具：与 d14b-stepper-closed-loop.json 完全相同，只多一个 _repairSelfTest 字段，用于确定性复现「标志在、引出线不在 ⇒ 引脚净空」这一真实故障。不是产品设计；验证见 docs/FAILURES.md #33。",
+  "_labelBBoxProbe": true
 }
