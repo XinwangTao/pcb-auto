@@ -847,7 +847,16 @@ check('verify 被抓进管道时中文不乱码、判据不整条消失', () => 
   assert(bad === 0, `输出里有 ${bad} 个 U+FFFD —— PowerShell 按系统代码页写中文，读到的人看到乱码`)
   // 两条与语料无关的中文：节标题 + `-SkipCensus` 那条判据。它们必然出现。
   assert(out.includes('离线 DFM 普查'), '节标题「离线 DFM 普查」没原样出现 —— 中文被转码了')
-  assert(out.includes('按 -SkipCensus 跳过'), '`-SkipCensus` 那条判据没原样出现 —— 中文被转码了，判据名也跟着坏')
+  /*
+   * 原来锚的是整句中文「按 -SkipCensus 跳过」。散文一改（本轮把 -SkipCensus
+   * 改名为 -WriteCensus），这条断言就自腐 —— 而它想守的其实不是那句话，
+   * 是「中文没被管道转码吃掉、判据没整条消失」。
+   *
+   * 所以改锚**机器可读的稳定标识**：结果标签 [SKIP] 与判据名 fab-census。
+   * 这两个东西在转码事故里会一起坏，在文案改写时不会动。
+   */
+  assert(out.includes('[SKIP]') && out.includes('fab-census'),
+    '跳过判据没出现（[SKIP] + fab-census）—— 中文被转码了，判据也整条消失')
   const summary = /PASS\s+(\d+)\s+INFO\s+(\d+)\s+WARN\s+(\d+)\s+FAIL\s+(\d+)\s+ERROR\s+(\d+)/.exec(out)
   assert(summary, '没有汇总行 PASS n INFO n WARN n FAIL n ERROR n')
   assert(Number(summary[5]) === 0, `ERROR=${summary[5]}，期望 0（判据自己崩了）`)

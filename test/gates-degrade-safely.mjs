@@ -39,9 +39,25 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(join(HERE, '..'));
 
 let fails = 0;
-const ok = (name, cond, detail) => {
+/*
+ * 失败分两类，**必须分开计数、分开报**：
+ *
+ *   guard   坏输入下的保护判据 —— 不通过 = 「假通过」，契约禁止，**危险**
+ *   control 正常输入下的对照判据 —— 不通过 = 闸门自己坏了 / 语料回归，
+ *           与「契约」无关，处置完全不同（一个是改闸门实现，一个是查语料）
+ *
+ * 混在一起报过：实测 `fabcheck-matrix` 在**正常**输入下 exit=1（语料里
+ * esp32-usbc-esd 的 NPTH 回归），而汇总说「有闸门在坏输入下仍给出通过」——
+ * 把人指向了完全错误的方向。
+ */
+const failKinds = { guard: [], control: [] };
+const ok = (name, cond, detail, kind = 'guard') => {
   if (cond) console.log(`  ${C.green}ok${C.reset}   ${name}${detail ? C.dim + '  ' + detail + C.reset : ''}`);
-  else { console.log(`  ${C.red}FAIL${C.reset} ${name}${detail ? '  — ' + detail : ''}`); fails++; }
+  else {
+    console.log(`  ${C.red}FAIL${C.reset} ${name}${detail ? '  — ' + detail : ''}`);
+    fails++;
+    failKinds[kind].push(name.trim());
+  }
 };
 
 /** 在临时根目录里跑一道闸门，返回 { code, out }。 */
@@ -165,8 +181,10 @@ for (const g of GATES) {
     cwd: ROOT, encoding: 'utf8', timeout: 180000, env: { ...process.env, PCB_AUTO_GATE_ROOT: '' },
   });
   const out = (r.stdout || '') + (r.stderr || '');
+  // 这是**对照**断言：它不通过说明「闸门自己坏了」或「语料回归」，
+  // 不是「坏输入下假装通过」。分类必须准确，否则处置方向会错。
   ok(`  ${g.label.padEnd(24)} 正常态 exit=0 且输出 PASS`,
-    r.status === 0 && /=PASS/.test(out), `exit=${r.status}`);
+    r.status === 0 && /=PASS/.test(out), `exit=${r.status}`, 'control');
 }
 
 // 清理
@@ -174,7 +192,18 @@ try { rmSync(tmpBase, { recursive: true, force: true }); } catch { /* 删不掉�
 
 console.log('');
 if (fails) {
-  console.error(`✗ ${fails} 项不过 —— 有闸门在坏输入下仍给出「通过」，这正是契约禁止的那种退化`);
+  // 两类分别报。**不要**用一句话概括两者 —— 它们的处置完全相反。
+  if (failKinds.guard.length) {
+    console.error(`✗ ${failKinds.guard.length} 条保护判据不过 —— 有闸门在**坏输入**下仍给出「通过」，`);
+    console.error('  这正是契约禁止的那种退化（0/1/2 三态必须由闸门自己给出，不许沉默通过）。');
+    for (const n of failKinds.guard) console.error('    · ' + n);
+  }
+  if (failKinds.control.length) {
+    console.error(`✗ ${failKinds.control.length} 条对照判据不过 —— 有闸门在**正常输入**下自己失败了。`);
+    console.error('  这不是「坏输入被放过」，而是「闸门本身坏了」或「被测语料回归了」。');
+    console.error('  处置：先看该闸门自己的输出，不要来改本文件的保护判据。');
+    for (const n of failKinds.control) console.error('    · ' + n);
+  }
   process.exit(1);
 }
 console.log('GATES-DEGRADE-SAFELY=PASS  三道闸门在「目录缺失 / 空目录 / 全坏文件 / 基线不存在」下都退 2；正常态仍 PASS');

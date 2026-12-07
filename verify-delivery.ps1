@@ -12,12 +12,34 @@
 
   用法：
     pwsh -File verify-delivery.ps1
-    pwsh -File verify-delivery.ps1 -SkipCensus      # 跳过最慢的一步（约 25 s）
+    pwsh -File verify-delivery.ps1 -WriteCensus     # 显式允许写测量文件（默认就会写；见下）
+
+  关于 -WriteCensus 与旧名 -SkipCensus：
+    普查**只会**写 out/fab-census.last.json（一次测量，gitignore），
+    **不会**碰入库证据 out/_probe/fab-census.json —— 那需要显式
+    `node cli/pcb.mjs census publish`。
+    所以旧名「跳过写入」描述的是一个**已经不存在的危险**：它让人以为
+    「不加开关就会覆盖入库快照」。新名字说的是真实的选择。
+    旧名保留为别名并打 Warning，避免仓库里还在用它的脚本静默失效。
 #>
 [CmdletBinding()]
 param(
+    # 显式允许写「本次测量」文件（out/fab-census.last.json，gitignore）。
+    # 注意：**入库证据** out/_probe/fab-census.json 无论加不加这个开关都不会被碰，
+    # 那只能通过 `node cli/pcb.mjs census publish` 显式提升。
+    [switch]$WriteCensus,
+
+    # 已废弃的旧名。保留是为了不让仓库里还在用它的脚本静默失效；
+    # 它**不再**表示「跳过写入」，而是等价于「不刷新本次测量」。
     [switch]$SkipCensus
 )
+
+if ($SkipCensus) {
+    if ($WriteCensus) {
+        throw '-SkipCensus 与 -WriteCensus 同时给没有意义（旧名已废弃，请只用 -WriteCensus）'
+    }
+    Write-Warning '-SkipCensus 已废弃：它现在的含义是「不刷新本次测量」，请改用 -WriteCensus（含义更准确）。'
+}
 
 $ErrorActionPreference = 'Stop'
 
@@ -144,7 +166,8 @@ $censusJson = Join-Path $Root 'out\fab-census.last.json'
 $censusSnap = Join-Path $Root 'out\_probe\fab-census.json'
 $censusBefore = if (Test-Path $censusJson) { (Get-Item $censusJson).LastWriteTimeUtc } else { $null }
 if ($SkipCensus) {
-    Add-Result 'fab-census' 'SKIP' '按 -SkipCensus 跳过，沿用上一次的 JSON'
+    # 只可能是旧名走到的分支（新名默认就是刷新）。
+    Add-Result 'fab-census' 'SKIP' '按已废弃的 -SkipCensus 未刷新本次测量，沿用磁盘上已有的 out/fab-census.last.json'
 }
 elseif (Test-Path $censusProbe) {
     # 显式给 --out：不依赖量具默认值。默认值改了不该让交付闸门静默失准。
@@ -178,7 +201,7 @@ if ((Test-Path $censusJson) -and (-not $censusFresh) -and (-not $SkipCensus)) {
 elseif (Test-Path $censusJson) {
     $cj = Get-Content $censusJson -Raw | ConvertFrom-Json
     $inflight = @($cj.in_flight).Count
-    $suffix = if ($SkipCensus) { '（按 -SkipCensus 未重跑，沿用上一次测量 out/fab-census.last.json）' } else { '' }
+    $suffix = if ($SkipCensus) { '（按已废弃的 -SkipCensus 未重跑，沿用磁盘上已有的 out/fab-census.last.json）' } else { '' }
     Add-Result '普查口径' 'INFO' ("{0} 个目录：可打样 {1}，有阻断 {2}，解析错 {3}；因在飞跳过 {4} 个（settle {5}s）{6}" -f `
         $cj.all.n, $cj.all.fab_ok, $cj.all.fab_blocked, $cj.all.fab_error, $inflight, $cj.settle_s, $suffix)
     # 阻断项必须是「真出框」一类，不能是解析器自己造的假阻断

@@ -152,6 +152,16 @@ const GATES = [
   // 与「活锁存在时第二个必须明确失败」。带 --selftest-red 自证会红。
   ['test/eda-lock-singleton-gate.mjs'],
 
+  // 文本行尾完整性：不许有双 CR（\r\r）。
+  //
+  // 2026-12-08 实测：补丁脚本在 CRLF 文件上做 split('\n').join('\r\n')
+  // 产生了双 CR，写坏两个文件并**已经提交**。node --check 通过、程序照跑 ——
+  // 只有「两个独立读数对不上」才暴露：doc-refs 说 503 行，
+  // PowerShell Get-Content 说 1004 行（它把单 CR 也当行分隔，双 CR 使行数翻倍）。
+  // 所以这条闸门用两个独立口径（双 CR 处数 / 孤立 CR 数）互相校验。
+  // 带 --selftest-red 自证会红。
+  ['test/text-integrity-gate.mjs'],
+
   // 普查不许覆盖「已发布的证据快照」。
   //
   // `out/_probe/fab-census.json` 是入库文件：随仓库发布的冻结测量，也是
@@ -355,7 +365,10 @@ const GATE_WATCH = {
   // 别的会话正常持锁会让它们被误判成「输入变没量成」，而它们根本不碰那把锁。
   'test/eda-lock-format-gate.mjs': ['core/eda-lock.mjs'],
   'test/eda-lock-singleton-gate.mjs': ['core/eda-lock.mjs'],
-
+  // 文本行尾完整性闸门扫**全树**文本文件，输入面就是所有文本文件。
+  // 它纯读、不写任何被检文件，所以监视范围宽是安全的；
+  // 「根本没扫到文件」由它自己的第一条断言（枚举到 >100 个）兜住。
+  'test/text-integrity-gate.mjs': ['docs/*.md', 'core/*.mjs', 'cli/*.mjs', 'test/*.mjs'],
 };
 
 function watchedFor(gatePath) {
