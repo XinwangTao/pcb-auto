@@ -3216,6 +3216,58 @@ if (D && D._labelBBoxProbe === true) {
       netNamesInDesign: netNames.size,
       sample: rows,
       focus,
+      // 【按 key 分组】找 「网络标签」到底是哪个 key —— 这是校准文字尺寸的前提。
+      // 已知陷阱：`key: "Pin Name"` 的属性 value 也可能等于网名（引脚名 GND/OB2…），
+      // 按 value 筛会把它们混进来。必须看 key 才能分开。
+      // 2026-12-07T23:34 实测结果：**网络标签 = `key:"Name"`**（374 个里 315 个 value 是网名），
+      // `fontSize` 是真实值 **6.75**（不是我以为的 null —— null 是另一批没显式设字号的）。
+      // 真正的标志只有 172 个而 key:"Name" 有 315 条 ⇒ 同一标签有多条 attribute，
+      // 所以**不能按条数算标签数**，必须按 (value, x, y) 去重后再算。
+      byKey: (() => {
+        const m = new Map();
+        for (const a of arr) {
+          const k = String(a.key == null ? '(null)' : a.key);
+          if (!m.has(k)) m.set(k, { key: k, n: 0, nets: 0, fontSizes: new Set(), rots: new Set() });
+          const g = m.get(k);
+          g.n++;
+          if (netNames.has(String(a.value))) g.nets++;
+          g.fontSizes.add(String(a.fontSize));
+          g.rots.add(String(a.rotation));
+        }
+        return [...m.values()].map((g) => ({ key: g.key, n: g.n, valueEqualsNet: g.nets,
+          fontSizes: [...g.fontSizes].slice(0, 6), rots: [...g.rots].slice(0, 6) }))
+          .sort((x, y) => y.n - x.n).slice(0, 12);
+      })(),
+      // 【网络标签明细 + 去重】只取 key:"Name" 且 value 是设计里的网名。
+      // 按 (value, x, y) 去重 —— 同一标签会有 rot=null 与 rot=90 等多条记录。
+      // 同时把「同行、异网、相邻」的对找出来，这就是 0.4pt 贴合那类缺陷的**候选集**。
+      netLabels: (() => {
+        const raw = arr.filter((a) => String(a.key) === 'Name' && netNames.has(String(a.value)));
+        const seen = new Set(), uniq = [];
+        for (const a of raw) {
+          const k = String(a.value) + '@' + Math.round(a.x) + ',' + Math.round(a.y);
+          if (seen.has(k)) continue;
+          seen.add(k);
+          uniq.push({ net: String(a.value), x: a.x, y: a.y, rot: a.rotation,
+            fontSize: a.fontSize, align: a.alignMode, pid: a.primitiveId });
+        }
+        // 同行（|dy| <= 2）且异网、水平距离 <= 40 的对
+        const pairs = [];
+        for (let i = 0; i < uniq.length; i++) {
+          for (let j = i + 1; j < uniq.length; j++) {
+            const A = uniq[i], B = uniq[j];
+            if (A.net === B.net) continue;
+            if (Math.abs(A.y - B.y) > 2) continue;
+            const dx = Math.abs(A.x - B.x);
+            if (dx > 40) continue;
+            pairs.push({ a: A.net, b: B.net, dx: Math.round(dx),
+              ax: Math.round(A.x), bx: Math.round(B.x), y: Math.round(A.y) });
+          }
+        }
+        pairs.sort((p, q) => p.dx - q.dx);
+        return { rawCount: raw.length, uniqCount: uniq.length,
+          sample: uniq.slice(0, 20), closePairs: pairs.slice(0, 15), closePairCount: pairs.length };
+      })(),
       note: '真实网络标签图元：x/y 是文字自身位置，rotation 是朝向，fontSize 是字号。用它校准碰撞判定。',
     });
   } catch (e) { log('labelAttrsErr', { m: String((e && e.message) || e).slice(0, 160) }); }
