@@ -76,16 +76,64 @@ llms.txt            机器可读入口
 ## 跑之前先看有没有人在跑
 
 ```powershell
-Get-Content .pipeline.lock    # 存在 = 有人在跑
-Get-CimInstance Win32_Process -Filter "Name='lceda-pro.exe'" |
-  Where-Object { $_.CommandLine -match '--owner' } | Measure-Object   # 只数 --owner 的
+node cli/pcb.mjs eda-lock status          # 谁在驱动 EDA、多久了、在做什么
+node cli/pcb.mjs eda-lock status --human  # 同一件事，一句话
 ```
 
-`.pipeline.lock` 在**仓库根**，不是 `out\` 里。字段 `pid=` / `start=` / `design=`。
+`eda-lock status` **任何状态都退 0**——「有人在跑」不是错误。它的输出里 `state` 三档：
+`none`（没人在跑）/ `live`（有人持有）/**`stale`（陈旧锁，可安全接管）**。
+
+`.pipeline.lock` 在**仓库根**，不是 `out\` 里。字段 `pid=` / `start=` / `design=`，
+新增 `heartbeat=` / `label=` / `host=` / `took_over_from=`（**只加不改**，因为已有 5 个
+独立消费方按 key=value 逐行解析：`out/_probe/fab-census.py`、`core/ops.mjs`、
+`run-overnight.ps1`、`test/runall-exitcode-gate.mjs`、`verify-delivery.ps1`）。
+
+### 要驱动 EDA 就跑在锁内，不要自己判
+
+```powershell
+node cli/pcb.mjs eda-lock run --label <你是谁> -- pwsh -NoProfile -File .\run-all.ps1 -Design designs\X.json
+```
+
+`run` 把「抢锁 → 跑命令 → 每 15 秒心跳 → `finally` 放锁」收在**一个存活的进程**里。
+这是正确形态：`acquire` 记的是那个 CLI 的 pid，而 CLI 跑完就退出——锁立刻变成死 pid。
+
+**不要只用 `acquire` / `release` 两个命令驱动长任务。** 实测踩过：一次性
+`eda-lock acquire` 留下的锁，随后 `release` 会被所有权校验正确拒绝（调用方 pid 已不同），
+只能 `release --force` 收拾。
+
+### 四条硬规则（改 `run-all.ps1` 的锁函数前必读）
+
+1. **持锁期间必须有心跳。** 陈旧阈值是 90 分钟，而一次 `run-all` 最坏 ≈118 分钟
+   （4 档 `healPlans` × 每档最多 3 次 × 590s invoke）。没有心跳，第二个 `run-all` 会在
+   第一个**还活着**时把锁判死、删掉、接管 ⇒ 两个进程同时驱动 EDA。这是用户明确要求
+   消除的那件事的**代码级根因**，不是理论分支。
+2. **接管必须原子。** 先 `Move-Item` 抢占再删（rename 只有一个能成功）。旧代码
+   「先判 `$stale` 再 `Remove-Item`」会让两个等待者都判陈旧、都删、都建 ⇒ 两个持有者。
+3. **放锁必须校验所有权。** 旧实现是 `Test-Path` 就删：A 崩溃 → B 接管 →
+   A 的 `finally` 醒来删掉 **B 的锁** ⇒ 第三个进程又能抢到。
+4. **必须可重入**（`PCB_AUTO_EDA_LOCK_TOKEN`）。`run-all.ps1:1248` 内部会调
+   `scripts/verify-drc.js`，而它也能驱动 EDA。若给它加「无条件抢锁」，
+   它会和父进程**自我死锁**。持锁后写令牌，子进程看到令牌指向活锁就复用、不再抢。
+
+这四条由 `test/eda-lock-gate.mjs` 逐条钉住，**已反向证明**：删掉任一条，闸门变红（5/5）。
+
+### 仍然绕开锁的入口（`docs/EDA-LOCK-AUDIT.md` 有完整判定表）
+
+锁目前是 **opt-in**：只有 `run-all.ps1` 这条路径真正持有它。审计确认还有 13 个入口
+能直接 `lceda-pro invoke` 而不持锁（`scripts/run.ps1`、`scripts/verify-drc.js`、
+`scripts/eda-parts.mjs`、`scripts/audit-run.ps1`、`scripts/d7d8-*.ps1`、
+`scripts/record-*.ps1`、`out/film-eda/**` 下 12 个 `run-*.ps1` 等）。
+所以**手工直调这些脚本前，自己先 `eda-lock run`**：
+
+```powershell
+node cli/pcb.mjs eda-lock run --label my-diag -- node scripts/verify-drc.js <projectUuid>
+```
+
+给它们逐个改造成持锁是**未完成**的工作（要处理与 `run-all` 的可重入，否则死锁）。
 
 **绝对不要用 `os.kill(pid, 0)` 探测进程存活。** Windows CPython 里那是
 `TerminateProcess(handle, 0)`，会把持有锁的进程**真的杀掉**（退出码 0，看起来像正常退出）。
-只比时间戳。
+只比时间戳。（Node 的 `process.kill(pid, 0)` 是安全的纯检查——`core/eda-lock.mjs` 用的是它。）
 
 ## 验收 = 自己重跑，不是读别人的结论
 

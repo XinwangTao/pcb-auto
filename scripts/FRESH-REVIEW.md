@@ -4,10 +4,10 @@
 
 ## 按「能否让坏板通过」排序
 
-### 1. `run-all.ps1:945-1030 "$drcReOk = $false"` — 独立 DRC 闸门遇到 exit 2 直接放行【已修：L924 起 fail-closed，exit 2 先重试一次，仍非 0 判本轮不过】
+### 1. `run-all.ps1:1056-1141 "$drcReOk = $false"` — 独立 DRC 闸门遇到 exit 2 直接放行【已修：L924 起 fail-closed，exit 2 先重试一次，仍非 0 判本轮不过】
 `verify-drc.js:156-172` 对「CLI 无输出 / 输出无法解析 / `env.ok === false`」一律 `exit 2`，而被注释为「环境问题」。
 
-由此出错的方式：`--timeout` 超时、幽灵调用、session 死掉时 `env.ok` 为 false，闸门记一句「本闸门跳过」就 `continue`；而 `$finalOk = ($vOkBool -and ($verifyOk -eq $true) -and ($bestDrcReOk -eq $true) ...)`（`run-all.ps1:1732 "$finalOk = ($vOkBool -and ($verifyOk -eq $true)"`）**现已纳入 `$bestDrcReOk`（已修：原式不看它）**，于是「独立 DRC 复核从未跑成」的板子照样 `exit 0`——而流水线自述的 `drcPassed` 恰是本文件 L436 自己认定双向不可信的量。
+由此出错的方式：`--timeout` 超时、幽灵调用、session 死掉时 `env.ok` 为 false，闸门记一句「本闸门跳过」就 `continue`；而 `$finalOk = ($vOkBool -and ($verifyOk -eq $true) -and ($bestDrcReOk -eq $true) ...)`（`run-all.ps1:1843 "$finalOk = ($vOkBool -and ($verifyOk -eq $true)"`）**现已纳入 `$bestDrcReOk`（已修：原式不看它）**，于是「独立 DRC 复核从未跑成」的板子照样 `exit 0`——而流水线自述的 `drcPassed` 恰是本文件 L436 自己认定双向不可信的量。
 
 应改成：加 `$drcReChecked` 标志并纳入 `$finalOk`；exit 2 先重试一次，仍为 2 则判「结论未定」而非放行。
 

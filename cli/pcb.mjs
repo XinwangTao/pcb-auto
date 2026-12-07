@@ -204,6 +204,149 @@ if (wantsHelp || !opName) {
 // 全局开关先摘掉，再交给各分支，否则 --human 会被当成位置参数
 const GLOBAL_FLAGS = new Set(['--human', '--json'])
 
+/*
+ * ── `eda-lock`：EDA 单客户端互斥的观察面与命令行（基础设施，不是「操作」）──
+ *
+ * 为什么不做成一个 op：`OPS` 表里的 9 个操作都是「对一块板做什么」，
+ * 它们的条数是 `cli-contract` / `plugin-harness` / 文档共同钉住的契约。
+ * `eda-lock` 是**维护性命令**（看谁在驱动 EDA、抢/放锁），把它塞进 OPS 会让
+ * 操作数从 9 变 10，牵动十几处文档与三道闸门 —— 换来的只是「看起来一致」。
+ *
+ * 它存在的理由很具体：本机有**两条会话共用同一份仓库**，而 EDA 是单客户端。
+ * 在它之前，第二个会话只能靠 `Get-Content .pipeline.lock` 自己猜；
+ * 现在它能问一句「谁在驱动 EDA、多久了、在做什么」，然后遵守。
+ */
+if (opName === 'eda-lock') {
+  const sub = argv.slice(argv.indexOf(opName) + 1).filter((a) => !GLOBAL_FLAGS.has(a))
+  const action = sub[0] || 'status'
+  const flag = (name) => {
+    const i = sub.indexOf('--' + name)
+    return i >= 0 ? sub[i + 1] : undefined
+  }
+  const { readLock, acquire, release, heartbeat, status } = await import('../core/eda-lock.mjs')
+
+  const emit = (obj, humanText) => {
+    if (argv.includes('--human') && humanText) console.log(humanText)
+    else console.log(JSON.stringify(obj, null, 2))
+  }
+
+  if (action === 'status') {
+    const s = status(ROOT)
+    const l = readLock(ROOT)
+    emit({ ok: true, root: ROOT, ...s, lock: l && { ...l, raw: undefined } }, s.text)
+    // status 是只读的，**任何状态都退 0** —— 「有人在跑」不是错误。
+    process.exit(0)
+  }
+
+  if (action === 'acquire') {
+    const waitMin = Number(flag('wait-min') ?? 90)
+    const r = await acquire({
+      root: ROOT,
+      label: flag('label') || 'cli',
+      design: flag('design') || '',
+      cmd: process.argv.join(' '),
+      expectMin: flag('expect-min') ? Number(flag('expect-min')) : undefined,
+      waitMs: Number.isFinite(waitMin) ? waitMin * 60 * 1000 : undefined,
+      // 由外部驱动时不需要自动心跳（持有者自己负责）
+    })
+    if (!r.ok) {
+      console.error(`✗ 抢不到 EDA 锁：${r.reason}`)
+      if (r.holder) {
+        const mins = r.holder.startEpoch ? Math.round((Date.now() - r.holder.startEpoch) / 60000) : null
+        console.error(`  持有者：pid=${r.holder.pid}${mins != null ? `，已持有 ${mins} 分钟` : ''}` +
+          `${r.holder.label ? `，label=${r.holder.label}` : ''}${r.holder.design ? `，design=${r.holder.design}` : ''}`)
+      }
+      // 抢不到锁 = 这台机器上此刻轮不到我驱动 EDA，属于**环境问题**（2），
+      // 不是「我的代码有错」（1）。两者处置完全不同，不能共用一个码。
+      process.exit(2)
+    }
+    emit({ ok: true, acquired: true, pid: process.pid, tookOverFrom: r.tookOverFrom, waitedMs: r.waitedMs },
+      `✓ 已获得 EDA 锁（pid=${process.pid}${r.tookOverFrom ? `，接管自 pid=${r.tookOverFrom}` : ''}，等待 ${Math.round(r.waitedMs / 1000)}s）`)
+    process.exit(0)
+  }
+
+  if (action === 'release') {
+    const r = release({ root: ROOT, force: sub.includes('--force') })
+    if (!r.released) {
+      console.error(`✗ ${r.reason}`)
+      // 放锁失败多半是「锁已经不是我的了」—— 报 2，不要谎报成功。
+      process.exit(2)
+    }
+    emit({ ok: true, released: true, reason: r.reason }, `✓ ${r.reason}`)
+    process.exit(0)
+  }
+
+  /*
+   * `run`：**推荐的集成形态**（语义同 Unix `flock`）。
+   *
+   * 为什么不能只有 `acquire`/`release` 两个命令：`acquire` 记的是**那个 CLI 进程**的 pid，
+   * 而 CLI 跑完就退出了 —— 于是锁立刻变成「死 pid」。下一个 `release` 又会被所有权校验
+   * 拦住（正确地拦住，但等于这把锁清不掉）。实测踩过一次：
+   * `eda-lock acquire --label t --wait-min 0.05` 留下 pid=27100 的死锁，随后
+   * `release` 拒绝（调用方 pid 已不同），`release --force` 才是出口。
+   *
+   * `run` 把「抢锁 → 跑命令 → 心跳 → 放锁」收在一个**存活的**进程里，
+   * 于是 pid 全程有效、心跳全程新鲜、`finally` 一定放锁。这是给 pwsh 用的正确原语：
+   *     node cli/pcb.mjs eda-lock run --label run-all -- pwsh -File run-all.ps1 -Design X
+   */
+  if (action === 'run') {
+    const sep = sub.indexOf('--')
+    const cmdv = sep >= 0 ? sub.slice(sep + 1) : []
+    if (!cmdv.length) {
+      console.error('用法：pcb eda-lock run [--label X] [--design Y] [--expect-min N] [--wait-min N] -- <命令> [参数...]')
+      process.exit(2)
+    }
+    const waitMin = Number(flag('wait-min') ?? 90)
+    const got = await acquire({
+      root: ROOT,
+      label: flag('label') || 'eda-lock-run',
+      design: flag('design') || '',
+      cmd: cmdv.join(' '),
+      expectMin: flag('expect-min') ? Number(flag('expect-min')) : undefined,
+      waitMs: Number.isFinite(waitMin) ? waitMin * 60 * 1000 : undefined,
+    })
+    if (!got.ok) {
+      console.error(`✗ 抢不到 EDA 锁，未启动命令：${got.reason}`)
+      process.exit(2)
+    }
+    // 心跳：每 15 秒一次，直到命令结束。**这是「活锁不被误判陈旧」的唯一保证。**
+    const hbTimer = setInterval(() => {
+      const h = heartbeat({ root: ROOT })
+      if (!h.updated) {
+        // 锁被别人接管了 —— 这是严重情况，必须说出来而不是静默继续跑 EDA。
+        console.error(`✗ 心跳失败，EDA 锁可能已被接管：${h.reason}`)
+      }
+    }, 15000)
+    hbTimer.unref?.()
+
+    const { spawnSync } = await import('node:child_process')
+    let code = 2
+    try {
+      const r = spawnSync(cmdv[0], cmdv.slice(1), { stdio: 'inherit', shell: process.platform === 'win32' })
+      code = r.status == null ? 2 : r.status
+    } finally {
+      clearInterval(hbTimer)
+      const rel = release({ root: ROOT })
+      if (!rel.released) console.error(`✗ 放锁失败：${rel.reason}`)
+    }
+    process.exit(code)
+  }
+
+  if (action === 'heartbeat') {
+    const r = heartbeat({ root: ROOT })
+    if (!r.updated) {
+      console.error(`✗ ${r.reason}`)
+      process.exit(2)
+    }
+    emit({ ok: true, heartbeat: true }, '✓ 心跳已更新')
+    process.exit(0)
+  }
+
+  console.error(`未知的 eda-lock 子命令：${action}`)
+  console.error('用法：pcb eda-lock status | acquire [--label X] [--design Y] [--wait-min N] | release | heartbeat')
+  process.exit(2)
+}
+
 if (opName === 'list') {
   // `list` 不接受任何参数（--human / --json 是全局开关，无副作用）。
   // 以前它直接忽略，于是 `pcb list --whatever` 退出 0 ——

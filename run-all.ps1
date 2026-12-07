@@ -291,7 +291,88 @@ function Write-RevisionStamp([string]$dir) {
 # 所有 run-all 共用同一个 EDA headless session；并发跑会互相污染
 # （实测：并行跑 d2/d6 时表现成"失败"，串行则全过）。
 # 这里是长期无人值守运行的必备保护，不能省。
+# ── EDA 单客户端互斥（唯一权威实现）────────────────────────────────
+# EDA 专业版是**单客户端**程序：两个进程同时驱动它 → 导出挂死 + EDA 未响应。
+# 所以同机同仓任何时刻只允许一条流水线持有 EDA。
+#
+# 这三个函数的判据与 `core/eda-lock.mjs`（Node 侧唯一实现）保持一致；
+# 改这里之前先看那边，否则同一个问题会有两个答案。
+#
+# 为什么需要心跳（实测过的坑）：锁只在创建时写一次，LastWriteTime 永不刷新，
+# 而陈旧判据是「pid 不在 **或** mtime > 90 分钟」。按本文件自己的重试阶梯算，
+# 一次构建最坏 ≈118 分钟（4 档 healPlans × 每档最多 3 次 x 590s invoke）——
+# **大于 90 分钟**。于是第二个 run-all 会在第一个还活着时把锁判死、删掉、接管，
+# 两条流水线同时驱动 EDA。心跳让「活着」这件事持续可见。
+
+$script:LockOwnerPid = $null
+$script:LockHeartbeatJob = $null
+
+# 把「当前这一刻」写回锁的 mtime，让陈旧判据看到「持有者还活着」。
+# 刻意只 touch mtime 而不重写内容：旧判据看 mtime、新模块看 heartbeat 字段，
+# 而 mtime 是两者都能吃到的最小公倍数。
+function Set-LockHeartbeat {
+  try {
+    if (Test-Path $LockFile) { (Get-Item $LockFile).LastWriteTime = Get-Date }
+  } catch { }
+}
+
+function Start-LockHeartbeat {
+  if ($script:LockHeartbeatJob) { return }
+  $lock = $LockFile
+  # 独立 pwsh 进程做心跳：run-all 主线程在等 invoke，没法自己定时。
+  #
+  # **心跳失败不许让抢锁失败**：心跳只是让「活着」可见；没有它，判据退回旧的
+  # mtime 90 分钟口径（也就是改造前的行为）——比「因为起不了 job 就整个构建挂掉」好得多。
+  # 所以这里吞掉异常，只记一条日志。
+  try {
+    $script:LockHeartbeatJob = Start-Job -ScriptBlock {
+      param($f)
+      while ($true) {
+        try {
+          if (-not (Test-Path $f)) { break }
+          (Get-Item $f).LastWriteTime = Get-Date
+        } catch { }
+        Start-Sleep -Seconds 60
+      }
+    } -ArgumentList $lock
+  } catch {
+    Log ('心跳 job 起不来（' + $_.Exception.Message + '）—— 退回 mtime 判据，不影响本次构建') 'DarkYellow'
+    $script:LockHeartbeatJob = $null
+  }
+}
+
+function Stop-LockHeartbeat {
+  if ($script:LockHeartbeatJob) {
+    try { Stop-Job $script:LockHeartbeatJob -ErrorAction SilentlyContinue } catch { }
+    try { Remove-Job $script:LockHeartbeatJob -Force -ErrorAction SilentlyContinue } catch { }
+    $script:LockHeartbeatJob = $null
+  }
+}
+
+# 这把锁是不是**我**持有的（用于放锁与可重入判断）。
+function Test-LockIsMine {
+  if (-not (Test-Path $LockFile)) { return $false }
+  try {
+    $first = (Get-Content $LockFile -TotalCount 1 -ErrorAction Stop) -replace 'pid=', ''
+    return ([int]$first -eq $PID)
+  } catch { return $false }
+}
+
 function Acquire-Lock {
+  # ── 可重入：若祖先已持锁，直接复用 ──
+  # run-all 会调 scripts/verify-drc.js 等也能驱动 EDA 的子脚本。若它们无条件抢锁，
+  # 就会和本进程**自我死锁**。所以持锁后写 PCB_AUTO_EDA_LOCK_TOKEN，子进程继承它。
+  $tok = $env:PCB_AUTO_EDA_LOCK_TOKEN
+  if ($tok) {
+    $tokPid = 0
+    if ([int]::TryParse($tok, [ref]$tokPid) -and $tokPid -gt 0) {
+      if (Get-Process -Id $tokPid -ErrorAction SilentlyContinue) {
+        Log ("复用祖先已持有的 EDA 锁（token pid=" + $tokPid + "）") 'DarkGray'
+        return $true
+      }
+    }
+  }
+
   $deadline = (Get-Date).AddMinutes(90)
   while ((Get-Date) -lt $deadline) {
     if (-not (Test-Path $LockFile)) {
@@ -302,7 +383,14 @@ function Acquire-Lock {
         $w.WriteLine("pid=$PID")
         $w.WriteLine("start=$(Get-Date -Format o)")
         $w.WriteLine("design=$Design$Idea")
+        $w.WriteLine("host=$env:COMPUTERNAME")
+        $w.WriteLine("label=run-all")
+        $w.WriteLine("heartbeat=$(Get-Date -Format o)")
         $w.Flush(); $w.Close(); $fs.Close()
+        $script:LockOwnerPid = $PID
+        # 让子进程能判定「我已在锁内」，避免自我死锁
+        $env:PCB_AUTO_EDA_LOCK_TOKEN = "$PID"
+        Start-LockHeartbeat
         return $true
       } catch {
         Log '另一条流水线正在使用 EDA session，等待…' 'DarkYellow'
@@ -310,7 +398,7 @@ function Acquire-Lock {
         continue
       }
     }
-    # 陈旧锁清理：持有者进程已不存在，或锁超过 90 分钟
+    # 陈旧判据：持有者 pid 已不存在，或锁 mtime 超过 90 分钟（心跳会让活锁的 mtime 一直新鲜）
     $stale = $false
     try {
       $first = (Get-Content $LockFile -TotalCount 1) -replace 'pid=', ''
@@ -321,9 +409,19 @@ function Acquire-Lock {
       if (((Get-Date) - (Get-Item $LockFile).LastWriteTime).TotalMinutes -gt 90) { $stale = $true }
     }
     if ($stale) {
-      Log '清理陈旧锁' 'DarkYellow'
-      Remove-Item $LockFile -Force -ErrorAction SilentlyContinue
-      continue
+      # ── 原子接管：先 rename 抢占，谁抢到谁负责删 ──
+      # 旧代码是「先判后删」，两个等待者可能都判陈旧、都删、都建 ⇒ 两个持有者。
+      # Move-Item 是 rename：只有一个进程能成功，失败者拿到 ENOENT 并回到循环顶部重读。
+      $quar = "$LockFile.stale.$PID"
+      try {
+        Move-Item -LiteralPath $LockFile -Destination $quar -ErrorAction Stop
+        Log '清理陈旧锁（原子接管）' 'DarkYellow'
+        Remove-Item -LiteralPath $quar -Force -ErrorAction SilentlyContinue
+        continue
+      } catch {
+        # 别人先接管了，或锁已消失 —— 两种都重新读
+        continue
+      }
     }
     Start-Sleep -Seconds 10
   }
@@ -331,7 +429,20 @@ function Acquire-Lock {
 }
 
 function Release-Lock {
-  if (Test-Path $LockFile) { Remove-Item $LockFile -Force -ErrorAction SilentlyContinue }
+  # **必须校验所有权**：旧实现是 Test-Path 就删。A 崩溃 → B 接管 → A 的 finally
+  # 醒来删掉 B 的锁 ⇒ 第三个进程又能抢到，三个进程两张锁的幻觉。
+  Stop-LockHeartbeat
+  if (-not (Test-Path $LockFile)) { return }
+  if (Test-LockIsMine) {
+    Remove-Item -LiteralPath $LockFile -Force -ErrorAction SilentlyContinue
+    if ($env:PCB_AUTO_EDA_LOCK_TOKEN -eq "$PID") { Remove-Item Env:\PCB_AUTO_EDA_LOCK_TOKEN -ErrorAction SilentlyContinue }
+  } else {
+    # 不是我的锁：不删，但要说出为什么（静默不删会让人以为释放失败了）
+    try {
+      $h = (Get-Content $LockFile -TotalCount 1) -replace 'pid=', ''
+      Log ("跳过放锁：锁已属于 pid=" + $h + "（本进程 $PID），不删别人的锁") 'DarkYellow'
+    } catch { }
+  }
 }
 
 # ---------- 0b. python 调用的硬截止时间 ----------
