@@ -281,6 +281,11 @@ const GATES = [
   // 自带样本（designs/ · 构造场景 · fixtures 快照）的允许退 0，但必须点名来源。
   // AGENTS.md 记载过真实事故：没有任何产物的全新克隆里报出「56 个目录 / 53 可下单」。
   ['test/zero-sample-behaviour.mjs'],
+  // NPTH 定位柱禁布区的「推广性」：那条修复不能只在一个设计上成立。
+  // 判据④ 特别重要 —— 产物板尺寸必须等于设计声明板尺寸，否则从该产物读出的
+  // PCB 坐标不可直接搬（实测：旧产物走了 expand-1.25x，1875×1500 vs 声明 1500×1200，
+  // 盒错位 238 mil）。这把「同名设计 ≠ 同块板」固化成断言。
+  ['test/npth-void-generalization.mjs'],
 ];
 
 const argv = process.argv.slice(2);
