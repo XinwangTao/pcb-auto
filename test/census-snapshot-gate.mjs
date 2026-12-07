@@ -164,8 +164,23 @@ if (existsSync(probeOut)) { try { unlinkSync(probeOut) } catch { /* 尽力清理
      * 若写成 `dirs === 0 || localDirs === dirs`，这条就永远绿 —— 那是把没检写进通过。
      */
     if (res.dirs > 0) {
-      check('★ headline 描述的就是本机语料（localDirs === dirs）', res.localDirs === res.dirs,
-        `localDirs=${res.localDirs} dirs=${res.dirs}`)
+      /*
+       * 守的是「headline 不许拿**别人的**语料冒充本机」，不是「两个数必须一字不差」。
+       *
+       * 第一版写成 localDirs === dirs，结果在干净窗口里红成
+       * localDirs=263 dirs=262 —— 差的那个目录正飞（settle 180s 内的按设计不进样本）。
+       * 一条会因为别人干活而随机变红的断言，只会教人忽略它。
+       *
+       * 正确判据：样本不可能比本机语料还多；没有在飞时两者必须相等。
+       */
+      check('★ 样本数不超过本机语料（headline 不可能来自别人的机器）', res.dirs <= res.localDirs,
+        `localDirs=${res.localDirs} dirs=${res.dirs} —— 样本比本机语料还多，说明读的是别人的数字`)
+      if (res.inFlight === 0) {
+        check('★ 没有在飞目录时，样本数必须等于本机语料数', res.dirs === res.localDirs,
+          `localDirs=${res.localDirs} dirs=${res.dirs} inFlight=0 —— 两者应当相等`)
+      } else {
+        console.log(`  SKIP ★ 样本数是否等于本机语料数 —— 有 ${res.inFlight} 个目录正飞（settle 窗口内），这条没量成，不算通过`)
+      }
     } else {
       console.log('  SKIP ★ headline 是否本机语料 —— 本次样本为 0（dirs=0），这条没量成，不算通过')
     }
