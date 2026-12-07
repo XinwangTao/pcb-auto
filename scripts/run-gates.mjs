@@ -373,6 +373,11 @@ const GATES = [
   //   · 声明 194 孔 / 唯一 101 孔（孔数计费翻倍、不去重的厂二次钻孔）
   //   · 插件焊盘孔 99 个 vs GBS 阻焊开窗 6 个（凭空多出 93 个元件引脚）
   ['test/drill-semantics.mjs'],
+  // 短路严重度：cur=0 是铜层重叠（通电即死），0<cur<need 只是间距余量。
+  // fabcheck 把两者都归成同一条阻断 drc.leaves.open。
+  // 实测（分母 372 条去重违规点 / 61 个产物）：短路 186 = 50.0%，
+  // 含至少一条短路的产物 48/61 = 78.7%。
+  ['test/short-circuit-severity.mjs'],
 ];
 
 const argv = process.argv.slice(2);
