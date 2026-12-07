@@ -149,6 +149,11 @@ const GATES = [
   // 该测试判的不只是退出码，还判替代建议的**方向**（更省布 / 不多挪器件），
   // 因为写这段时连错两次：退出码都是 1，但建议是反的。
   ['test/antenna-placement-veto.test.mjs'],
+  // 天线禁区几何一致性：_placement 与 _antennaKeepout 是各存一份的配置，
+  // 改了一个忘了改另一个，禁区就会飘到错位置 —— 而**不会报错**（照样 built:true）。
+  // 判据全部由 _placement + 模组几何推出（无需产物）：y1=cy∓back、y0=板边、
+  // x 中心对齐、allowDesignators 含模组。公式在 8 个手工配置上 8/8 复现。
+  ['test/antenna-keepout-geometry.mjs'],
 ];
 
 const argv = process.argv.slice(2);

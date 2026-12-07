@@ -140,6 +140,17 @@
       "rot": 180
     }
   },
+  "_antennaKeepout": {
+    "x0": 994,
+    "x1": 1702,
+    "y0": -1375,
+    "y1": -1151,
+    "why": "ESP32-C3-WROOM-02 的 PCB 天线在模组短端，U1 以 rot=180 放置使天线朝 -Y（板下边缘）。 本条由**公式推导**，非人工 A/B 实测：\n  · y1 = cy ∓ back = -879 ∓ 272（back 是焊盘中心→后端，18.02×20.00mm 实测几何）\n  · y0 = 板边 -1375 mil\n  · x = cx ± halfW = 1348 ± 354（窄版公式，被 mic-esp32s3-v4/v5/v6a 三个配置逐位证实）\n 公式本身的证据：8 个手工配置交叉验证，y1 与 y0 均 8/8 复现\n  （out/_probe/validate-keepout-y1.mjs）。\n 用 pcb_PrimitiveRegion(layer=12 MULTI, ruleType=[5 禁线,6 禁填充,7 禁覆铜]) 表达；\n  **故意不含 ruleType=2(禁元件)**：模组自身必须坐在这个位置上，对它禁元件会与自身冲突。\n 【离线碰撞预测】用真实产物 PnP + 封装尺寸表逐器件判，±40mil 邻域内一个器件都没有\n  （out/_probe/check-unknown-parts.mjs）；封装未知的 H1/SW1/U2/USB1 也逐个查过坐标。\n 【未经 A/B 实测】现有 8 个手工配置有「240mil 版 DRC 叶子 62 vs 10mil 版 33」这类实证，\n  本条没有，只有上面的推导与离线预测。首次构建后应核对 antennaKeepout 遥测的\n  intruders / padsInBox / overhangMil 三项全 0，再据实收紧或放宽。",
+    "allowDesignators": [
+      "U1"
+    ],
+    "minGapMilToOthers": 0
+  },
   "connections": [
     [
       "U1",
