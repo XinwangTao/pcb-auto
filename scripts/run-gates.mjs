@@ -191,6 +191,12 @@ const GATES = [
   // 而报错是「别的会话在跑同一仓库」—— 会把人引向「并发冲突」这个错误归因。
   // 本闸门判的是「误包时是否 1 秒内报错退出」，不是猜哪些文件在等锁。
   ['test/lock-reentrancy.mjs'],
+  // A/B 可比性：用产物做前后对比前，先排除「路由没跑完」的样本。
+  // 我本轮就栽在这里 —— 把一次 routeState=TIMEOUT 的 125 叶子归因给「天线禁区」，
+  // 而同一禁区配置另一次构建是 4 叶子（completed）。实测：completed 的叶子中位数 0，
+  // 非 completed 是 105。拿叶子数做 A/B 前必须先过滤，否则会得出方向完全
+  // 错误、却数字确凿的结论。
+  ['test/ab-comparability.mjs'],
 ];
 
 const argv = process.argv.slice(2);
