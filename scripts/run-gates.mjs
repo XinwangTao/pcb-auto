@@ -143,6 +143,12 @@ const GATES = [
   // 配套反向证明 out/_probe/prove-gates-degrade.py：4 处注入全部被抓到
   // （含「永远退 2 的废闸门」，这条靠「正常态必须 PASS」的对照断言抓到）。
   ['test/gates-degrade-safely.mjs'],
+  // 布线代价否决线：antenna-placement 选朝向时，若 MST 涨幅超阈值（默认 25%）
+  // 默认**不写盘**并要求人确认。此前那个数字只是打印，不参与任何判断 ——
+  // 于是「天线修好了」成立，代价没人管。
+  // 该测试判的不只是退出码，还判替代建议的**方向**（更省布 / 不多挪器件），
+  // 因为写这段时连错两次：退出码都是 1，但建议是反的。
+  ['test/antenna-placement-veto.test.mjs'],
 ];
 
 const argv = process.argv.slice(2);

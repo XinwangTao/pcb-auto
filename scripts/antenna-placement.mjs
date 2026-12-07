@@ -197,6 +197,67 @@ function main() {
   if (!base) { console.log('  ✗ 没有任何「在板内」的贴边朝向'); process.exit(1); }
   console.log(`  ★ 选 rot=${base.rot} 天线朝 ${base.side} @ (${base.nx.toFixed(3)}, ${base.ny.toFixed(3)}) mm`
     + `（位移 ${base.shift.toFixed(2)}mm，需挪 ${base.hits.length} 个挡路件）`);
+  console.log(`    布线代价 ${base.cost.why}`);
+
+  // ── 布线代价的否决线 ───────────────────────────────────────────────
+  //
+  // 此前这个数字只是**打印出来**，不参与任何判断。于是一个会让布线难度
+  // 暴涨的朝向照样会被采用 —— 「天线修好了」成立，但代价没人管。
+  //
+  // 现在：选中的朝向若让 MST 涨过阈值（默认 25%），**默认不写盘**。
+  // 这不是说「天线不该修」（贴边是硬规则），而是说「这个朝向的代价需要人看一眼」：
+  // 多半意味着模组被塞到了与信号网相反的一侧，换一堵墙可能两者兼得。
+  //
+  // 阈值可调：--max-mst-increase 40。确知代价可接受时：--accept-route-cost。
+  //
+  // ⚠ 代理指标的边界（别拿它当布线结论）：MST 是器件中心点对点距离，
+  //   不含层/过孔成本，也**不能预测 DRC 成败**。实测反例：交叉数 2 的一块板
+  //   DRC 0 违规（可下单），交叉数 2 的另一块 DRC 4 违规。
+  const maxArg = process.argv.indexOf('--max-mst-increase');
+  const maxPct = maxArg >= 0 ? Number(process.argv[maxArg + 1]) : 25;
+  const acceptCost = process.argv.includes('--accept-route-cost');
+  const pct = base.cost.deltaPct;                 // null 表示基线为 0，无百分比可言
+  const tooMuch = pct !== null && Number.isFinite(maxPct) && pct > maxPct;
+
+  if (tooMuch && !acceptCost) {
+    console.log('');
+    console.log(`  ✗ 这个朝向让布线难度涨了 ${pct}%（阈值 ${maxPct}%）—— 默认不写盘`);
+    // 把「有没有更便宜的在板内候选」直接算出来，否则这条否决只说了「不行」，
+    // 没说「那该选哪个」，人还得自己回去翻上面的表格。
+    //
+    // ⚠ 两个条件缺一不可，这里连错两次：
+    //   ① 必须 `c.hits.length <= base.hits.length`。第一版没这个，于是在
+    //      esp32-usbc 上建议了 rot=0 —— 那个朝向**撞 C1,C5,H1 三个件**，
+    //      代价是 -34% 的 MST。拿「少绕线」换「多挪三个器件」不是等价交换。
+    //   ② 必须 `c.cost.deltaPct < pct`（**真的比当前便宜**）。第二版只做了①，
+    //      于是在阈值 -1% 时建议了 rot=270（+20.6%）—— 比当前的 +0% 更贵，
+    //      却仍被叫作「更省布」。排序取最小 ≠ 比当前小。
+    //   递进比较必须在同层级、且必须在正确方向。
+    const alt = cands
+      .filter((c) => c.inBoard && c !== base && c.cost.deltaPct !== null
+        && c.hits.length <= base.hits.length
+        && c.cost.deltaPct < pct)
+      .sort((a, b) => a.cost.deltaPct - b.cost.deltaPct)[0];
+    if (alt) {
+      console.log(`    更省布的板内候选：rot=${alt.rot} 天线朝 ${alt.side}`
+        + `（${alt.cost.deltaPct >= 0 ? '+' : ''}${alt.cost.deltaPct}%，`
+        + `位移 ${alt.shift.toFixed(2)}mm，挪 ${alt.hits.length} 件）`);
+    } else {
+      const cheaperButCostlier = cands.filter((c) => c.inBoard && c !== base
+        && c.cost.deltaPct !== null && c.hits.length > base.hits.length).length;
+      console.log('    没有「同样不撞或少撞、且比这个更省布」的板内候选 —— 这堵墙是当前最优。');
+      if (cheaperButCostlier) {
+        console.log(`    （有 ${cheaperButCostlier} 个更省布但要多挪器件的朝向 —— `
+          + '拿绕线换挪件不是等价交换，不作为建议）');
+      }
+    }
+    console.log('    处置：① 换朝向重跑  ② --max-mst-increase 放宽  ③ --accept-route-cost 明确接受');
+    process.exit(1);
+  }
+  if (tooMuch && acceptCost) {
+    console.log(`  ⚠ 已接受 ${pct}% 的布线代价上涨（--accept-route-cost，阈值本为 ${maxPct}%）`);
+  }
+
 
   // ── 把挡路件就近挪到空位 ────────────────────────────────────────
   // 模组是 18×20mm 的实心块（含屏蔽罩），下面物理上放不了器件，所以只能把
