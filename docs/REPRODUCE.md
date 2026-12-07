@@ -193,7 +193,7 @@ Windows 上的 CPython 里，`os.kill(pid, 0)` 不是「发信号 0」，它走 
 | 扩板重试后 DRC 一模一样 | 器件坐标被 `_placement` 钉死时，`outlineFit` 走 `explicitFixed` 分支，只放大板框不动器件 —— 几何上不可能改变任何一条违规。实测面积 +56%、直方图逐位相同 | `docs/FAILURES.md` 第 26 条 |
 | 布线「布不通」但作业报完成 | 变体阶梯按**作业自报 state** 判去留，而布线器把「这份配置布不通」报成 `completed`。7 份配置里 5 份从来没被执行过（132 个目录 0 次） | `docs/FAILURES.md` 第 16 条 |
 | 换了板框但 `_run.json` 没变 | `_run.json.boardWidthMil/boardHeightMil` 写的是**布局前**的声明板框，扩板后从不回写 | `docs/FAILURES.md` 第 10 条 |
-| `census` 报出漂亮的通过率，但本机没产物 | 那是磁盘上的旧快照在冒充现在。看 `source` 字段：`live` = 刚真扫过，`snapshot` = 脚本没写新报告 | `AGENTS.md:190 "量具读不到输入时不许沉默"` |
+| `census` 报出漂亮的通过率，但本机没产物 | 那是磁盘上的旧快照在冒充现在。看 `source` 字段：`live` = 刚真扫过，`snapshot` = 脚本没写新报告 | `AGENTS.md:215 "量具读不到输入时不许沉默"` |
 | `census` 的 `dirs: 0` 被读成 100% | `0` 是**没有样本**，不是全部通过 | `docs/ARCHITECTURE.md` 第 12 节 |
 | 测到的「在飞」目录是上一次的残留 | settle 窗口短于一次尝试。一次尝试可能 400 s，常见 settle 是 180 s | `AGENTS.md:108` |
 | 一次 6/6 产物齐全的构建被判成 `NON_JSON` 并整轮重跑 | `2>&1 \| Out-String` 把 stderr 并进了 JSON。已修：stdout/stderr 分开取、强制 UTF-8、整体解析失败时抠最外层 `{...}` 再试 | `docs/FAILURES.md` 第 21 条 |

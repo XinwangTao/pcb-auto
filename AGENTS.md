@@ -109,6 +109,31 @@ node cli/pcb.mjs eda-lock run --label <你是谁> -- pwsh -NoProfile -File .\run
 因为它让锁看起来在工作，实际只在启动瞬间是真的。已固化为闸门断言
 （`test/eda-lock-gate.mjs` ⑤ + `test/eda-lock-spawnsync-proof.mjs` 运行时复现 tick=0）。
 
+### 实测过的两个现场（不是推演，是跑出来的）
+
+**① 第二个会话想去驱动 EDA，被立刻挡住。** 2026-12-08T03:00，并行会话持锁跑 `run-all.ps1`
+（label `r22-15pl29e`），我在另一个会话里执行：
+
+```powershell
+node cli/pcb.mjs eda-lock run --label lead-final-check --wait-min 0 -- pwsh ...
+# ✗ 抢不到 EDA 锁，未启动命令：等待 EDA 锁超时（等了 0 秒）：pid=42104 存活，心跳 13s 前
+# 退出码 2
+```
+
+退出码 2 = 「没量成」，不是「失败」。**命令根本没有启动**，所以不可能出现两个进程同时驱动 EDA。
+摘要里直接给出 pid 与「心跳 13s 前」——凭这一句就能判断「它是活的，该等」还是「它卡死了」。
+
+**② 持锁者被强杀后，锁能被接管且留下出处。** 同一天实测：
+
+```
+A（pid=15352）持锁 → Stop-Process -Force 强杀（模拟崩溃，不留 finally）
+  status: 陈旧锁（可安全接管）：… 持有者 pid=15352 已不存在
+B acquire: ✓ 已获得 EDA 锁（pid=34460，接管自 pid=15352，等待 0s）
+  锁文件新增字段：took_over_from=15352
+```
+
+这两条合起来才是「单客户端互斥」的完整语义：**活着就等，死了就接管，接管留痕。**
+
 ### 四条硬规则（改 `run-all.ps1` 的锁函数前必读）
 
 1. **持锁期间必须有心跳。** 陈旧阈值是 90 分钟，而一次 `run-all` 最坏 ≈118 分钟
