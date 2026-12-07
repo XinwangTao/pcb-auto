@@ -119,10 +119,12 @@ check('apply() 能跑完（不需要任何配置）', () => {
 //
 // v1.3.0 加 `pcb_doctor`：doctor 进了 OPS 表（第 6 个 op），所以这条**必须**跟着改。
 // v1.4.0 加 `pcb_review` 与 `pcb_place_audit`：两个都进了 OPS 表，同样必须同步。
+// 其后加 `pcb_build_board`：build-board 进了 OPS 表（第 9 个 op），同样必须同步。
 // 这条改动的方向是「承诺变多」，不是「断言变松」：少一个工具、或工具改名，
 // 这里仍然会红。
 const CONTRACT_TOOLS = [
   'pcb_build',
+  'pcb_build_board',
   'pcb_census',
   'pcb_doctor',
   'pcb_fabcheck',

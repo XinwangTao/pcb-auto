@@ -17,7 +17,7 @@
 | 流水线本体 | `scripts/` | CommonJS | 真正跟 EDA 打交道的步骤；只被 `build` / `fabcheck` / `census` 以子进程调用 |
 | 数据 | `designs/`、`out/` | JSON | 输入设计与产物目录；`out/_probe/` 是量具 |
 
-`core/ops.mjs` 里导出的表 `OPS` 是全部操作的自描述源（`core/ops.mjs:1277 "export const OPS = {"`；条数以 `node cli/pcb.mjs list` 为准，不在此记数）。CLI 的 `--help` / `list` / `describe` 与 MCP 的 `tools/list` 都从这张表生成，所以不存在「文档说有、接口里没有」。
+`core/ops.mjs` 里导出的表 `OPS` 是全部操作的自描述源（`core/ops.mjs:1403 "export const OPS = {"`；条数以 `node cli/pcb.mjs list` 为准，不在此记数）。CLI 的 `--help` / `list` / `describe` 与 MCP 的 `tools/list` 都从这张表生成，所以不存在「文档说有、接口里没有」。
 
 ## 2. 为什么这么分
 
@@ -35,12 +35,23 @@
 
 | 操作 | core 函数 | 实际执行的子进程 | 谁能调用 |
 |---|---|---|---|
-| `idea-to-design` | `core/ops.mjs:288` | `node scripts/idea2design.js <想法>` | CLI、MCP、插件 |
-| `build` | `core/ops.mjs:381` | `pwsh -File run-all.ps1 -Design <abs>` | CLI、MCP、插件 |
-| `fabcheck` | `core/ops.mjs:706` | `node scripts/fabcheck.js <dir>` | CLI、MCP、插件 |
-| `census` | `core/ops.mjs:470` | `python out/_probe/fab-census.py --quiet [--settle N]` | CLI、MCP、插件 |
-| `verify` | `core/ops.mjs:614` | `pwsh -File verify-delivery.ps1 [-SkipCensus]` | CLI、MCP、插件 |
-| `doctor` | `core/ops.mjs:888` | `node scripts/preflight.mjs` | CLI、MCP、插件 |
+| `idea-to-design` | `core/ops.mjs:420 "export async function ideaToDesign("` | `node scripts/idea2design.js <想法>` | CLI、MCP、插件 |
+| `build` | `core/ops.mjs:466 "export async function build("` | `pwsh -File run-all.ps1 -Design <abs>` | CLI、MCP、插件 |
+| `build-board` | `core/ops.mjs:594 "export async function buildBoard("` | `node scripts/build-board.mjs <design>` → 流水线 → 安装孔 → 外壳 | CLI、MCP、插件 |
+| `fabcheck` | `core/ops.mjs:832 "export async function fabcheck("` | `node scripts/fabcheck.js <dir>` | CLI、MCP、插件 |
+| `census` | `core/ops.mjs:927 "export async function census("` | `python out/_probe/fab-census.py --quiet [--settle N]` | CLI、MCP、插件 |
+| `verify` | `core/ops.mjs:1122 "export async function verify("` | `pwsh -File verify-delivery.ps1 [-SkipCensus]` | CLI、MCP、插件 |
+| `doctor` | `core/ops.mjs:1183 "export async function doctor("` | `node scripts/preflight.mjs` | CLI、MCP、插件 |
+
+> 行号后面跟的那对双引号是**内容锚点**：`doc-refs` 闸门会核对「这一行现在还含这段文字」。
+> 没有锚点的行号只能挡住「指针落进空行」，一旦整体位移落到**另一个有意义的行**上，
+> 它一个字都不会说。这张表 2026-12-07 之前全部无锚点且全部失效（实测
+> census 指向 470、真实 927；verify 614/1122；doctor 888/1183），闸门却一直绿。
+>
+> `build` 与 `build-board` 是**两个不同的问题**，不是别名：
+> `build` 只跑 pipeline3.js（产出不含 3.2mm NPTH 安装孔、不含外壳）；
+> `build-board` 才是完整链（实测注入前 NPTH 只有 0.6mm 孔、
+> 注入后多出 `;Hole size (mounting) = 3.20000`，外壳闸门从红转 32/32 PASS）。
 
 三个入口的操作名一致，只有拼写形态不同：
 
@@ -66,7 +77,7 @@
 | `1` | 判定为否 —— 跑完了，结论是「不行」 | **这是结果，不是错误** |
 | `2` | 调用错误：参数不对、路径不存在、缺依赖、环境不对 | 一次都没开始跑 |
 
-`fabcheck` 是这个契约最纯的形状：`orderable: r.code === 0`（`core/ops.mjs:450`），`scripts/fabcheck.js` 侧是 `exit: blockers.length ? 1 : 0`。参数缺失、目录不存在都直接返回 `exitCode: 2`，**不进** `scripts/fabcheck.js`。
+`fabcheck` 是这个契约最纯的形状：`orderable: r.code === 0`（`core/ops.mjs:872 "orderable: r.code === 0"`），`scripts/fabcheck.js` 侧是 `exit: blockers.length ? 1 : 0`。参数缺失、目录不存在都直接返回 `exitCode: 2`，**不进** `scripts/fabcheck.js`。
 
 CLI 侧的收尾是一行 `process.exit(code)`，`code` 优先取结果里的 `exitCode`，其次 `ok === false` 时给 1，异常一律 2。`--help` / `-h` 退 **0**（要帮助是成功的），完全不给子命令才退 2（`cli/pcb.mjs:126`）。未知子命令退 2（`cli/pcb.mjs:152`）。
 
@@ -159,10 +170,10 @@ const isError = result.exitCode === 2
 
 | 环境变量 | 作用 | 定义处 |
 |---|---|---|
-| `PCB_AUTO_ROOT` | 覆盖仓库根。默认 `core/` 的上一级 | `core/ops.mjs:25`、`plugin/locate-root.mjs:42`、`install/install.mjs:40` |
+| `PCB_AUTO_ROOT` | 覆盖仓库根。默认 `core/` 的上一级 | `core/ops.mjs:25 "process.env.PCB_AUTO_ROOT"`、`plugin/locate-root.mjs:42`、`install/install.mjs:40` |
 | `PCB_AUTO_NODE` | 指定 Node 可执行文件。默认就是跑 `core/ops.mjs` 的那个 | `core/ops.mjs:262 "export const nodeBin"`、`scripts/tool-paths.ps1:108` |
-| `PCB_AUTO_PWSH` | 指定 `pwsh`。`build` / `verify` 用 | `core/ops.mjs:184` |
-| `PCB_AUTO_PYTHON` | 指定 Python。`census` 用 | `core/ops.mjs:191`、`scripts/tool-paths.ps1:132` |
+| `PCB_AUTO_PWSH` | 指定 `pwsh`。`build` / `verify` 用 | `core/ops.mjs:265 "export const pwshBin = () => process.env.PCB_AUTO_PWSH"` |
+| `PCB_AUTO_PYTHON` | 指定 Python。`census` 用 | `core/ops.mjs:271 "function pythonBin("`、`scripts/tool-paths.ps1:132` |
 | `PCB_AUTO_LCEDA` | 指向 `lceda-pro.exe`（与 `LCEDA_PRO_EXE` 同义，前者优先） | `scripts/tool-paths.ps1:91` |
 | `PCB_AUTO_GIT` | 指定 `git`。`test/_git.mjs` 用它把「缺 git」造成退出码 2 | `test/_git.mjs:52` |
 | `PCB_AUTO_VERBOSE` | 打开插件的详细日志 | `plugin/index.js:102` |
