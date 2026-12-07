@@ -35,8 +35,8 @@
  */
 
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 /** 戳记字段：不参与 id 计算（否则 id 依赖它自己，永远算不出稳定值）。 */
 export const STAMP_FIELDS = ['published_at', 'measurement_id']
@@ -167,6 +167,24 @@ export function publishCensus(opt) {
   // 但把「内容是否变化」如实说出来，别让读者以为数字更新了。
   if (!opt.dryRun) {
     // 原子写：先写 tmp 再 rename（同盘 rename 原子），避免读者读到半个文件。
+    /*
+     * 先建目录。**这是一个真缺陷的修复，不是防御性编程**：
+     *
+     * 实测（2026-12-08）：在临时根目录里发布一份合法测量，直接失败并报
+     *   ENOENT: no such file or directory, open '...\out\_probe\fab-census.json.tmp.38668'
+     *
+     * 那句报错说的是**临时文件名**，不是「目录不存在」—— 读的人会去找那个 tmp，
+     * 而它当然不存在。什么时候目录会缺？全新克隆、手动清理过 out/、
+     * CI 从缓存恢复 out/。而这是唯一能把测量提升为证据的入口。
+     *
+     * mkdirSync(recursive) 幂等、无副作用；「建目录」不等于「建证据」，
+     * 与「发布必须显式」的语义不冲突。
+     */
+    try {
+      mkdirSync(dirname(toAbs), { recursive: true })
+    } catch (e) {
+      return { ok: false, reason: `建不出证据目录 ${dirname(toAbs)}：${e && e.message}` }
+    }
     const tmp = `${toAbs}.tmp.${process.pid}`
     try {
       writeFileSync(tmp, JSON.stringify(stamped, null, 2) + '\n', 'utf8')

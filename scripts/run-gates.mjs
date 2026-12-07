@@ -175,6 +175,19 @@ const GATES = [
   // 现在：默认写 out/fab-census.last.json（不入库），发布必须显式 --out。
   // **已反向证明**：把默认路径改回证据路径（事故原状），闸门变红（3/3）。
   ['test/census-snapshot-gate.mjs'],
+  // 普查**发布**闸门：`census publish` 是唯一能把「一次测量」提升成「入库证据」的动作，
+  // 它先跑 validateForPublish 做五条校验，不过就拒。
+  //
+  // 在加这条闸门之前，那五条**一条测试都没有** —— 而「没有测试的校验」和「没有校验」
+  // 在实际效果上是同一件事：它可能因为字段名拼错、条件写反、或被后来的人顺手放宽
+  // 而完全空转，且没有任何东西会红。
+  //
+  // 五条规则各造一个「恰好只违反它」的样本，断言 ① 被拒 ② **拒的理由点名那一条**。
+  // ② 比 ① 重要：若只是被别的规则顺手拦下，删掉那条规则测试仍然全绿。
+  //
+  // 顺带钉住 measurement_id 的三条不变量（可重算 / 只绑内容 / 戳记字段不进 id）
+  // 与「拒绝时不许留半成品证据文件」「篡改可检出」。带 --selftest-red 自证会红。
+  ['test/census-publish-gate.mjs'],
   // fabcheck-matrix-decide 是纯函数单测（毫秒级、不碰 out/），先跑它：
   // 退出码语义（0/1/2 三态）错了的话，下面那张矩阵的结论根本不可信。
   ['test/fabcheck-matrix-decide.mjs'],
@@ -343,6 +356,10 @@ const GATES = [
   // 它把处理组和对照组的下界都抬高，永远拉不开差距 —— 按总数判会得出「重叠」的错结论。
   // 实测（Mic_V3/Mic_V5/Mic_V6a_V4）：波动成分归零率 3/3 组有盒更高，按总数只有 1/3 组能分开。
   ['test/leaf-type-breakdown.mjs'],
+  // 障碍物几何来源的诚实标签：外接盒冒充轮廓不许再叫 `contour`。
+  // 实测历史 210 条 obsSrc 里 147 条（70%）是 contour —— 那个不劳而获的默认值；
+  // 另 60 条（28.6%）明标 bbox。改后六个几何路径各有诚实标签，contour 进已废弃集合。
+  ['test/obstacle-geometry-honesty.mjs'],
 ];
 
 const argv = process.argv.slice(2);
@@ -387,6 +404,7 @@ const GATE_WATCH = {
   // 它纯读、不写任何被检文件，所以监视范围宽是安全的；
   // 「根本没扫到文件」由它自己的第一条断言（枚举到 >100 个）兜住。
   'test/text-integrity-gate.mjs': ['docs/*.md', 'core/*.mjs', 'cli/*.mjs', 'test/*.mjs'],
+  'test/census-publish-gate.mjs': ['core/census-publish.mjs'],
 };
 
 function watchedFor(gatePath) {
