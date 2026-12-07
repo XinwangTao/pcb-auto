@@ -110,6 +110,37 @@ for (const p of PROTECTIONS) {
   check(p.name, p.needle.test(lockRegion), p.needle.test(lockRegion) ? '' : `锁函数区里找不到。后果：${p.why}`)
 }
 
+/*
+ * ①c 单独锚到**心跳 job 的体内**，不能在整个锁区里找。
+ *
+ * 这是反向证明 R1b 教出来的：第一版把 `heartbeat=$now` 的搜索范围设成整个锁函数区，
+ * 于是「把 job 里那次字段更新删掉」仍然命中 `Set-LockHeartbeat` 里的同名语句 ——
+ * 闸门亮绿灯，而真正维持长构建存活的那段（job 里，每 60s 跑一次）已经被删了。
+ *
+ * 这与之前那次 `LastWriteTime` 探针被 `Set-LockHeartbeat` 满足是**同一类错误**：
+ * 一个能被别处同名语句满足的断言，等于没有断言。断言的作用域必须正好等于它要守的东西。
+ *
+ * 为什么这条重要（实测事故）：第一版心跳只 touch mtime、不重写 `heartbeat=` 字段，
+ * 而 `core/eda-lock.mjs` 的 `assess()` 在存在该字段时**优先用它**判卡死。
+ * 于是跑满 15 分钟以上的构建出现两个答案：pwsh 看 mtime 说活着，Node 看字段说卡死。
+ * 实测 2026-12-07T22:56+08:00 起的 run-all（pid=36008）持有 5 分钟时
+ * `eda-lock status` 报「心跳 320s 前」，而它活得好好的。
+ */
+const jobStart = lockRegion.indexOf('Start-Job -ScriptBlock')
+let jobBody = ''
+if (jobStart >= 0) {
+  // 取 job 到 Stop-LockHeartbeat 之间的部分（job 内是唯一需要每 60s 跑一次的地方）
+  const jobEnd = lockRegion.indexOf('function Stop-LockHeartbeat', jobStart)
+  jobBody = lockRegion.slice(jobStart, jobEnd > jobStart ? jobEnd : jobStart + 2000)
+}
+check('能定位心跳 job 的体内（否则下面两条断言没有可信的作用域）', jobBody.length > 200, `长度 ${jobBody.length}`)
+check('①c 心跳 job 体内重写了 heartbeat= 字段（Node 侧按它判卡死）',
+  /heartbeat=\$now/.test(jobBody),
+  'job 体内找不到 heartbeat=$now。后果：heartbeat 字段停在创建那一刻，跑超过 15 分钟的构建会被 Node 侧判成卡死并接管 —— 两个进程同时驱动 EDA。')
+check('①d 心跳 job 体内也刷新了 mtime（旧判据看它）',
+  /\(Get-Item \$f\)\.LastWriteTime = Get-Date/.test(jobBody),
+  'job 体内找不到 mtime 刷新。后果：只看 mtime 的消费方（fab-census.py 等）会把活锁当死锁。')
+
 // ─────────────────────────────────────────────────────────────────
 // ② 行为层：把锁函数抽到隔离目录跑一遍
 // ─────────────────────────────────────────────────────────────────
@@ -159,6 +190,40 @@ check('两处都认 PID 存活作为陈旧判据', /isAlive|process\.kill/.test(
 check('core/eda-lock.mjs 保持 key=value 兼容（不改成 JSON）',
   !/JSON\.stringify\(payload\)/.test(ew),
   '五个既有消费方按 key=value 逐行解析，改成 JSON 会一次性打断它们')
+
+// ─────────────────────────────────────────────────────────────────
+// ⑤ `eda-lock run` 不许用 spawnSync（它会把心跳饿死）
+// ─────────────────────────────────────────────────────────────────
+/*
+ * 实测 bug：`eda-lock run` 第一版用 `spawnSync` 跑子命令 + `setInterval` 打心跳。
+ * `spawnSync` 把 Node 事件循环**整个阻塞**，定时器永不触发 ⇒ heartbeat 停在启动那一刻。
+ * 证据：2026-12-07T22:57:13+08:00 起的 pid=38336（`cmd=node scripts\build-board.mjs`），
+ * 进程活着，连续采样 heartbeat 三次纹丝不动。
+ *
+ * 后果：任何超过 15 分钟的 run 会被判「心跳停 ⇒ 卡死」并被接管
+ * ⇒ **又变成两个进程同时驱动 EDA**。用 spawnSync 实现的「安全包装」比不用更危险。
+ */
+const CLI = join(ROOT, 'cli', 'pcb.mjs')
+const cliSrc = readFileSync(CLI, 'utf8')
+const runStart = cliSrc.indexOf("if (action === 'run')")
+const runEnd = cliSrc.indexOf("if (action === 'heartbeat')")
+const runBody = runStart >= 0 && runEnd > runStart ? cliSrc.slice(runStart, runEnd) : ''
+check('能定位 cli/pcb.mjs 的 run 分支', runBody.length > 500, `长度 ${runBody.length}`)
+check('⑤ run 分支用异步 spawn（不许 spawnSync —— 它会饿死心跳定时器）',
+  /\bspawn\s*\(/.test(runBody) && !/\bspawnSync\s*\(/.test(runBody),
+  '在 run 分支里发现了 spawnSync。后果：事件循环被阻塞，setInterval 永不触发，heartbeat 停在启动那一刻；超过 15 分钟的 run 会被判卡死并被接管。改用异步 spawn。')
+check('⑤ run 分支真的起了心跳定时器', /setInterval\(/.test(runBody), '找不到 setInterval —— 没有心跳的长任务必然被判陈旧')
+check('⑤ run 分支在 finally 里放锁（异常退出也不留死锁）', /finally\s*\{[\s\S]*release\(/.test(runBody), '找不到 finally { release() }')
+
+// 运行时证明这个 bug 类别是真的（tick=0 vs tick>0）
+const proof = run(process.execPath, [join(ROOT, 'test', 'eda-lock-spawnsync-proof.mjs')])
+if (proof.code === null) {
+  console.log('  ENVSKIP 跑不了 spawnSync 复现脚本')
+} else {
+  const pf = proof.out.split('\n').filter((l) => /^\s+FAIL/.test(l))
+  check('⑤ 运行时复现：spawnSync 饿死定时器 / 异步 spawn 不饿死', proof.code === 0,
+    proof.code !== 0 ? `${pf.length} 条失败` : '')
+}
 
 console.log('')
 if (fails) {

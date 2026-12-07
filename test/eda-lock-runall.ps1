@@ -69,9 +69,23 @@ try {
   $before = (Get-Item $LockFile).LastWriteTime
   # job 是 60s 一轮，等一次循环不够快；这里直接验证 Set-LockHeartbeat 这条同步路径
   Start-Sleep -Milliseconds 1100
+  # 心跳前记下 heartbeat= 字段的值
+  $hbBefore = ((Get-Content -LiteralPath $LockFile -ErrorAction SilentlyContinue) | Where-Object { $_ -like 'heartbeat=*' } | Select-Object -First 1)
+  $pidBefore = ((Get-Content -LiteralPath $LockFile -TotalCount 1) -replace 'pid=', '')
   Set-LockHeartbeat
   $after = (Get-Item $LockFile).LastWriteTime
   Assert '★ Set-LockHeartbeat 刷新了 mtime（活锁不会被判死）' ($after -gt $before) "$before -> $after"
+
+  # ★ 字段也必须刷新，否则 Node 侧（按 heartbeat 字段判卡死）会把在跑的构建判死。
+  #   实测事故：2026-12-07T22:56+08:00 起的 run-all（pid=36008）持有 5 分钟时
+  #   `eda-lock status` 报「心跳 320s 前」，而它明明活着 —— 因为第一版只 touch mtime。
+  $hbAfter = ((Get-Content -LiteralPath $LockFile -ErrorAction SilentlyContinue) | Where-Object { $_ -like 'heartbeat=*' } | Select-Object -First 1)
+  Assert '★ Set-LockHeartbeat 刷新了 heartbeat= 字段（Node 侧按它判卡死）' ($hbAfter -ne $hbBefore) "$hbBefore -> $hbAfter"
+  # 其它字段不许被动过：pid 必须还是原来那个（重写整份文件的风险就在这里）
+  $pidAfter = ((Get-Content -LiteralPath $LockFile -TotalCount 1) -replace 'pid=', '')
+  Assert '★ 心跳没有改坏 pid=（只换 heartbeat 那一行）' ($pidAfter -eq $pidBefore) "$pidBefore -> $pidAfter"
+  Assert '★ 心跳后仍含 start=（5 个消费方都读它）' (((Get-Content -LiteralPath $LockFile -Raw)) -match 'start=\d{4}-') ''
+  Assert '★ 心跳后仍含 design=' (((Get-Content -LiteralPath $LockFile -Raw)) -match 'design=') ''
   Stop-LockHeartbeat
 
   # ── 4. 放锁：自己的锁能放掉 ──

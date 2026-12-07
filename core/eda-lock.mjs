@@ -44,6 +44,15 @@ import { join } from 'node:path'
 /** 锁文件名（仓库根，**不是** out/ 里）。 */
 export const LOCK_NAME = '.pipeline.lock'
 
+/**
+ * 可重入令牌的环境变量名。
+ *
+ * 语义：值是**持有锁的那个进程的 pid**。任何子进程看到它、且该 pid 仍活着时，
+ * 就认为自己「已经在锁内」，不再抢锁。这是防止「包装进程 → 流水线 → 再抢同一把锁」
+ * 自我死锁的唯一手段。`run-all.ps1` 也读写同一个变量。
+ */
+export const TOKEN_ENV = 'PCB_AUTO_EDA_LOCK_TOKEN'
+
 /** 等锁的默认上限：与 `run-all.ps1` 的 90 分钟保持一致，避免两处语义漂移。 */
 export const DEFAULT_WAIT_MS = 90 * 60 * 1000
 
@@ -131,6 +140,22 @@ export function isAlive(pid) {
 }
 
 /**
+ * 读锁文件 mtime（毫秒 epoch）。
+ *
+ * 单独一个函数，因为 `assess()` 里两处要用，而直接在 `catch { }` 里吞掉异常
+ * 会让「读不到」和「很旧」变成同一件事 —— 那正是 AGENTS.md 点名的
+ * 「`catch {}` 退回空集合」陷阱。这里显式把「读不到」映射成 0（= 1970），
+ * 于是调用方的 `now - 0` 是一个极大的年龄，语义明确：**不知道就是旧**。
+ */
+function statMtimeSafe(path) {
+  try {
+    return statSync(path).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
+/**
  * 判定当前锁的状态。这是**唯一**的判据来源，不要在各个调用点各写一遍。
  *
  * @param {string} root
@@ -154,10 +179,36 @@ export function assess(root, opt = {}) {
   // ② 有 heartbeat ⇒ 用它判卡死（这才是 heartbeat 存在的理由）
   if (lock.heartbeatEpoch != null) {
     const hbAge = Math.max(0, now - lock.heartbeatEpoch)
-    if (hbAge > hungMs) {
+    /*
+     * **纵深防御：heartbeat 旧但 mtime 新鲜 ⇒ 仍判活的。**
+     *
+     * 事故：`run-all.ps1` 的心跳 job 第一版只 touch mtime、不重写 `heartbeat=` 字段。
+     * 于是跑满 15 分钟以上的构建出现两个答案：pwsh 看 mtime（新鲜）说活着，
+     * 本模块看 heartbeat 字段（停在创建那一刻）说卡死。实测 2026-12-07T22:56+08:00
+     * 起的 run-all（pid=36008）持有 5 分钟时 `eda-lock status` 报「心跳 320s 前」。
+     *
+     * 修法分两层：① 让 run-all 的心跳同时写字段与 mtime（已做）；
+     * ② 这里把 **mtime 新鲜也当作活动证据** —— 这样即使将来又有别的实现只刷 mtime，
+     *    也不会被误判成卡死。判据取「任一新鲜即活着」，因为两者都是活动证据，
+     *    而误判「活着」的代价（多等一会儿）远小于误判「卡死」（两个进程同时驱动 EDA）。
+     */
+    let mtimeFresh = false
+    try {
+      const mt = statSync(lock.path).mtimeMs
+      mtimeFresh = now - mt <= hungMs
+    } catch { /* 读不到 mtime 就只信 heartbeat 字段 */ }
+
+    if (hbAge > hungMs && !mtimeFresh) {
       return {
         state: 'stale', lock, ageMs,
-        reason: `心跳已停 ${Math.round(hbAge / 1000)}s（>${Math.round(hungMs / 1000)}s），持有者 pid=${lock.pid} 疑似卡死`,
+        reason: `心跳已停 ${Math.round(hbAge / 1000)}s 且锁 mtime 也停在 ${Math.round((now - statMtimeSafe(lock.path)) / 1000)}s 前（皆 >${Math.round(hungMs / 1000)}s），持有者 pid=${lock.pid} 疑似卡死`,
+      }
+    }
+    if (hbAge > hungMs && mtimeFresh) {
+      // 字段旧但文件在被动 ⇒ 有人在写它（可能是别的实现的 touch）。判活的并说清楚。
+      return {
+        state: 'live', lock, ageMs,
+        reason: `pid=${lock.pid} 存活；heartbeat 字段停在 ${Math.round(hbAge / 1000)}s 前，但锁 mtime 是新鲜的 —— 按活动证据判为活的`,
       }
     }
     return { state: 'live', lock, reason: `pid=${lock.pid} 存活，心跳 ${Math.round(hbAge / 1000)}s 前`, ageMs }
@@ -267,6 +318,22 @@ export async function acquire(opt) {
       tookOverFrom,
     }
     if (tryCreate(path, formatLock(payload))) {
+      /*
+       * **抢到就广播可重入令牌**（这是必须的，不是可选的）。
+       *
+       * 事故：`eda-lock run -- node scripts/build-board.mjs` 里，build-board 会去调
+       * `run-all.ps1`，而 run-all 的 `Acquire-Lock` 也要这把锁。若外层包装不告诉它
+       * 「我已经在锁内」，它会一直等到 90 分钟超时 —— 而持锁者正是它的父进程。
+       * 结果：整条流水线**死锁 90 分钟**，EDA 一次都没被驱动，也没人报错。
+       *
+       * 实测（2026-12-07T22:57:13+08:00，pid=38336，label=lead-r7-build）：
+       * 心跳冻结 15 分钟以上，进程活着，什么都不做。
+       *
+       * 所以这里写 `process.env`：任何经由本进程 spawn 出去的子孙进程都会继承它，
+       * `run-all.ps1` 的 `Acquire-Lock` 看到令牌指向活锁就直接复用。
+       * 用 `process.pid`（而不是调用方传的）是因为令牌的语义就是「本进程持有」。
+       */
+      process.env[TOKEN_ENV] = String(process.pid)
       return { ok: true, lock: readLock(root), tookOverFrom, waitedMs: Date.now() - t0 }
     }
 
@@ -335,6 +402,12 @@ export function release(opt) {
     }
     try {
       unlinkSync(lockPath(root))
+      /*
+       * 令牌也必须撤掉：否则本进程之后 spawn 出去的子进程会以为「祖父还持有锁」，
+       * 于是跳过抢锁直接驱动 EDA —— 而锁其实已经没了。
+       * 只在本进程就是令牌持有者时才删，避免误删别人的令牌。
+       */
+      if (process.env[TOKEN_ENV] === String(pid)) delete process.env[TOKEN_ENV]
       return { released: true, reason: `已强制清理解不了的陈旧锁（pid=${lock.pid}）：${a.reason}`, holder: lock }
     } catch (e) {
       return { released: false, reason: `强制清理失败：${e && e.code}`, holder: lock }
@@ -352,6 +425,7 @@ export function release(opt) {
   }
   try {
     unlinkSync(lockPath(root))
+    if (process.env[TOKEN_ENV] === String(pid)) delete process.env[TOKEN_ENV]
     return { released: true, reason: '已放锁', holder: null }
   } catch (e) {
     return { released: false, reason: `放锁失败：${e && e.code}`, holder: lock }

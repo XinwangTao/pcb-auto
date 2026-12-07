@@ -101,6 +101,14 @@ node cli/pcb.mjs eda-lock run --label <你是谁> -- pwsh -NoProfile -File .\run
 `eda-lock acquire` 留下的锁，随后 `release` 会被所有权校验正确拒绝（调用方 pid 已不同），
 只能 `release --force` 收拾。
 
+**`run` 必须用异步 `spawn`，绝不能用 `spawnSync`。** 这是血换来的：第一版用
+`spawnSync`，它把 Node 事件循环**整个阻塞**，`setInterval` 心跳永不触发，heartbeat
+停在启动那一刻。实测（2026-12-07T22:57:13+08:00，pid=38336）进程活着、heartbeat
+连续采样三次纹丝不动。后果：任何超过 15 分钟的 `run` 会被判「卡死」并被接管
+——**又变成两个进程同时驱动 EDA**。一个用 `spawnSync` 实现的「安全包装」比不用更危险，
+因为它让锁看起来在工作，实际只在启动瞬间是真的。已固化为闸门断言
+（`test/eda-lock-gate.mjs` ⑤ + `test/eda-lock-spawnsync-proof.mjs` 运行时复现 tick=0）。
+
 ### 四条硬规则（改 `run-all.ps1` 的锁函数前必读）
 
 1. **持锁期间必须有心跳。** 陈旧阈值是 90 分钟，而一次 `run-all` 最坏 ≈118 分钟

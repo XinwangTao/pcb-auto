@@ -103,6 +103,36 @@ def main():
             timeout_s = max(0.0, float(sys.argv[sys.argv.index("--timeout") + 1]))
         except Exception:
             timeout_s = 120.0
+
+    # ── 输出目标：默认写「一次测量」，不覆盖「已发布的快照」──────────────
+    #
+    # 这里曾经只有一个写死的 OUT，于是每次普查都会**覆盖入库文件**
+    # `out/_probe/fab-census.json` —— 而那份文件是随仓库发布的冻结证据，
+    # 也是 `docs/MEASUREMENTS.md` 等 8 个入口的唯一真源。
+    #
+    # 实测事故（2026-12-07 夜）：同一份未改动的文档，闸门在 28 分钟内给出四个相反结论
+    #   21:07 快照 237 目录 → numbers-consistency PASS
+    #   21:16 某轮普查覆盖成 243 → FAIL 9/16
+    #   21:41 还原回 237 → PASS
+    #   23:1x 又被覆盖成 253 → 再次 FAIL
+    # 也就是说：**闸门在拿「新的一次测量」去比「旧文档里记的测量」**，
+    # 而文档一个字都没改。这不是「文档有错」，是「锚点被换掉了」。
+    #
+    # 修法：默认写到 `out/fab-census.last.json`（一次新的测量，不入库、不覆盖证据），
+    # 要让新读数成为**发布证据**必须显式 `--out out/_probe/fab-census.json`
+    # （`cli/pcb.mjs census --publish` 走这条路），并且那是一次有意的动作。
+    out_path = os.path.join(ROOT, "out", "fab-census.last.json")
+    if "--out" in sys.argv:
+        try:
+            _o = sys.argv[sys.argv.index("--out") + 1]
+            out_path = _o if os.path.isabs(_o) else os.path.join(ROOT, _o)
+        except Exception:
+            pass
+    # OUT 是模块级常量、在 main() 里被重新绑定 —— 必须显式 global，
+    # 否则这里创建的是一个**局部** OUT，而后面所有写盘/读旧报告的分支仍然用模块级的那个，
+    # 于是 `--out` 参数看起来生效了其实没有（本仓库在 run-all 的 -InvokeTimeoutMs 上踩过同一个坑）。
+    global OUT
+    OUT = out_path
     outdir = os.path.join(ROOT, "out")
     now = time.time()
     lst = lock_start()

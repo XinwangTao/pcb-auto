@@ -307,12 +307,32 @@ function Write-RevisionStamp([string]$dir) {
 $script:LockOwnerPid = $null
 $script:LockHeartbeatJob = $null
 
-# 把「当前这一刻」写回锁的 mtime，让陈旧判据看到「持有者还活着」。
-# 刻意只 touch mtime 而不重写内容：旧判据看 mtime、新模块看 heartbeat 字段，
-# 而 mtime 是两者都能吃到的最小公倍数。
+# 把「当前这一刻」写回锁：**mtime 与 heartbeat= 字段都要更新**。
+#
+# 为什么两样都要（这是踩过的坑）：第一版只 touch mtime，理由是「mtime 是新旧判据都能吃到的
+# 最小公倍数」。但 `core/eda-lock.mjs` 的 `assess()` 在**存在 heartbeat 字段时优先用它**
+# （15 分钟无心跳判卡死）。于是出现两个答案：
+#   - 跑满 15 分钟以上的 run-all：pwsh 侧看 mtime（新鲜）⇒ 活着；
+#     Node 侧看 heartbeat= 字段（停在创建那一刻）⇒ **判卡死**。
+# 实测证据：2026-12-07T22:56+08:00 起的 run-all（pid=36008）持有 5 分钟时，
+# `eda-lock status` 报「心跳 320s 前」，而那个进程明明活得好好的。
+# 同一个问题两个答案，是这类基础设施最常见的腐坏方式 —— 所以两样都写。
 function Set-LockHeartbeat {
   try {
-    if (Test-Path $LockFile) { (Get-Item $LockFile).LastWriteTime = Get-Date }
+    if (-not (Test-Path $LockFile)) { return }
+    $now = (Get-Date -Format o)
+    # 只替换 heartbeat= 那一行，**不动**其它字段（pid/start/design/label 都必须保持原样：
+    # 5 个消费方按 key=value 逐行解析，重写整份文件的风险远大于收益）。
+    $lines = @(Get-Content -LiteralPath $LockFile -ErrorAction Stop)
+    $found = $false
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+      if ($lines[$i] -like 'heartbeat=*') { $lines[$i] = "heartbeat=$now"; $found = $true; break }
+    }
+    if ($found) {
+      Set-Content -LiteralPath $LockFile -Value ($lines -join [Environment]::NewLine) -NoNewline -ErrorAction Stop
+    }
+    # mtime 也要刷：老判据（以及不接受 heartbeat 字段的消费方）只看它。
+    (Get-Item $LockFile).LastWriteTime = Get-Date
   } catch { }
 }
 
@@ -330,6 +350,16 @@ function Start-LockHeartbeat {
       while ($true) {
         try {
           if (-not (Test-Path $f)) { break }
+          # 与 Set-LockHeartbeat 同口径：字段 + mtime 两样都刷。
+          $now = (Get-Date -Format o)
+          $lines = @(Get-Content -LiteralPath $f -ErrorAction Stop)
+          $found = $false
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -like 'heartbeat=*') { $lines[$i] = "heartbeat=$now"; $found = $true; break }
+          }
+          if ($found) {
+            Set-Content -LiteralPath $f -Value ($lines -join [Environment]::NewLine) -NoNewline -ErrorAction Stop
+          }
           (Get-Item $f).LastWriteTime = Get-Date
         } catch { }
         Start-Sleep -Seconds 60

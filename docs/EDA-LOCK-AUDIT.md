@@ -85,11 +85,15 @@
 文件位置：**仓库根** `.pipeline.lock`。路径拼接点在本审计基线时有 **11 处**（`run-all.ps1:104`、`run-all.prev.ps1:28`、
 `run-overnight.ps1:26`、`run-overnight.prev.ps1:26`、`core/ops.mjs:285`、`out/_probe/fab-census.py:56`、`verify-delivery.ps1:450`、
 `test/runall-exitcode-gate.mjs:73`、`scripts/build-board.mjs:42`、`scripts/preflight.mjs:220`、`scripts/record-film-eda.ps1:199`），
-审计期间并行新增 `core/eda-lock.mjs:67`（第 12 处）—— 文件名/位置一改，这些要一起改。
+审计期间并行新增 `core/eda-lock.mjs:45 "export const LOCK_NAME"`（第 12 处）—— 文件名/位置一改，这些要一起改。
 格式：**多行 `key=value` 纯文本**，`run-all` 系写者只写 3 行：`pid=`、`start=`（ISO-8601，`Get-Date -Format o` 带 7 位小数）、`design=`。
 写者共 **3 处**（同一套 3 行格式）：`run-all.ps1:302-304`、`run-overnight.ps1:90-92`（清理期）、`run-all.prev.ps1:188-190`（旧副本）；
 审计期间新增的 `core/eda-lock.mjs` 会**追加** `heartbeat=`/`label=`/`host=`/`cmd=`/`expect_min=`/`took_over_from=`（只增不改既有键）。
 **`run-all` 持锁期间没有任何「刷新」写入** —— 这一点是下文 H2 的根。
+
+> **已修（审计之后）**：`run-all.ps1` 现在抢到锁就起心跳 job，每 60s 同时刷新
+> `heartbeat=` 字段与文件 mtime；判陈旧前会看到这份活动证据。
+> 改这段代码前先读 `AGENTS.md` 的「四条硬规则」，并跑 `node test/eda-lock-gate.mjs`。
 
 | 消费方 | 读哪些字段 | 读法 | 用途 | 改格式的后果 |
 |---|---|---|---|---|
@@ -137,7 +141,7 @@
 
 ### H2（高）锁无心跳 + 90 分钟陈旧阈值 ⇒ 长构建会被第二个 run-all 抢走（**推断**，按代码算术）
 - **洞**：锁只在创建时写一次；`LastWriteTime` 永不刷新；陈旧判据含 `>90 分钟`（`run-all.ps1:320-322`）。一次 `run-all` 的最坏时长按代码路径算：
-  4 档 `healPlans`（`run-all.ps1:864-901`）× 每档最多 3 次 invoke（首跑 `:1027`、重建后 `:1044`、会话失效后 `:1057`）× 单次 590s（`$InvokeTimeoutMs` 默认值，`run-all.ps1:22`；减去预算余量见 `:113`）= **≈118 分钟 > 90 分钟**；
+  4 档 `healPlans`（`run-all.ps1:1005-1042 "$healPlans = @("`）× 每档最多 3 次 invoke（首跑 `:1027`、重建后 `:1044`、会话失效后 `:1057`）× 单次 590s（`$InvokeTimeoutMs` 默认值，`run-all.ps1:22`；减去预算余量见 `:113`）= **≈118 分钟 > 90 分钟**；
   另有紧凑板框重跑（`:1426`）与离线闸门时间未计入。期间第二个 `run-all` 会判「陈旧」→ `Remove-Item`（`:325`）→ `CreateNew` 抢到 → 两条流水线同时驱动 EDA。
 - **触发**：任一设计走满 4 档且多次重建会话（重试作为失败路径存在，不是理论分支）。
 - **最小修法建议**：持锁期间起心跳刷新 mtime（每 60s `(Get-Item $LockFile).LastWriteTime = Get-Date`，或写独立 `heartbeat=` 字段）；

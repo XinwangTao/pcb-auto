@@ -319,11 +319,45 @@ if (opName === 'eda-lock') {
     }, 15000)
     hbTimer.unref?.()
 
-    const { spawnSync } = await import('node:child_process')
+    /*
+     * ⚠ 必须用**异步** spawn，不能用 spawnSync。
+     *
+     * 这是实测抓到的真 bug：第一版用 `spawnSync`，它会把 Node 的事件循环**整个阻塞**掉，
+     * 于是上面那个 `setInterval` 永远不会触发 —— heartbeat 停在启动那一刻。
+     * 实测证据（2026-12-07T22:57:13+08:00 起的 pid=38336，`cmd=node scripts\build-board.mjs`）：
+     * 进程活着，连续采样 heartbeat 三次都是同一个值，纹丝不动。
+     *
+     * 后果很致命：任何超过 15 分钟的 `eda-lock run` 会被 `assess()` 判成「心跳停 ⇒ 卡死」，
+     * 另一个会话就能合法接管 —— **又变成两个进程同时驱动 EDA**。
+     * 也就是说：一个用 spawnSync 实现的「安全包装」会比不用它更危险，
+     * 因为它让锁看起来在工作，实际只在启动瞬间是真的。
+     *
+     * 异步 spawn 让事件循环保持可用，定时器才会真跑。
+     */
+    const { spawn } = await import('node:child_process')
     let code = 2
     try {
-      const r = spawnSync(cmdv[0], cmdv.slice(1), { stdio: 'inherit', shell: process.platform === 'win32' })
-      code = r.status == null ? 2 : r.status
+      code = await new Promise((resolve) => {
+        const child = spawn(cmdv[0], cmdv.slice(1), {
+          stdio: 'inherit',
+          shell: process.platform === 'win32',
+        })
+        // 让 Ctrl+C 直接传给子进程，而不是先杀掉本包装进程（否则子进程成孤儿继续驱动 EDA）
+        const fwd = (sig) => { try { child.kill(sig) } catch { /* 子进程可能已退出 */ } }
+        process.on('SIGINT', () => fwd('SIGINT'))
+        process.on('SIGTERM', () => fwd('SIGTERM'))
+        child.on('error', (e) => {
+          console.error(`✗ 启动命令失败：${e && e.message}`)
+          resolve(2)
+        })
+        child.on('exit', (c, sig) => {
+          if (c != null) return resolve(c)
+          // 被信号杀掉：这不是「命令失败」（1），也不是「跑不起来」（2）…
+          // 但它确实没正常结束。按「没量成」归 2，并在 stderr 说清原因。
+          console.error(`✗ 命令被信号中断（${sig}）—— 未正常结束`)
+          resolve(2)
+        })
+      })
     } finally {
       clearInterval(hbTimer)
       const rel = release({ root: ROOT })

@@ -170,16 +170,43 @@ console.log('\n=== EDA 锁（core/eda-lock.mjs）自证 ===\n')
   const livePid = process.ppid || process.pid
   writeLockFile(root, {
     pid: livePid,
-    start: new Date().toISOString(),
+    start: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
     design: 'designs/hung.json',
     // 心跳 20 分钟前（> DEFAULT_HUNG_MS 15 分钟）
     heartbeat: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
   })
-  check('★ 心跳停 20 分钟（pid 仍活着）→ 判陈旧', m.assess(root).state === 'stale', m.assess(root).reason)
+  /*
+   * **还要把 mtime 也做旧**。这是第二个版本才修对的：`assess()` 现在把「mtime 新鲜」
+   * 也当作活动证据（纵深防御，防止别的实现只刷 mtime 就被误判卡死）。
+   * 而「真的卡死」的定义就是：**没有任何东西在碰这个文件** ⇒ 字段和 mtime 都旧。
+   * 只写旧字段、mtime 却是刚才 ⇒ 那是「有人在 touch 它」，本来就该判活的。
+   * 测试夹具必须建模它声称要测的那个现实，否则测的是别的东西。
+   */
+  const lockFile = join(root, '.pipeline.lock')
+  const old = new Date(Date.now() - 20 * 60 * 1000)
+  utimesSync(lockFile, old, old)
+
+  check('★ 心跳停 20 分钟（pid 仍活着、mtime 也旧）→ 判陈旧', m.assess(root).state === 'stale', m.assess(root).reason)
   check('★ 理由里点明「心跳」而不是笼统的「过期」', /心跳/.test(m.assess(root).reason), m.assess(root).reason)
   // 且真的能接管
   const r = await m.acquire({ root, label: 'taker-hung', waitMs: 500, pollMs: 20 })
   check('★ 卡死（心跳停）的锁 → 能接管', r.ok === true, r.reason)
+}
+
+// ── 7b. 纵深防御：heartbeat 字段旧但 mtime 新鲜 → 判活的 ─────────────
+{
+  const root = newRoot()
+  const livePid = process.ppid || process.pid
+  writeLockFile(root, {
+    pid: livePid,
+    start: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
+    design: 'designs/mtime-fresh.json',
+    heartbeat: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+  })
+  // 刻意**不动** mtime（就是刚才写的）⇒ 文件正被触碰，是活动证据
+  const a = m.assess(root)
+  check('★ 字段旧但 mtime 新鲜 → 判活的（纵深防御：别把在跑的构建判死）', a.state === 'live', a.reason)
+  check('★ 且理由说明了这是「按活动证据」而非无声放行', /活动证据/.test(a.reason), a.reason)
 }
 
 // ── 8. 活锁 + 新鲜心跳 → 必须判 live（不能为了好接管就乱判陈旧）────
@@ -239,6 +266,21 @@ console.log('\n=== EDA 锁（core/eda-lock.mjs）自证 ===\n')
   check('对真实仓库 status 不崩（可能正有人跑）', s1 && typeof s1.text === 'string' && s1.text.length > 0)
   check('status 是只读的：锁内容没被改', JSON.stringify(before && before.raw) === JSON.stringify(after && after.raw))
   check('两次 status 结论一致（无随机性）', s1.state === s2.state)
+}
+
+// ── 12. 可重入令牌：抢到锁必须广播，放锁必须撤掉 ──────────────────
+{
+  const root = newRoot()
+  delete process.env[m.TOKEN_ENV]
+  const r = await m.acquire({ root, label: 'token' })
+  check('抢到锁 → 设置可重入令牌（子孙进程靠它避免自我死锁）',
+    process.env[m.TOKEN_ENV] === String(process.pid),
+    `${m.TOKEN_ENV}=${process.env[m.TOKEN_ENV]}（期望 ${process.pid}）`)
+  const rel = m.release({ root })
+  check('放锁 → 撤掉令牌（否则子进程会以为祖父还持锁而跳过抢锁）',
+    process.env[m.TOKEN_ENV] === undefined,
+    `${m.TOKEN_ENV}=${process.env[m.TOKEN_ENV]}`)
+  check('放锁真的成功', rel.released === true, rel.reason)
 }
 
 console.log('')

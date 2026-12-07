@@ -232,3 +232,8 @@ desktop.ini
 
 # 发布打包产物（tools/pack-release.mjs 生成，可重打）
 /dist/
+
+# 一次性的普查测量结果（不属于发布证据）。
+# 已发布的冻结快照是 out/_probe/fab-census.json —— 它必须**入库**，
+# 所以不能用 /out/* 之外的宽规则把它一起忽略掉。
+/out/fab-census.last.json
