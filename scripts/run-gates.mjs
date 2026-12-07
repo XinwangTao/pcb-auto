@@ -131,6 +131,12 @@ const GATES = [
   // 而错的量具不报错，只给出一个看起来合理的数字。
   // 含实测复现层：能精确复现 core/place-audit.mjs 的 mstLengthMm（差 0.0000mm）。
   ['test/place-mst.test.mjs'],
+  // 槽禁布区遥测：pipeline3.js 7.4 承诺「必须记 found/created/…，不许写一句
+  // 『已加禁布区』就算完」。它记了，但 239/239 产物都是 created=0 —— 那段代码
+  // 在整个语料上**一次都没成功创建过禁布区**，而没人读这个数。
+  // 这是 esp32-usbc 不可下单的唯一阻断（Clearance Error | Slot Region to Track）的根因。
+  // 本闸门只读 _log.json 遥测，不跑 EDA（毫秒级）。
+  ['test/slot-keepout-telemetry.mjs'],
 ];
 
 const argv = process.argv.slice(2);

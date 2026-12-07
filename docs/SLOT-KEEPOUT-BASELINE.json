@@ -1,0 +1,154 @@
+{
+  "_doc": [
+    "「板上有槽孔，但一个禁布区都没建」的设计 —— 已知缺陷的记账本，不是免罪符。",
+    "test/slot-keepout-telemetry.mjs 对本文件里的设计打印豁免；不在本文件里的一律退 1。",
+    "",
+    "共同根因（读 pipeline3.js 确认，不是猜）：7.4 节「把板上的槽罩成禁布区」只找",
+    "MULTI 层填充 eda.pcb_PrimitiveFill.getAllPrimitiveId(12)；而这些板的槽是",
+    "焊盘级 SLOT 孔（holeTypes.SLOT=4，USB-C 的两对槽形脚），不是填充。",
+    "于是 found=0（对填充是对的，对板上的槽是错的），禁布区从未罩住真正的槽位置。",
+    "",
+    "为什么这个闸门存在：pipeline3.js 确实按承诺记了 found/created/censusEmpty，",
+    "239/239 产物都带着「我没找到槽」的记录，然后继续交付 —— 记录被无视，等于没记录。",
+    "",
+    "规矩：pipeline3.js 的 7.4 修好之后，本文件的条目要随之删除。",
+    "闸门发现「声明过但已有 created>0」会提示缩小基线。"
+  ],
+  "asOf": "2026-12-07T22:16:00+08:00",
+  "measuredOver": "out/ 下带 slotKeepout 遥测的 239 个产物目录（该集合会随 out/ 清理与在飞构建而变）",
+  "globalReading": {
+    "productsWithSlotHoles": 101,
+    "productsWithKeepoutCreated": 0,
+    "note": "禁布区 created > 0 的产物数是 0 —— 整条 keepout 路径是死的，不是个别板运气不好。"
+  },
+  "knownBroken": [
+    {
+      "design": "AIGLASS_HeadEnd_PWR_V0",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 1,
+      "productsWithDrcSlotViolation": 0,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "AI_ESP32_C3_最小系统_13pc12u",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 4,
+      "productsWithDrcSlotViolation": 3,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "AI_ESP32_C3_最小系统_15pl29e",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 1,
+      "productsWithDrcSlotViolation": 0,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "AI_USB_C_入口板_8pvva6",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 3,
+      "productsWithDrcSlotViolation": 2,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "ESP32S3_Wireless_Mic",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 2,
+      "productsWithDrcSlotViolation": 1,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "ESP32S3_Wireless_Mic_V2",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 2,
+      "productsWithDrcSlotViolation": 0,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "ESP32S3_Wireless_Mic_V3",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 4,
+      "productsWithDrcSlotViolation": 4,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "ESP32S3_Wireless_Mic_V4",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 2,
+      "productsWithDrcSlotViolation": 2,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "ESP32S3_Wireless_Mic_V5",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 70,
+      "productsWithDrcSlotViolation": 18,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "ESP32S3_Wireless_Mic_V6a",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 1,
+      "productsWithDrcSlotViolation": 1,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "ESP32S3_Wireless_Mic_V6a_V4",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 5,
+      "productsWithDrcSlotViolation": 1,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "REAL_003837",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 1,
+      "productsWithDrcSlotViolation": 0,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "REAL_010125",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 1,
+      "productsWithDrcSlotViolation": 0,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "REAL_100737",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 1,
+      "productsWithDrcSlotViolation": 0,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "REAL_143856",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 1,
+      "productsWithDrcSlotViolation": 1,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    },
+    {
+      "design": "USBC_Power_ESD",
+      "modules": "4 个 SLOT 孔（焊盘级）",
+      "productsSeen": 2,
+      "productsWithDrcSlotViolation": 1,
+      "why": "slotKeepout 只查 MULTI 层填充（PrimitiveFill layer 12），而这批板的槽是焊盘级 SLOT 孔（USB-C 槽形脚），不是填充 ⇒ found=0 ⇒ 一个禁布区都没建。布线器不知道槽在哪，走线画到槽旁 ⇒ Clearance Error | Slot Region to Track。",
+      "trackedIn": "docs/FAILURES.md 十三节（槽禁布区从未生效）；修点在 scripts/pipeline3.js 的 7.4（该文件由另一会话持有写权）"
+    }
+  ]
+}
