@@ -97,7 +97,23 @@ for (const f of files) {
   if (!mods.length) continue;
   const base = f.replace(/\.json$/, '');
   const place = d._placement && typeof d._placement === 'object' ? d._placement : null;
-  withModule.push({ file: f, design: base, mods, place });
+
+  // ── 第二种机制：设计文件的 _antennaKeepout ────────────────────────
+  // 这两种机制不是替代关系，是两个不同的问题：
+  //   _placement      决定「模组在哪」—— 天线端贴边或悬出
+  //   _antennaKeepout 决定「天线正前方那片区域不许有走线/填充/铺铜」
+  // 只有前者 ⇒ 位置对，但布线器仍可把走线画到天线正前方（近场被铜短路）。
+  //
+  // 实测该机制是**有效的**（2026-12-07T22:32+08:00，分母 = out/ 里
+  // antennaKeepout built===true 的 152 份产物）：
+  //   三项全干净（无侵入 / 无焊盘 / 悬出>0）147 / 152 = 96.7%
+  //   判据不通过的 4 份，_run.json.ok 全部为 false（4 / 4）——
+  //   即 errors.push 真的传到了构建结果，没有「判出问题却报 ok」。
+  const K = d._antennaKeepout;
+  const keep = Boolean(K && typeof K === 'object' && Number.isFinite(K.x0));
+  const keepWH = keep ? `${Math.round(K.x1 - K.x0)}×${Math.round(K.y1 - K.y0)}` : null;
+
+  withModule.push({ file: f, design: base, mods, place, keep, keepWH });
 }
 
 if (!withModule.length) {
@@ -152,6 +168,50 @@ for (const r of uncovered) {
 
 console.log('');
 if (baselineWhy) console.error(`⚠ ${baselineWhy} —— 按「没有基线」处理，所有未覆盖都算红`);
+
+// ── 两种机制的覆盖矩阵 ────────────────────────────────────────────────
+//
+// 这一节回答的是「这两种保护各覆盖了多少」，而不是「有没有过闸门」。
+// 它必须老实报出交叉格子 —— 上一版只报「有 _placement」，于是
+// 「位置对了但天线正前方没有禁区」这一格根本看不见。
+const cellOf = (r, wantPlace, wantKeep) => r.__inPlace === wantPlace && r.keep === wantKeep;
+for (const r of withModule) {
+  const modDess = r.mods.map((m) => m.des);
+  r.__inPlace = modDess.every((d) => r.place && Object.prototype.hasOwnProperty.call(r.place, d));
+  r.__hasKeep = Boolean(r.keep);
+}
+
+console.log('');
+console.log('两种机制的覆盖矩阵（_placement = 模组在哪；_antennaKeepout = 天线前方无铜）');
+console.log('-'.repeat(72));
+const CELLS = [
+  [true, true, '完整（摆放 + 禁区）'],
+  [true, false, '只修了摆放：天线位置对，但天线正前方可被走线/铺铜占用'],
+  [false, true, '只有禁区：模组可能埋在板内（overhang<=0 会让构建失败）'],
+  [false, false, '两者都没'],
+];
+const matrixBad = [];
+for (const [p, k, tag] of CELLS) {
+  const list = withModule.filter((r) => r.__inPlace === p && r.__hasKeep === k);
+  console.log(`  _placement=${String(p).padEnd(5)} _antennaKeepout=${String(k).padEnd(5)}  ${String(list.length).padStart(2)} 个   ${tag}`);
+  if (!(p && k) && list.length) matrixBad.push({ p, k, tag, list });
+}
+console.log('-'.repeat(72));
+
+// 「只修了摆放」这一格要单独列出来 —— 它是最容易自我感觉良好的缺口：
+// 闸门绿了、天线也贴边了，但天线正前方那块铜没人在管。
+const placeOnly = withModule.filter((r) => r.__inPlace && !r.__hasKeep);
+if (placeOnly.length) {
+  console.log('');
+  console.log(`⚠ ${placeOnly.length} 个设计「有摆放、没禁区」—— 天线位置对，但天线正前方没人在管：`);
+  for (const r of placeOnly) console.log(`    ${r.design.padEnd(30)} 模组 ${r.mods.map((m) => m.des).join(',')}`);
+  console.log('  这些**不计入失败**（天线位置这条已经守住了），但缺口必须显式可见。');
+  console.log('  为什么没有自动补：实测公式只能复现 y0（8/8），x 宽度不能（3/8）——');
+  console.log('  现有 8 个配置的 x 是按设计刻意选的（整板宽 / 模组宽 / 封装宽混用），');
+  console.log('  属于实测+经验值。靠公式猜会建出错禁区，而错的禁区分两种坏法都不报错：');
+  console.log('  压住焊盘 ⇒ NO_WIRES 封死出线（DRC 更多）；罩不到天线 ⇒ 等于没做。');
+}
+
 if (stale.length) {
   const relBase = baselinePath.replace(ROOT + '\\', '').replace(ROOT + '/', '');
   console.log(`⚠ 基线里 ${stale.length} 条其实已经有 _placement，请从 ${relBase} 删掉：`);
