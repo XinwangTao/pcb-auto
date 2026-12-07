@@ -136,13 +136,19 @@ $censusProbe = Join-Path $Root 'out\_probe\fab-census.py'
 # 不做这个判断，就会把一份旧数据当成「本次普查口径」打印出来 ——
 # 全新克隆里那是一条「56 个目录 / 53 可打样」，描述的是作者的机器。
 # （`core/ops.mjs` 的 census 早就这么判了，这里是同一个病的第四处。）
-$censusJson = Join-Path $Root 'out\_probe\fab-census.json'
+# 两个角色必须分开，别混成一个路径（混过一次，代价是每次 verify 都报假 NOSAMPLE）：
+#   $censusJson = **本次测量**的落点。新鲜度与读数都看它。census 默认写这里。
+#   $censusSnap = **入库证据**（随仓库发布的冻结快照）。本次测量不许覆盖它，
+#                 它只在「为什么没测到」的解释里被引用。
+$censusJson = Join-Path $Root 'out\fab-census.last.json'
+$censusSnap = Join-Path $Root 'out\_probe\fab-census.json'
 $censusBefore = if (Test-Path $censusJson) { (Get-Item $censusJson).LastWriteTimeUtc } else { $null }
 if ($SkipCensus) {
     Add-Result 'fab-census' 'SKIP' '按 -SkipCensus 跳过，沿用上一次的 JSON'
 }
 elseif (Test-Path $censusProbe) {
-    $null = Invoke-Step 'fab-census' $Python @($censusProbe) ''
+    # 显式给 --out：不依赖量具默认值。默认值改了不该让交付闸门静默失准。
+    $null = Invoke-Step 'fab-census' $Python @($censusProbe, '--out', 'out/fab-census.last.json') ''
 }
 else {
     Add-Result 'fab-census' 'FAIL' '缺少 out\_probe\fab-census.py'
@@ -155,7 +161,10 @@ $localRunDirs = @(Get-ChildItem (Join-Path $Root 'out') -Directory -ErrorAction 
     Where-Object { Test-Path (Join-Path $_.FullName '_run.json') }).Count
 if ((Test-Path $censusJson) -and (-not $censusFresh) -and (-not $SkipCensus)) {
     # 读到的是磁盘上的旧报告，而且不是作者主动跳过的 —— 它可能描述别人的机器。
-    $cj0 = Get-Content $censusJson -Raw | ConvertFrom-Json
+    # 这里要引用的是**入库证据**（那份描述作者机器的冻结快照），
+    # 不是一份过期的「本次测量」——后者没读出数来，它自己就是问题本身。
+    $refPath = if (Test-Path $censusSnap) { $censusSnap } else { $censusJson }
+    $cj0 = Get-Content $refPath -Raw | ConvertFrom-Json
     $snapN = $cj0.all.n
     $snapAt = if ($cj0.measured_at) { $cj0.measured_at } else { '未知时刻' }
     if ($localRunDirs -eq 0) {
@@ -169,7 +178,7 @@ if ((Test-Path $censusJson) -and (-not $censusFresh) -and (-not $SkipCensus)) {
 elseif (Test-Path $censusJson) {
     $cj = Get-Content $censusJson -Raw | ConvertFrom-Json
     $inflight = @($cj.in_flight).Count
-    $suffix = if ($SkipCensus) { '（按 -SkipCensus 未重跑，沿用已有 JSON）' } else { '' }
+    $suffix = if ($SkipCensus) { '（按 -SkipCensus 未重跑，沿用上一次测量 out/fab-census.last.json）' } else { '' }
     Add-Result '普查口径' 'INFO' ("{0} 个目录：可打样 {1}，有阻断 {2}，解析错 {3}；因在飞跳过 {4} 个（settle {5}s）{6}" -f `
         $cj.all.n, $cj.all.fab_ok, $cj.all.fab_blocked, $cj.all.fab_error, $inflight, $cj.settle_s, $suffix)
     # 阻断项必须是「真出框」一类，不能是解析器自己造的假阻断

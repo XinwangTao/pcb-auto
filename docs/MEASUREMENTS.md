@@ -147,5 +147,14 @@ v1.3.0 起，这些页面**已经改成引用本页**，不再各存一份数值
 
 ## 跑之前知道副作用
 
-`census` 会重写 `out/_probe/fab-census.json`；`verify-delivery.ps1` 会重写 `out/_probe/` 下的已发布证据。
-只想看数字、不想改证据时，读现值（[快照文件](../out/_probe/fab-census.json) 的 `measured_at`）而不是重跑。
+**`census` 现在只写 `out/fab-census.last.json`（一次测量，不入库），不会碰入库的发布证据。**
+（2026-12-08 之前不是这样：那时每次普查都覆盖 `out/_probe/fab-census.json`，
+于是同一份没改过的文档在 28 分钟内给出四个相反结论。见 `docs/cli/README.md` 的 `census publish`。）
+
+要让新读数成为证据，必须显式 `node cli/pcb.mjs census publish`；
+它会把测量校验一遍（样本数 / as-of 时区 / 无超时 / 明细条数一致 / 有复算命令），
+不过就拒绝发布，不会把「没量成」盖上发布戳。
+
+想核对某份证据是不是原来那份，用 `node cli/pcb.mjs census verify-published`：
+它重算 `measurement_id`（测量内容的哈希，不含 `published_at`/`measurement_id` 两个戳记字段）
+并与文件里的值比对。**不需要信任发布者。**

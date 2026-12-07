@@ -121,6 +121,30 @@ check('★ 且那次显式写也没有动证据快照', sha(SNAPSHOT) === before
 
 if (existsSync(probeOut)) { try { unlinkSync(probeOut) } catch { /* 尽力清理 */ } }
 
+// ── 发布戳记：证据必须能自证「这份内容就是当初发布的那份」────────────
+/*
+ * 只防「被普查覆盖」还不够：还要能证明**现在读到的内容**就是当初发布的内容。
+ * 否则一次手工编辑（改个数字、删几行）留下的证据看起来仍然「有效」——
+ * 而它已经没有出处了。
+ *
+ * 判据是**可重算**的：measurement_id = 测量内容的哈希（不含两个戳记字段），
+ * 任何人拿到快照都能自己重算核对，不必信任发布者。
+ */
+{
+  const { verifyPublished, measurementId } = await import('../core/census-publish.mjs')
+  const v = verifyPublished({ root: ROOT })
+  check('★ 入库证据含戳记且 measurement_id 可重算核对', v.ok === true, v.reason)
+  check('★ 证据里的样本数与 all.n 一致', v.ok && Number.isFinite(v.n) && v.n > 0, `n=${v.n}`)
+
+  // 反向：内容被改一个字，id 必须对不上（证明 id 真的绑在内容上，不是摆设）
+  const raw = JSON.parse(readFileSync(SNAPSHOT, 'utf8'))
+  const tampered = JSON.parse(JSON.stringify(raw))
+  if (tampered.all && typeof tampered.all.n === 'number') tampered.all.n = tampered.all.n + 1
+  const idOfTampered = measurementId(tampered)
+  check('★ 改一个数字之后 id 会变（证明 id 绑在内容上）', idOfTampered !== raw.measurement_id,
+    `改 n 之后仍算出同一个 id ${idOfTampered} —— 这个戳记没绑在内容上，等于没盖`)
+}
+
 console.log('')
 if (!censusRan) console.log('  注：普查没有真的跑起来，行为层结论仅供参考')
 if (fails) {

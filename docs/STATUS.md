@@ -38,6 +38,44 @@ Pro 4.1.111，本次读数未核验安装版本）·
 | `compact-fit`（布局前缩板框） | limited | `run-all.ps1` 的 compact-fit 分支；[README](../README.md) 的板框面积优化一节记录 d6 实测 7,545,600 → 3,439,260 mil²（省 54 %） | 只在首轮通过且填充率 < 0.5 时触发；紧凑版须再通过校验才替换正式产物 |
 | Skill 包 / llms.txt 入口 | verified | [Agent 入口](AGENT-ENTRY.md) 的 B 检查（`SKILL.md` 有 name + description）与 C 检查（`llms.txt` 含 Operations 段）均退出 0，2026-12-05 | 只证明入口存在，不证明内容正确 |
 
+## EDA 互斥：每个入口的实际状态（2026-12-08 逐文件核对）
+
+EDA 专业版是**单客户端**程序：两个进程同时驱动它 → 导出挂死 + EDA 未响应
+（仓库里记过「一夜 28 个 lceda-pro 进程把端点打挂」）。所以「谁能驱动 EDA」必须是一份明确的名单，
+不能靠「大家记得用锁」。
+
+下表是**逐文件读代码**的结果，不是从文档推断的。判据：文件里有没有真的 acquire/hold，
+以及**持有期间会不会刷新心跳**（没有心跳的锁，超过陈旧阈值就等于没锁）。
+
+| 入口 | 能驱动 EDA | 持锁 | 备注 |
+|---|---|---|---|
+| `run-all.ps1` | 是（invoke + 起会话） | **是** | 心跳 60s、原子接管、所有权放锁、令牌可重入。`test/eda-lock-gate.mjs` 5/5 反向证明 |
+| `scripts/run.ps1` | 是（可送**任意脚本**进 EDA） | **是** | 最危险的一条。默认必须持锁；`-NoLock` 只给「已在锁内」的调用方，且会留 Warning |
+| `scripts/eda-parts.mjs` | 是（缓存未命中就打 CLI） | **是** | `isMain` 分支整段包在 `acquire`/`release` 里 |
+| `scripts/build-board.mjs` | 否（自己不 invoke） | 不抢，但**认令牌** | 靠等 `.pipeline.lock`；带令牌时判「祖先已持锁」立刻放行（否则白等 900 秒） |
+| `cli/pcb.mjs`（`eda-lock` 子命令） | 否 | 不适用 | 薄壳，转发 `core/eda-lock.mjs` |
+| `core/ops.mjs` `build` / `build-board` | 间接（spawn 的是 run-all / build-board） | 不自己抢 | 锁在被 spawn 的下游；`build` 另有信号量控制并发数（不是 EDA 锁） |
+| MCP `pcb_build` | 间接 | 同上 | 走 `core/ops.mjs`，无独立路径 |
+| `run-overnight.ps1` | 否（调 run-all） | 有自己的取锁实现 | **未合并**：它的陈旧判据缺「mtime 90 分钟」那一条，与权威实现不逐字一致 |
+| `scripts/verify-drc.js` | **是**（不带 session 时 CLI 自开） | **否** | 由 `run-all` 在锁内调用。直调前自己套 `eda-lock run` |
+| `scripts/audit-run.ps1` / `d7d8-*.ps1` / `record-*.ps1` | **是** | **否** | 同上：手工诊断入口，直调前自己套 `eda-lock run` |
+| `out/film-eda/**` 下 12 个 `run-*.ps1` | **是** | **否** | 同上。它们在 `out/` 里，会被自动清理滚动 |
+
+**诚实的结论：锁仍然是 opt-in。** 上表里标「否」的那些入口**没有**改造成持锁 ——
+改它们要处理与 `run-all` 的可重入，否则会自我死锁（已实测踩过：白等 900 秒，
+而报错是「别的会话在跑同一仓库」这句看起来完全合理的话）。
+完整判定表（28 个文件、35 行）在 [EDA-LOCK-AUDIT.md](EDA-LOCK-AUDIT.md)。
+
+**要驱动 EDA 就跑在锁内，不要自己判：**
+
+```powershell
+node cli/pcb.mjs eda-lock status          # 谁在跑、多久了、在做什么
+node cli/pcb.mjs eda-lock run --label <你是谁> -- <你的命令>
+```
+
+`run` 是推荐形态（语义同 `flock`）：把「抢锁 → 跑命令 → 每 15s 心跳 → finally 放锁」
+收在**一个存活的进程**里。已实测两个进程并发时第二个会等、锁可读出 `label`/`pid`/`心跳`。
+
 ## 已知限制（不是 issue 列表）
 
 本仓库对外 issue 区当前 **0 个 open issue**（2026-12-05 记录），所以这一节不列 issue 链接，

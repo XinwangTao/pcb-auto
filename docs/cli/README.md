@@ -90,9 +90,49 @@ MCP 工具名是同名加 `pcb_` 前缀。**本页只记最终形态**，能力�
 |---|---|---|
 | `--settle` | 否 | 目录要静默多少秒才算沉淀，默认 180 |
 
+**输出落点：`out/fab-census.last.json`（一次测量，不入库，随便覆盖）。**
+它**不会**碰入库的发布证据 `out/_probe/fab-census.json` —— 那是随仓库发布的冻结测量，
+也是 `docs/MEASUREMENTS.md` / `README.md` 等入口的唯一数字真源。
+
+为什么必须分开：2026-12-07 夜，同一份一个字都没改的文档在 28 分钟内给出四个相反结论
+（21:07 PASS → 21:16 FAIL → 21:41 PASS → 23:1x FAIL），因为每次普查都覆盖了那份证据。
+红的不是「内容错了」，是「量的时候对象在动」。
+
 退出码：`0` 普查跑完（`dirs: 0` 是**没有样本**，不是全部通过）/ `1` 保留不用（普查不产生「结论为否」）/ `2` 没能测（缺 Python、量具超时或退出非 0）。
 示例：`node cli/pcb.mjs census --settle 180`
 失败时先看什么：`source`（`live` 还是 `snapshot`）与 `refreshed`；缺 Python 时按 `nextAction` 设 `PCB_AUTO_PYTHON`。
+
+## `census publish`
+
+用法：`node cli/pcb.mjs census publish [--from <路径>] [--dry-run]`
+
+把一次测量提升为**已发布的证据**。这是一次**显式动作**，不是普查的副作用。
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `--from` | 否 | 要发布的测量，默认 `out/fab-census.last.json`。迁移旧快照时传 `out/_probe/fab-census.json` 就地补戳记 |
+| `--dry-run` | 否 | 只预演校验与 id，不写盘 |
+
+发布前会校验测量是否**完整到可以当证据**，任一项不过就拒绝发布（退 2）：
+样本数 `n > 0`、`measured_at` 是带时区的 ISO-8601、`dirs_timed_out == 0`、
+`rows` 条数与 `all.n` 一致、有 `reproduce` 复算命令。
+**宁可没有新证据，也不要把「没量成」盖上发布戳** —— 盖上之后下游 8 个入口会当权威引用，
+而且没有任何迹象表明它不完整。
+
+发布时写入两个戳记：`published_at`（时刻）与 `measurement_id`
+（**测量内容的哈希，不含这两个字段**）。id 可被任何人重算核对，所以不需要信任发布者。
+
+退出码：`0` 已发布 / `2` 拒绝发布或写盘失败（测量不完整不是「结论为否」，是没量成）。
+
+## `census verify-published`
+
+用法：`node cli/pcb.mjs census verify-published [--from <路径>]`
+
+重算 `measurement_id` 并与证据文件里的戳记比对。**这是「不认自述」的落点**：
+不信任发布者时跑一次就够了。内容被改一个字而戳记没更新，会立刻被抓住。
+
+退出码：`0` 可核对 / `1` 核对不上（证据的内容与戳记矛盾 —— 这是**发现了失败**，不是没量成）。
+示例：`node cli/pcb.mjs census verify-published --human`
 
 ## `verify`
 

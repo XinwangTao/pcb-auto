@@ -24,20 +24,6 @@
     "fab_error": 0
   },
   "by_batch": {
-    "(无)": {
-      "all": {
-        "n": 6,
-        "fab_ok": 5,
-        "fab_blocked": 1,
-        "fab_error": 0
-      },
-      "self_ok_true": {
-        "n": 5,
-        "fab_ok": 5,
-        "fab_blocked": 0,
-        "fab_error": 0
-      }
-    },
     "20261125": {
       "all": {
         "n": 7,
@@ -163,10 +149,24 @@
         "fab_blocked": 0,
         "fab_error": 0
       }
+    },
+    "(无)": {
+      "all": {
+        "n": 6,
+        "fab_ok": 5,
+        "fab_blocked": 1,
+        "fab_error": 0
+      },
+      "self_ok_true": {
+        "n": 5,
+        "fab_ok": 5,
+        "fab_blocked": 0,
+        "fab_error": 0
+      }
     }
   },
   "settle_s": 180,
-  "timeout_s": 120.0,
+  "timeout_s": 120,
   "dirs_timed_out": 0,
   "errors": [],
   "in_flight": [],
@@ -289,7 +289,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-06T20:11:07",
-      "age_s": 81538.0
+      "age_s": 81538
     },
     {
       "dir": "AI_ESP32_C3_最小系统_15pganm-20261206-125616",
@@ -545,7 +545,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:28:49",
-      "age_s": 987676.0
+      "age_s": 987676
     },
     {
       "dir": "AI_RP2040_系统_15pqy38-20261126-082852",
@@ -611,7 +611,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-07T15:41:55",
-      "age_s": 11290.0
+      "age_s": 11290
     },
     {
       "dir": "AI_传感器___LDO_10pus72-20261126-080459",
@@ -925,7 +925,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:01:41",
-      "age_s": 992904.0
+      "age_s": 992904
     },
     {
       "dir": "AI_传感器模块_7pfcbz-20261126-075846",
@@ -1156,7 +1156,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:02:31",
-      "age_s": 992854.0
+      "age_s": 992854
     },
     {
       "dir": "AI_纯分立_19pl4cd-20261126-041030",
@@ -1212,7 +1212,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T07:44:00",
-      "age_s": 990365.0
+      "age_s": 990365
     },
     {
       "dir": "AI_纯分立_6p7j98-20261126-044729",
@@ -1310,7 +1310,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T08:04:56",
-      "age_s": 989109.0
+      "age_s": 989109
     },
     {
       "dir": "AI_闭环步进驱动板_50pafnc-20261205-160458",
@@ -1711,7 +1711,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-06T10:47:07",
-      "age_s": 115378.0
+      "age_s": 115378
     },
     {
       "dir": "AI_闭环步进驱动板_58pha76-20261206-104853",
@@ -1968,7 +1968,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-06T21:11:17",
-      "age_s": 77928.0
+      "age_s": 77928
     },
     {
       "dir": "AI_闭环步进驱动板_58pha76-20261206-211142",
@@ -2038,7 +2038,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-07T00:28:12",
-      "age_s": 66113.0
+      "age_s": 66113
     },
     {
       "dir": "AI_闭环步进驱动板_58pha76-20261207-002819",
@@ -2169,7 +2169,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-07T07:24:14",
-      "age_s": 41151.0
+      "age_s": 41151
     },
     {
       "dir": "AI_闭环步进驱动板_58pha76-20261207-072424",
@@ -2846,7 +2846,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-26T23:17:50",
-      "age_s": 934335.0
+      "age_s": 934335
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261126-231945",
@@ -2964,7 +2964,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-29T23:38:30",
-      "age_s": 673895.0
+      "age_s": 673895
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261129-234122",
@@ -3011,7 +3011,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T09:53:57",
-      "age_s": 636968.0
+      "age_s": 636968
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-161630",
@@ -3072,7 +3072,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T17:16:19",
-      "age_s": 610426.0
+      "age_s": 610426
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-172653",
@@ -3147,7 +3147,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-11-30T18:30:27",
-      "age_s": 605978.0
+      "age_s": 605978
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261130-184000",
@@ -3503,7 +3503,7 @@
       "timed_out": false,
       "error_reason": null,
       "newest_mtime": "2026-12-01T12:48:16",
-      "age_s": 540109.0
+      "age_s": 540109
     },
     {
       "dir": "ESP32S3_Wireless_Mic_V5-20261201-125320",
@@ -4153,5 +4153,7 @@
       "newest_mtime": "2026-11-26T06:56:11",
       "age_s": 993234.1
     }
-  ]
+  ],
+  "published_at": "2026-12-07T16:29:22.955Z",
+  "measurement_id": "679AE7FFA4D5"
 }

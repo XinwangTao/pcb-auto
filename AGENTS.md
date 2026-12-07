@@ -125,19 +125,22 @@ node cli/pcb.mjs eda-lock run --label <你是谁> -- pwsh -NoProfile -File .\run
 
 这四条由 `test/eda-lock-gate.mjs` 逐条钉住，**已反向证明**：删掉任一条，闸门变红（5/5）。
 
-### 仍然绕开锁的入口（`docs/EDA-LOCK-AUDIT.md` 有完整判定表）
+### 哪些入口持锁、哪些仍在绕开（逐条状态见 `docs/STATUS.md`）
 
-锁目前是 **opt-in**：只有 `run-all.ps1` 这条路径真正持有它。审计确认还有 13 个入口
-能直接 `lceda-pro invoke` 而不持锁（`scripts/run.ps1`、`scripts/verify-drc.js`、
-`scripts/eda-parts.mjs`、`scripts/audit-run.ps1`、`scripts/d7d8-*.ps1`、
-`scripts/record-*.ps1`、`out/film-eda/**` 下 12 个 `run-*.ps1` 等）。
+锁目前仍是 **opt-in**。**已持锁**：`run-all.ps1`、`scripts/run.ps1`（最危险那条：
+能把任意脚本送进 EDA）、`scripts/eda-parts.mjs`。公共件是 `scripts/eda-lock.ps1`
+（点源使用，可重入，判据与 `core/eda-lock.mjs` / `run-all.ps1` 同一套）。
+
+**仍在绕开、没有改造的 11 个**：`scripts/verify-drc.js`、`scripts/audit-run.ps1`、
+`scripts/d7d8-*.ps1`、`scripts/record-*.ps1`、`out/film-eda/**` 下 12 个 `run-*.ps1` 等。
 所以**手工直调这些脚本前，自己先 `eda-lock run`**：
 
 ```powershell
 node cli/pcb.mjs eda-lock run --label my-diag -- node scripts/verify-drc.js <projectUuid>
 ```
 
-给它们逐个改造成持锁是**未完成**的工作（要处理与 `run-all` 的可重入，否则死锁）。
+给剩下这些改造成持锁是**未完成**的工作（要处理与 `run-all` 的可重入，否则死锁 ——
+已实测踩过：白等 900 秒，而报错是「别的会话在跑同一仓库」这句看起来完全合理的话）。
 
 **绝对不要用 `os.kill(pid, 0)` 探测进程存活。** Windows CPython 里那是
 `TerminateProcess(handle, 0)`，会把持有锁的进程**真的杀掉**（退出码 0，看起来像正常退出）。
@@ -148,7 +151,23 @@ node cli/pcb.mjs eda-lock run --label my-diag -- node scripts/verify-drc.js <pro
 - `complete` 不是通过。子 agent 的 `STATUS={"status":"ok"}` 也只是自述。
 - 交付一致性用 `verify-delivery.ps1`（9 组判据，退出码 0 通过 / 1 判据没过 / 2 没能测量）。
 - 产物可打样性用 `node cli/pcb.mjs census --settle 180` 自己重算。
+  它写 `out/fab-census.last.json`（一次测量），**不会**覆盖入库的发布证据
+  `out/_probe/fab-census.json`。要让新读数成为证据，必须显式
+  `node cli/pcb.mjs census publish`（会先校验完整性，不过就拒绝）。
+  核对某份证据是不是原来那份：`node cli/pcb.mjs census verify-published`
+  （重算 `measurement_id`，不需要信任发布者）。
+  **为什么分开**：2026-12-07 夜，同一份一个字都没改的文档在 28 分钟内给出四个相反结论
+  （21:07 PASS → 21:16 FAIL → 21:41 PASS → 23:1x FAIL），因为每次普查都覆盖了那份证据。
+  红的不是「内容错了」，是「量的时候对象在动」—— 两者的处置完全相反。
 - 闸门只锚在**稳定子串**上，不要锚整句散文 —— 散文一改，闸门就自腐。
+- **「输入在运行期间被改写」报 2，不报 1。** `scripts/run-gates.mjs` 在每道闸门前后
+  各取一次输入哈希快照（默认集 + 每道闸门自己声明的 `GATE_WATCH`，如 `syntax-gate`
+  盯 `out/_probe/*.py`），两次不同 ⇒ 该闸门记 `ENV_INPUT_CHANGED`、整轮退 2，
+  并**点名哪个文件变了**。
+  为什么不能报 1：红的可能不是「内容错了」而是「量的时候对象在动」，而人看到 1 会去改文档。
+  **免罪符防护**：输入没变时闸门自己的结论一分不改（0/1/2 原样），
+  且「真失败」优先于「没量成」。四象限由 `test/gates-manifest-gate.mjs` 两向钉住
+  （改输入必得 2 / 不改必不误伤 / 真失败不被掩盖）。
 - 一个在读不到输入时**保持沉默**的检查，不是检查。
 
 ## 已知的坑（都踩过，别再踩）

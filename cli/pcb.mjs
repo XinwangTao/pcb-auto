@@ -183,6 +183,52 @@ const legalOps = () => Object.keys(OPS).join(' / ')
 
 const opName = argv.find((a) => !a.startsWith('-'))
 
+// ── census 的子命令：publish / verify-published ────────────────────
+// 这两个必须是**显式动作**：普查默认只写一次测量（out/fab-census.last.json），
+// 不会碰入库的发布证据。要让读数成为证据，只有这一条路，且会被校验拦一次。
+if (opName === 'census' && (argv.includes('publish') || argv.includes('verify-published'))) {
+  const { publishCensus, verifyPublished, EVIDENCE_PATH } = await import('../core/census-publish.mjs')
+  const val = (name) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined }
+  const human = argv.includes('--human')
+
+  if (argv.includes('verify-published')) {
+    const r = verifyPublished({ root: ROOT, path: val('from') })
+    if (human) {
+      process.stdout.write(
+        (r.ok
+          ? `✓ 发布证据可核对：id=${r.id}  n=${r.n}  发布时刻 ${r.publishedAt}`
+          : `✗ 发布证据不可核对：${r.reason}`) + '\n',
+      )
+    } else {
+      process.stdout.write(JSON.stringify(r) + '\n')
+    }
+    // 核对不上 = **发现了失败**（1），不是环境问题：证据文件的内容与戳记矛盾，
+    // 那是一个确凿的问题，不是「没量成」。
+    process.exit(r.ok ? 0 : 1)
+  }
+
+  const r = publishCensus({ root: ROOT, from: val('from'), dryRun: argv.includes('--dry-run') })
+  if (human) {
+    if (r.ok) {
+      const c = r.counts || {}
+      process.stdout.write(
+        `✓ ${r.reason}\n` +
+        `  measurement_id ${r.id}   n=${c.n} 可打样 ${c.fabOk} / 有阻断 ${c.blocked}\n` +
+        `  as-of ${c.measuredAt}\n` +
+        `  ${r.dryRun ? '（--dry-run，未写盘）' : '已写入 ' + r.to}\n`,
+      )
+    } else {
+      process.stdout.write(`✗ ${r.reason}\n`)
+      for (const p of r.problems || []) process.stdout.write(`    - ${p}\n`)
+    }
+  } else {
+    process.stdout.write(JSON.stringify(r) + '\n')
+  }
+  // 发布失败 = 环境/输入问题（2），不是「结论为否」。测量不完整不是板的错。
+  process.exit(r.ok ? 0 : 2)
+}
+
+
 // 「看帮助 / 看版本」和「调用错误」是两件事。
 // 以前 `pcb --help` 退出 2 —— 理由是「没给操作名」。但在脚本和 CI 里
 // `pcb --help || exit 1`、`pcb --help >/dev/null || fail` 都把它当成坏掉了，
