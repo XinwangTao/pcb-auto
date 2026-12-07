@@ -208,6 +208,13 @@ const GATES = [
   //   该推断已被推翻：同名设计在不同日期的 Gerber/PnP 差异巨大（55p9fk4 Gerber
   //   差 43.2%、13pc12u PnP 差 2.5 倍），跨 run 比的是不同的板。
   ['test/drc-zero-zero.mjs'],
+  // 槽孔禁布区「结构性失效」：pipeline3.js 7.4 用 pcb_PrimitiveFill(12) 找槽，
+  // 而槽是**焊盘孔**（代码自己 L4684 记着）。实测 248 份产物里 found 恒 0、
+  // created 恒 0，而 103 份板上确实有槽 —— 这不是「这次没找到」，是**永远找不到**。
+  // 这个 0 看上去像「板上没槽」，于是机制失效会被读成「无需处理」。
+  // 代码在 L4693 有意停在「只普查、不建禁布区」，理由是罩偏会堵死 GND 通道 ——
+  // 本闸门要求这个「已量清、待决定」的状态可见且带数据，不许退化成一行 found: 0。
+  ['test/slot-keepout-structural.mjs'],
 ];
 
 const argv = process.argv.slice(2);
