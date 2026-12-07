@@ -21,7 +21,7 @@
 // 用仓库根会踩到正在跑的真实流水线（另有一轮 overnight 构建在跑）。
 // 每个用例都 `mkdtemp` 一个新的空目录当 root，锁文件落在里面，互不干扰。
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, statSync, utimesSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { dirname } from 'node:path'
@@ -33,7 +33,22 @@ const ROOT = join(HERE, '..')
 let fails = 0
 const ok = (name) => console.log(`  ok   ${name}`)
 const bad = (name, detail) => { console.log(`  FAIL ${name}${detail ? ' — ' + detail : ''}`); fails++ }
-const check = (name, cond, detail) => (cond ? ok(name) : bad(name, detail))
+/*
+ * 条件必须是**已求值**的布尔（或能当布尔的表达式），不能是回调。
+ *
+ * 守卫的理由（实测踩过）：把断言写成 `check(name, () => {...})` 时，
+ * 函数对象本身恒真 ⇒ 断言恒绿，而函数体一行都不执行。
+ * 里面哪怕有未定义的变量、哪怕什么都没测，闸门也报通过。
+ * 同一个仓库里 smoke.mjs 的 check 接受回调，这个文件不接受——
+ * 两种签名混用不会报错，只会静默恒绿。所以这里把「静默」变成「立刻红」。
+ */
+const check = (name, cond, detail) => {
+  if (typeof cond === 'function') {
+    bad(name, '传进来的是回调（函数对象恒真）—— 断言会永远通过。请传已求值的条件')
+    return
+  }
+  return cond ? ok(name) : bad(name, detail)
+}
 
 let m
 try {
@@ -71,6 +86,54 @@ console.log('\n=== EDA 锁（core/eda-lock.mjs）自证 ===\n')
   check('空目录 → state=none', a.state === 'none', `实际 ${a.state}`)
   check('空目录 → readLock 返回 null', m.readLock(root) === null)
   check('空目录 → status 说「没有人在驱动 EDA」', /没有人在驱动 EDA/.test(m.status(root).text))
+
+// ── 可观测性：goal 要求锁能读出六项，人读摘要里必须逐项出现 ──────────
+// 单独立一条的理由：`cmd` 曾经只在文件里、不在摘要里，于是第二个会话
+// 只能知道「谁在占着」，不知道「在跑什么」—— 而这两件事的处置完全不同。
+/*
+ * 六项可观测字段（goal 的硬指标）：pid / 进程命令行 / 开始时间 / 心跳 / 标签 / 预计时长。
+ *
+ * 单独立一条的理由：`cmd` 曾经只在锁文件与 JSON 里、**不在人读摘要里**，
+ * 于是第二个会话只能知道「谁在占着」，不知道「在跑什么」——
+ * 而「等它」和「它卡死了」的处置完全不同。
+ *
+ * ⚠ 这个文件的 check 第二参是**已求值的条件**，不是回调。
+ *   第一版写成 check(name, () => {...}) —— 函数对象恒真，断言恒绿，函数体一行没跑。
+ *   已给 check 加类型守卫，同类再犯会立刻红。
+ */
+{
+const obsRoot = newRoot()
+mkdirSync(obsRoot, { recursive: true })
+// 修好后要插入的断言块（不含反引号，避免多层引用被解释掉）
+// 关键：eda-lock.test.mjs 的 check 签名的第二参是**已求值的条件**，不是回调。
+// 传箭头函数会让它恒真（函数对象 truthy），函数体一行都不执行 —— 断言等于没有。
+const LOCK_BODY = [
+  'pid=' + process.pid,
+  'start=' + new Date(Date.now() - 5 * 60000).toISOString(),
+  'design=designs/x.json',
+  'host=TESTHOST',
+  'label=obs-label',
+  'cmd=node scripts/build-board.mjs --design designs/x.json',
+  'expect_min=37',
+  'heartbeat=' + new Date().toISOString(),
+].join(String.fromCharCode(10)) + String.fromCharCode(10)
+
+writeFileSync(join(obsRoot, m.LOCK_NAME), LOCK_BODY)
+const obsText = m.status(obsRoot).text
+const OBS = [
+  ['pid', /pid=\d+/],
+  ['进程命令行 cmd', /cmd=node scripts\/build-board\.mjs/],
+  ['已持有时长（来自 start）', /已持有 \d+ 分钟/],
+  ['任务标签 label', /label=obs-label/],
+  ['预计时长 expect_min', /预计 37 分钟/],
+  ['心跳（新鲜度结论）', /心跳 \d+s 前|心跳 [\d.]+ 分钟前/],
+]
+for (const [what, re] of OBS) {
+  check('status 摘要含「' + what + '」', re.test(obsText), '摘要里没有 ' + what + '：' + obsText)
+}
+rmSync(join(obsRoot, m.LOCK_NAME), { force: true })
+}
+
 }
 
 // ── 2. 抢锁与放锁（正常路径）────────────────────────────────────

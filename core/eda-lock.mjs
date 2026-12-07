@@ -463,6 +463,7 @@ export function status(root) {  const a = assess(root)
     `pid=${l.pid}`,
     mins != null ? `已持有 ${mins} 分钟` : null,
     l.label ? `label=${l.label}` : null,
+    l.cmd ? `cmd=${l.cmd.length > 60 ? l.cmd.slice(0, 60) + '…' : l.cmd}` : null,
     l.design ? `design=${l.design}` : null,
     l.expectMin != null ? `预计 ${l.expectMin} 分钟` : null,
     l.tookOverFrom ? `接管自 pid=${l.tookOverFrom}` : null,
