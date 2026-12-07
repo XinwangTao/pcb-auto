@@ -4806,7 +4806,37 @@ if (slotKeepout.found === 0) {
         });
       } catch (e) { }
     }
-    slotKeepout.npthCount = npthCount;
+    // ── 诚实记账：这个数**只数了焊盘**，没数钻孔文件 ──────────────
+    //
+    // 实测（Mic_V3，2026-12-08T03:16 构建）：Drill_NPTH_Through.DRL 里有 2 个
+    // 0.6mm 定位柱，而这里 npthCount=0 / npth=[] / npthNearest[].searched=0。
+    // 原因：上面的循环只遍历 `pcb_PrimitivePad`，而 TYPE-C 的定位柱是
+    // **独立钻孔特征**，不在焊盘集合里。
+    //
+    // 【为什么必须把「不完整」显式写出来】
+    // 原来的 `npthCount: 0` 是个静默的假数，它把两件事混成同一个值：
+    //   ① 「数了焊盘，焊盘里没有非镀铜孔」
+    //   ② 「板上没有 NPTH 孔」
+    // 读的人会以为板上真没有 NPTH，于是 slotKeepout 的 created=0 看起来
+    // 完全正常 —— 而 DRC 正报着 2 条 Slot Region to Track 打在那两个柱心上。
+    //
+    // 与本仓库反复记的错误同源：dirs:0 不是「全部通过」、
+    // 「没测到」不许和「测到了没问题」同形。
+    //
+    // 【为什么不改 npthCount 的类型】
+    // 它是 number，可能有下游按数字读。改成对象是不必要的破坏性变更。
+    // 保留数值，另加三个字段把话说清。
+    //
+    // 机制行为（建不建禁区）本轮**不动**：目标里已记 EDA API 没有
+    // pcb_PrimitiveHole / pcb_PrimitiveDrill，没找到读钻孔特征的接口之前，
+    // 假装能建就是在制造「声明了就等于做到了」。
+    slotKeepout.npthCount = npthCount;              // 保持 number，向后兼容
+    slotKeepout.npthFromPads = npthCount;           // 名字诚实的同一个数
+    slotKeepout.npthCensusComplete = false;         // ★ 明确：这个普查不完整
+    slotKeepout.npthCensusNote =
+      '只遍历了 pcb_PrimitivePad（焊盘）。独立钻孔特征（如连接器定位柱）'
+      + '不在焊盘集合里，数不到。实测 Mic_V3：钻孔文件有 2 个 0.6mm NPTH，'
+      + '此处 npthCount=0。**不要把这个 0 读成「板上没有 NPTH」**。';
     slotKeepout.npth = npth;
     // 与 d13 那两处违规点对距离，直接把"柱子在不在违规点上"这件事量出来。
     // 那两个点是 Top(1187,-586) 与 Bottom(1233,-565)，取到最近的 NPTH 距离即可。
@@ -4820,7 +4850,10 @@ if (slotKeepout.found === 0) {
         const dist = Math.round(Math.sqrt(dx * dx + dy * dy) * 10) / 10;
         if (!best || dist < best.dist) best = { dist, at };
       }
-      return { query: [qx, qy], searched: npthAll.length, nearest: best };
+      // searchedFrom 写明分母从哪来 —— npthAll 只含**焊盘来的** NPTH。
+      // nearest:null 的含义是「在已知的那部分里没找到」，不是「板上没有」。
+      return { query: [qx, qy], searched: npthAll.length,
+        searchedFrom: 'pads-only', nearest: best };
     });
     slotKeepout.slotCount = slots.length;
     slotKeepout.slots = slots.slice(0, 16);

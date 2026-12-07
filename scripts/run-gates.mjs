@@ -325,6 +325,10 @@ const GATES = [
   // （涉及 18 个已不存在的设计名，含 3 个测试产物）—— 它们的失败**不可修**，
   // 混进分母会让通过率永远有一个够不到的天花板，而读的人不知道。
   ['test/orphan-artifacts.mjs'],
+  // 禁布区「声明 → 建成」一致性：声明了 3 条、遥测说 built 3 还不够 ——
+  // 盒子可能建在错位置、可能压住焊盘封死出线、可能罩的是一块空气。
+  // 实测收益（Mic_V3 第 24 轮）：Slot Region to Track 10 → 3 → 0，DRC 叶子 33 → 18 → 7。
+  ['test/coppervoids-built.mjs'],
 ];
 
 const argv = process.argv.slice(2);
