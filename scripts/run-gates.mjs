@@ -360,6 +360,10 @@ const GATES = [
   // 实测历史 210 条 obsSrc 里 147 条（70%）是 contour —— 那个不劳而获的默认值；
   // 另 60 条（28.6%）明标 bbox。改后六个几何路径各有诚实标签，contour 进已废弃集合。
   ['test/obstacle-geometry-honesty.mjs'],
+  // POLYGON 顶点解析：坐标错位会产生可识别指纹（box[0]===box[1] && box[2]===box[3]）。
+  // 实测 padKind=POLYGON 54/54 命中该指纹（100%），TRACK 0/14、OBSTACLE 0/3。
+  // 假的大盒子让布线器以为整片都是铜 ⇒ 放弃修复 ⇒ SMD Pad to Track 恒定 7。
+  ['test/polygon-vertex-parse.mjs'],
 ];
 
 const argv = process.argv.slice(2);

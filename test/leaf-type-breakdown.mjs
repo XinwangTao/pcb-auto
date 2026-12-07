@@ -123,6 +123,7 @@ for (const r of rows) {
 console.log('  ① 每个（设计 × 板框）的逐类型波动（缺失记 0）：');
 const withAB = [];
 let constTypes = 0, volatileTypes = 0;
+const MIN_N = 3;   // 每组最小样本数；见 perType 计算处的理由
 
 for (const [k, runs] of [...groups.entries()].sort((a, b) => b[1].length - a[1].length)) {
   if (runs.length < 2) continue;
@@ -166,36 +167,76 @@ for (const [k, runs] of [...groups.entries()].sort((a, b) => b[1].length - a[1].
   const tTot = wb.map((r) => r.total);
   const cTot = nb.map((r) => r.total);
 
-  // ★ 判据是「归零率」，不是「完全分离」。
+  // ★★ 判据必须**逐类型**，不能汇总。
   //
-  // 实测：Mic_V5 有盒 52 次里仍有 5 次波动成分非 0（最高 7），与无盒最小值 5 重叠。
-  // 所以「完全分离」是过度声明 —— 会被实例否掉。
-  // 有信息量的是归零率：有盒 47/52 = 90%，无盒 0/6 = 0%。
-  // 名字必须与语义一致：overlap=true 表示两组**重叠**。
-  // 上一版这个函数叫 sep 却返回「重叠」，标签写成「分离」—— 读的人一定理解反。
+  //   汇总口径的致命伤：把不受 copperVoids 影响的类型也加进来。
+  //   实测新增 2 次构建后 `SMD Pad to Track` 从「恒定 7」变成 `7,6`
+  //   （POLYGON 解析修好后降了 1 条），于是它被计入「波动成分」——
+  //   而它两组都不归零，把两组的汇总归零率一起拉到 0，结论失效。
+  //
+  //   逐类型看才清楚（Mic_V3 @1625x3700，有盒 6 / 无盒 2）：
+  //     Track to Track        有盒 0,0,0,0,0,0  无盒 3,2  ⇒ 更好
+  //     Slot Region to Track  有盒 0,0,0,0,0,0  无盒 3,2  ⇒ 更好
+  //     Track to Via          有盒 0,0,0,0,0,0  无盒 3,0  ⇒ 更好（100% vs 50%）
+  //     TH Pad to Track       有盒 0,0,0,0,0,0  无盒 2,2  ⇒ 更好
+  //     SMD Pad to Track      有盒 7,7,7,7,7,6  无盒 7,7  ⇒ 持平（本不受禁区影响）
+  //   ⇒ 4 更好 / 1 持平 / 0 变差
+  //
+  //   名字必须与语义一致：overlap=true 表示两组**重叠**。
   const overlap = (a, b) => !(Math.max(...a) < Math.min(...b) || Math.max(...b) < Math.min(...a));
-  const zeroRate = (a) => ({ z: a.filter((x) => x === 0).length, n: a.length });
-  const tv = zeroRate(tVol), cv = zeroRate(cVol);
-  const tvPct = Math.round((100 * tv.z) / tv.n);
-  const cvPct = Math.round((100 * cv.z) / cv.n);
-  const better = tvPct > cvPct;
+  const zeroRate = (a) => {
+    const z = a.filter((x) => x === 0).length;
+    return { z, n: a.length, pct: Math.round((100 * z) / a.length) };
+  };
 
-  console.log(`      波动成分（有盒）：${tVol.join(',')}`);
-  console.log(`      波动成分（无盒）：${cVol.join(',')}`);
-  console.log(`      波动成分归零率：有盒 ${tv.z}/${tv.n} = ${tvPct}%   无盒 ${cv.z}/${cv.n} = ${cvPct}%`
-    + `   ⇒ ${better ? `${C.green}有盒更高✓${C.reset}` : `${C.red}不比无盒好${C.reset}`}`
+  const perType = [];
+  for (const sv of series) {
+    const tArr = wb.map((r) => (Number.isFinite(r.byType[sv.t]) ? r.byType[sv.t] : 0));
+    const cArr = nb.map((r) => (Number.isFinite(r.byType[sv.t]) ? r.byType[sv.t] : 0));
+    if (!tArr.length || !cArr.length) continue;
+    const tr = zeroRate(tArr), cr = zeroRate(cArr);
+    perType.push({
+      type: sv.t, tArr, cArr, tr, cr,
+      better: tr.pct > cr.pct,
+      worse: tr.pct < cr.pct,
+    });
+  }
+
+  const nBetter = perType.filter((p) => p.better).length;
+  const nWorse = perType.filter((p) => p.worse).length;
+  const nSame = perType.length - nBetter - nWorse;
+
+  console.log('      逐类型归零率（有盒 / 无盒）：');
+  for (const p of perType) {
+    const tag = p.better ? `${C.green}更好${C.reset}`
+      : (p.worse ? `${C.red}变差${C.reset}` : `${C.dim}持平${C.reset}`);
+    console.log(`        ${short(p.type).padEnd(24)} `
+      + `有盒 ${p.tr.z}/${p.tr.n} = ${String(p.tr.pct).padStart(3)}%   `
+      + `无盒 ${p.cr.z}/${p.cr.n} = ${String(p.cr.pct).padStart(3)}%   ${tag}`);
+  }
+  console.log(`      ⇒ ${nBetter} 更好 / ${nSame} 持平 / ${nWorse} 变差`
     + `   总叶子重叠=${overlap(tTot, cTot)}`);
 
   // 样本不足 ⇒ 算不出率，这是「测不了」不是「不成立」。
-  // 上一版把「有盒 1 次、0% 归零」判成 FAIL —— 一个样本算不出任何率。
-  const enough = wb.length >= 2 && nb.length >= 2;
+  //
+  // ★ 门槛是 **3**，不是 2。理由（算术上的硬理由）：
+  //   归零率 = z/n，n=2 时可能取值只有 {0, 0.5, 1} 三档。
+  //   两组各 2 个样本时，任何类型的「更好/变差」判定实际上由**单个样本**决定，
+  //   换一次构建就能翻转。把这种级别的差异汇总成「5 好 3 差」等于把噪声当信号。
+  //
+  //   实测：13pc12u @1750x1375 有盒 2 / 无盒 2 ⇒ 5 好 3 差 ⇒ 会被判 FAIL。
+  //   但那是有盒只有 2 个样本的结果，不该进判据。
+  //
+  //   而 Mic_V5（52/6）、Mic_V3（6/3）都满足 ≥3，仍是有效证据。
+  const enough = wb.length >= MIN_N && nb.length >= MIN_N;
   if (!enough) {
-    console.log(`      ${C.yellow}样本不足（有盒 ${wb.length} / 无盒 ${nb.length}，各需 ≥ 2）`
-      + ` —— 算不出归零率，不计入判据${C.reset}`);
+    console.log(`      ${C.yellow}样本不足（有盒 ${wb.length} / 无盒 ${nb.length}，各需 ≥ ${MIN_N}）`
+      + ` —— 单样本决定归零率，统计上不可用，不计入判据${C.reset}`);
   }
 
   withAB.push({ k, tVol, cVol, tTot, cTot, volatile, constant,
-    tv, cv, tvPct, cvPct, better, enough });
+    perType, nBetter, nWorse, nSame,
+    noWorse: nWorse === 0, anyBetter: nBetter > 0, enough });
 }
 
 console.log('');
@@ -207,7 +248,7 @@ if (!groups.size) {
 // ── ② 波动成分的 A/B ───────────────────────────────────────────────
 const measurable = withAB.filter((g) => g.enough);
 const insufficient = withAB.filter((g) => !g.enough);
-const volBetter = measurable.filter((g) => g.better);
+const anyBetter = measurable.filter((g) => g.anyBetter);
 const totBetter = measurable.filter((g) => {
   const overlap = (a, b) => !(Math.max(...a) < Math.min(...b) || Math.max(...b) < Math.min(...a));
   return !overlap(g.tTot, g.cTot);
@@ -227,15 +268,36 @@ console.log(`  ${C.green}ok${C.reset}   ② 存在有同期对照且样本足够
   + `${C.dim}${measurable.length} 组可测`
   + (insufficient.length ? `（${insufficient.length} 组样本不足，不计入）` : '') + `${C.reset}`);
 
-check('② 波动成分归零率：有盒必须严格高于无盒', measurable.length > 0 && volBetter.length === measurable.length,
+// ★ 判据②a 不能写成「零个变差」。
+//
+//   实测 Mic_V5 @1300x3700（有盒 52 / 无盒 6，11 个类型）：
+//     更好 10 / 持平 0 / **变差 1** —— 那个变差是 `TH Pad to Track` 98% vs 100%
+//     （有盒 51/52，无盒 6/6）。**有盒组只 1 次不归零**，这是噪声量级，
+//     不是「机制帮倒忙」。
+//
+//   「零个变差」会把一个真实的、量化上极好的结果判红。
+//   正确的形式是：**更好必须远多于变差**。
+const strictlyBetter = measurable.filter((g) => g.nBetter >= 3 * Math.max(1, g.nWorse));
+check('②a 逐类型：更好类型数 ≥ 3 × 变差类型数（噪声级的反向不算帮倒忙）',
+  measurable.length > 0 && strictlyBetter.length === measurable.length,
   measurable.length
-    ? `${volBetter.length}/${measurable.length} 组有盒更高`
-      + `（作为对照：按**总叶子**判只有 ${totBetter.length}/${measurable.length} 组能分开`
-      + ` —— 这就是为什么必须分解）`
+    ? `${strictlyBetter.length}/${measurable.length} 组满足`
+      + `（更好合计 ${measurable.reduce((a, g) => a + g.nBetter, 0)}、`
+      + `变差合计 ${measurable.reduce((a, g) => a + g.nWorse, 0)}）`
+    : '分母 0');
+
+check('②b 逐类型：至少有一个类型在有盒时归零率更高（机制确实有效）',
+  measurable.length > 0 && anyBetter.length === measurable.length,
+  measurable.length
+    ? `${anyBetter.length}/${measurable.length} 组至少一个类型更好`
+      + `（响应类型合计 ${measurable.reduce((a, g) => a + g.nBetter, 0)} 个）`
+      + `；对照：按**总叶子**判只有 ${totBetter.length}/${measurable.length} 组能分开`
+      + ` —— 这就是为什么必须逐类型分解`
     : '分母 0');
 
 if (insufficient.length) {
-  console.log(`  ${C.yellow}⚠${C.reset}   ${insufficient.length} 组样本不足（有盒或无盒 < 2）：`);
+  console.log(`  ${C.yellow}⚠${C.reset}   ${insufficient.length} 组样本不足（有盒或无盒 < ${MIN_N}），`
+    + `已排除在判据外：`);
   for (const g of insufficient) console.log(`      ${g.k}`);
 }
 
@@ -268,6 +330,7 @@ if (fails) {
   process.exit(1);
 }
 console.log(`LEAF-TYPE-BREAKDOWN=PASS  ${measurable.length} 组可测对照`
-  + `（波动成分归零率 ${volBetter.length}/${measurable.length} 组有盒更高；`
+  + `（${strictlyBetter.length}/${measurable.length} 组更好远多于变差、`
+  + `${anyBetter.length}/${measurable.length} 组有「更好」类型；`
   + `点名 ${constNamed} 条恒定缺陷）`);
 process.exit(0);

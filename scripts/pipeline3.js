@@ -6479,14 +6479,61 @@ const resolveByOwner = async (owner, id, obType) => {
     const rot = Number(pad.getState_Rotation?.() || 0);
     let box = null;
     if (Array.isArray(raw) && (pk === 'POLYGON' || pk === 'POLY')) {
-      // POLYGON → ['POLYGON', [x,y,'L',x,y,...]]；顶点是画布绝对坐标
+      // POLYGON → ['POLYGON', <顶点数组>]；顶点是画布绝对坐标。
+      //
+      // ★★ 顶点数组有两种实际格式，**必须按格式选步长**：
+      //   格式 A（带指令）：[x0,y0,'L',x1,y1,'L', ...]  ⇒ 步长 3
+      //   格式 B（纯数字）：[x0,y0,x1,y1,x2,y2, ...]    ⇒ 步长 2
+      //
+      // 旧实现是 `for (i = 0; i < n-1; i++)` + `typeof` 双重条件判断。
+      // 对格式 A 靠「第二个是字符串所以跳过」碰巧正确；对格式 B **完全错位**：
+      // 它会把 (x0,y0)、(y0,x1)、(x1,y1)… 这样的重叠对当成点。
+      //
+      // 后果是 bbox 变成 [minAll, minAll, maxAll, maxAll] —— 每个数字既进 vx
+      // 又进 vy，所以必然 `box[0]===box[1] && box[2]===box[3]`。这就是指纹。
+      //
+      // 全库实测（分母 71 条带 obsBox 的遥测）：
+      //   padKind=POLYGON  54 条，**54 条满足该指纹 = 100%**
+      //   padKind=TRACK    14 条，0 条 = 0%
+      //   padKind=OBSTACLE  3 条，0 条 = 0%
+      // 100% vs 0% 不是巧合，是系统性错位。真实矩形交互式地满足 x0==y0 的
+      // 概率极低，54/54 全中只能是解析错。
+      //
+      // 样本：obsBox=[-263,-263,683,683]、[-1924,-1924,1667,1667]（3637mil ≈ 92mm，
+      // 绝不可能是焊盘）、[-2446,-2446,162,162]。
+      //
+      // 假的大盒子让布线器以为整片区域都是铜，「两侧都试过」后直接放弃 ——
+      // 这正是 `SMD Pad to Track` 五次构建恒定为 7 的机制：
+      // **几何错了 ⇒ 修复策略恒失败 ⇒ 叶子数恒定**。
       const vidx = raw[1];
       if (Array.isArray(vidx)) {
+        // ★★ 真实格式（EDA 探针直接 dump 实测，2026-12-08T06:0x）：
+        //
+        //   [x0, y0, 'L', x1, y1, x2, y2, x3, y3, ...]
+        //
+        //   即「开头一对坐标 + 一个 'L' 指令 + 之后全部是连续坐标对」。
+        //   实测 6 个 POLYGON 焊盘，types 全是 {number: 336 或 18, string: 1}
+        //   —— **只有 1 个字符串**，位置在索引 2。
+        //
+        //   之前两版都错：
+        //     v1  `for (i = 0; i < n-1; i++)`  + typeof 双条件
+        //         ⇒ 对纯数字区段取出重叠对 (x0,y0)(y0,x1)(x1,y1)… 错位
+        //     v2  `hasCmd ? 3 : 2`（我上一版的「修法」）
+        //         ⇒ hasCmd=true 选步长 3，跳过一半坐标且错位
+        //
+        //   实测两种步长都错（同一个焊盘）：
+        //     step2 box = [-263.269, -209.726, 650.145, 656.041]
+        //     step3 box = [-263.269, -263.229, 656.041, 656.041]  ← 与遥测一致，仍错
+        //
+        //   正确做法：**先把所有字符串元素滤掉，剩下的数字每两个一组**。
+        //   这样对上述任何变体都成立（无论 'L' 出现在开头、中间还是多处）。
+        const nums = [];
+        for (const v of vidx) {
+          if (typeof v === 'number' && Number.isFinite(v)) nums.push(v);
+        }
         const vx = [], vy = [];
-        for (let i = 0; i < vidx.length - 1; i++) {
-          if (typeof vidx[i] === 'number' && typeof vidx[i + 1] === 'number') {
-            vx.push(vidx[i]); vy.push(vidx[i + 1]);
-          }
+        for (let i = 0; i + 1 < nums.length; i += 2) {
+          vx.push(nums[i]); vy.push(nums[i + 1]);
         }
         if (vx.length >= 3) {
           box = [Math.min(...vx), Math.min(...vy), Math.max(...vx), Math.max(...vy)];
