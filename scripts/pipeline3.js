@@ -6560,8 +6560,21 @@ const slotPadGeometry = async () => {
       const x = Number(p.getState_X?.()), y = Number(p.getState_Y?.());
       const rot = Number(p.getState_Rotation?.()) || 0;
       if (![d, len, x, y].every(Number.isFinite)) continue;
-      // 槽孔只有两个朝向：rot 接近 0/180 时长轴沿 X，接近 90/270 时沿 Y。
-      const horiz = Math.abs(((rot % 180) + 180) % 180) < 45;
+      // 槽孔只有两个朝向：rot 接近 0/180 时长轴沿 **Y**，接近 90/270 时沿 X。
+      // 【2026-12-08 修正】原注释写反了（说 0/180 沿 X），代码也跟着反了。
+      //   实测 202 条样本（slotGeoCmp.nearest[].rot vs 钻孔 Drill_PTH_Through.DRL 的 G85 段）：
+      //     rot=0   → 钻孔竖直 16 / 水平 0
+      //     rot=180 → 钻孔竖直 36 / 水平 0
+      //     rot=90  → 钻孔水平 150 / 竖直 0
+      //   旧写法（|rot mod 180| < 45 ⇒ 水平）正确 0/202；反过来正确 202/202。
+      //   物理原因：槽长轴在封装**本地坐标系**里沿 Y。rot=0/180 保持 Y（竖直），
+      //   rot=90 把长轴转到 X（水平）。
+      //   实测效果（2026-12-08 同流程 A/B）：clearanceReverted 的 to 从 9 降到 6
+      //   （少了一条错误匹配路径），但 esp32-usbc 的 DRC 叶子 4 → 4 未变。
+      //   ⚠ 这个 bug **不是**那 4 个叶子的原因：DRC 报的「Slot Region」障碍物是
+      //     24×25 mil 的方形 region（距最近钻孔槽 59.6 mil，violInRealHole=false），
+      //     不是 31.5×59.1 的长圆槽。真因**未查明**，见 docs/ENCLOSURE.md §9.10。
+      const horiz = Math.abs(((rot % 180) + 180) % 180) >= 45;
       const hx = horiz ? len / 2 : d / 2, hy = horiz ? d / 2 : len / 2;
       // 焊盘铜的外接盒（孔的环形环 + 盘身）。只取孔会小于 DRC 真正指的铜。
       let padBox = null;

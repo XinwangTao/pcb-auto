@@ -2,7 +2,16 @@
 /**
  * 槽孔朝向闸门 —— pipeline 算出的槽矩形与钻孔文件实际槽方向是否一致。
  *
- * ── 这是目标第 2 条头号阻断的机制性根因（2026-12-08 实测）──────────
+ * ── 一个真实的 bug，但**不是**目标第 2 条阻断的原因（2026-12-08 实测 + 证伪）──
+ *
+ * ⚠ 第一版声称「这是 esp32-usbc 4 个 Slot Region 叶子的根因」，**那是错的**。
+ *   证伪见 `out/_probe/falsify-attribution.mjs`：DRC 报的 Slot Region 障碍物是
+ *   24×25 mil 的正方形，距最近钻孔槽 59.6 mil，且 `violInRealHole: false`。
+ *   而钻孔槽是 31.5×47.2 / 31.5×59.1 的长圆 —— **不是同一个对象**。
+ *   修 horiz 后叶子仍是 4 个、坐标一模一样。
+ *   错因：我用「DRC 叶子坐标 → 最近槽」做归因，但叶子坐标是**走线**的位置。
+ *
+ * 本闸门验的是「朝向是否判反」，这件事有干净证据（202/202）。
  *
  * `esp32-usbc` 的 fabcheck 唯一阻断是 4 个 `Clearance Error | Slot Region to Track`。
  * 前几轮试过两条路都失败：自动探测建不出禁区（查 Fill 而非 Pad），
@@ -21,7 +30,7 @@
  *
  *   | 读数 | 条数 |
  *   |---|---|
- *   | 可对照（中心距 ≤ 15 mil） | 24 |
+ *   | 可对照（中心距 ≤ 15 mil，本闸门口径 = slotHoleUsed） | 24 |
  *   | 朝向一致 | **0** |
  *   | 朝向不一致 | **24（100 %）** |
  *
@@ -33,6 +42,19 @@
  *   | 竖直 | 水平 | 10 |
  *
  * 也就是说 L6564 的朝向规则**整体反了**，不是个别几何算错。
+ *
+ * **另一支独立探针**（`out/_probe/verify-inversion-hypothesis.mjs`）把
+ * `slotGeoCmp.nearest[]` 里也带的 `rot` 并进来，样本从 24 涨到 **202**。
+ * 该探针**不是本闸门的分母**（本闸门只数 slotHoleUsed），结论不变且更强：
+ *
+ *   | rot | mod 180 | 钻孔水平 | 钻孔竖直 |
+ *   |---|---|---|---|
+ *   | 0 | 0 | 0 | 16 |
+ *   | 180 | 0 | 0 | 36 |
+ *   | 90 | 90 | 150 | 0 |
+ *
+ * 代码当前写法 0/202 正确；「反过来」202/202 正确。
+ * 物理解释：槽长轴在封装**本地坐标系**里沿 Y，不是 X。
  *
  * ── 它怎么造成「修不动」──────────────────────────────────────────
  *
@@ -82,12 +104,31 @@ const DECLARED = {
   comparableSlots: 24,
   mismatched: 24,
   agree: 0,
-  rootCause: 'pipeline3.js L6564 `horiz = Math.abs(((rot % 180) + 180) % 180) < 45`'
-    + ' 把 rot=180 判成长轴沿 X，而钻孔 G85 在同一槽上是 Δx=0（长轴沿 Y）',
-  consequence: 'clearance 按旋转 90° 的矩形推走线 ⇒ 修 4 条变 9 条 ⇒ 整轮撤回 ⇒ '
-    + 'esp32-usbc 的 4 个 Slot Region 叶子永远消不掉（fabcheck 唯一阻断）',
-  fixLocation: 'scripts/pipeline3.js L6564（另一条会话持有，本闸门不改）',
-  shrinkWhen: '不一致条数降到 0（或出现「一致」样本说明部分修复）时，重写本节并收紧判据',
+
+  // ── ① 真实的 bug（已修）──────────────────────────────────────
+  // 证据链干净：用「槽中心 ↔ 钻孔槽中心」（中心距 0.3–0.7 mil）比较朝向，
+  // 202 条全部相反（`out/_probe/verify-inversion-hypothesis.mjs`）。
+  orientationBug: 'pipeline3.js L6564 `horiz = |rot mod 180| < 45` 把 rot=0/180 判成'
+    + '长轴沿 X；钻孔 G85 在同一槽上是 Δx=0（长轴沿 Y）。'
+    + '物理解释：槽长轴在封装本地坐标系里沿 Y。',
+  orientationFix: '2026-12-08 已改为 `>= 45`（scripts/pipeline3.js L6575）。',
+
+  // ── ② 但那不是 4 个叶子的原因（**未查明**）──────────────────
+  // ⚠ 我第一版把 ① 写成了 ② 的根因，是错的。证伪：
+  //   DRC 报的「Slot Region」障碍物 bbox 24×25 mil（正方形），
+  //   距最近钻孔槽 59.6 mil，且 `violInRealHole: false`。
+  //   钻孔槽是 31.5×47.2 / 31.5×59.1（长圆）—— 不是同一个对象。
+  //   修 horiz 后叶子仍是 4 个、坐标一模一样。
+  //   错因：我用「DRC 叶子坐标 → 最近槽」做归因，但叶子坐标是**走线**的位置，
+  //   不是槽的位置。这个匹配假设从未被验证。
+  leafCause: '**未查明**。esp32-usbc 的 4 个 Slot Region 叶子指向一个 24×25 mil 的'
+    + '方形 region，不是钻孔槽。它是什么、为什么被 DRC 归类为 Slot Region，仍未知。',
+  orientationEffect: '修 horiz 的实测效果：clearanceReverted 的 `to` 从 9 降到 6'
+    + '（少了一条错误匹配路径），但叶子数 4 → 4 未变 ⇒ 修复正确但不解决这个阻断。',
+
+  fixLocation: '① 已修：scripts/pipeline3.js L6575。② 未查明：24×25 方形 region 的来源。',
+  shrinkWhen: '① 不一致条数降到 0（已达成，见 orientationFix）。'
+    + '② 查清 24×25 region 是什么之后重写 leafCause。',
 };
 
 const PY = process.env.PCB_AUTO_PYTHON
@@ -291,6 +332,54 @@ if (agreeList.length) {
   console.log('');
 }
 
+// ── 当前源码谓词：让闸门能看见「修复」────────────────────────────
+//
+// 历史产物永远不变，所以只读产物的闸门在「修复」这个动作上是瞎的：
+// 代码改对了它仍会打印「全不一致」。这里直接读 pipeline3.js 的那一行并分类。
+const PIPE = process.env.PCB_AUTO_PIPE_PATH
+  ? resolve(process.env.PCB_AUTO_PIPE_PATH)
+  : join(ROOT, 'scripts', 'pipeline3.js');
+let srcState = 'unknown';
+let srcLine = '';
+let srcWhy = '';
+if (!existsSync(PIPE)) {
+  srcState = 'error';
+  srcWhy = `读不到 ${PIPE}`;
+} else {
+  const src = readFileSync(PIPE, 'utf8');
+  // 定位 horiz 的判定行（稳定子串，不锚散文）
+  const m = src.match(/const\s+horiz\s*=\s*(.+?);/);
+  if (!m) {
+    srcState = 'other';
+    srcWhy = '找不到 `const horiz = ...` 这一行';
+  } else {
+    srcLine = m[1].trim();
+    // 已知错形态：`Math.abs(((rot % 180) + 180) % 180) < 45`
+    // 已知对形态：同式但比较符为 >= 或 >
+    const hasRotMod = /rot\s*%\s*180/.test(srcLine);
+    if (!hasRotMod) {
+      srcState = 'other';
+      srcWhy = '谓词不再基于 rot mod 180 —— 判据换了形状，必须人工确认';
+    } else if (/<\s*45/.test(srcLine)) {
+      srcState = 'buggy';
+      srcWhy = 'rot=0/180 被判成「水平」，实测应为「竖直」（202/202 样本）';
+    } else if (/(>=|>)\s*45/.test(srcLine)) {
+      srcState = 'fixed';
+      srcWhy = '已改为 rot=0/180 判「竖直」';
+    } else {
+      srcState = 'other';
+      srcWhy = '认不出比较符';
+    }
+  }
+}
+
+console.log('');
+console.log('  当前源码谓词（scripts/pipeline3.js 的 horiz）：');
+console.log(`    ${srcLine || '(未取到)'}`);
+const srcLabel = { buggy: '已知错（未修）', fixed: '已修正', other: '★ 认不出', error: '★ 读不到' }[srcState] || 'unknown';
+console.log(`    分类：${srcState} —— ${srcLabel}；${srcWhy}`);
+console.log('');
+
 // ── 判据 ───────────────────────────────────────────────────────────
 // ⓪ 读失败不许静默 —— 「读不出来」与「数据不存在」是两件事
 check('⓪ 没有产物读失败（读不出来 ≠ 数据不存在）', readErr === 0,
@@ -307,8 +396,12 @@ check('① 不一致样本全部是「朝向相反」（不是随机错，是规
 const nowPct = comparable ? mismatched * 100 / comparable : 0;
 const declPct = DECLARED.comparableSlots ? DECLARED.mismatched * 100 / DECLARED.comparableSlots : 0;
 const matchesDeclared = Math.abs(nowPct - declPct) < 0.5;
-check('② 与已声明状态一致（声明时 100% 不一致）', matchesDeclared || nowPct === 0,
-  `现状 ${nowPct.toFixed(1)}% vs 声明 ${declPct.toFixed(1)}%`);
+// 声明的是「修复前产物的状态」。源码已修时，历史产物仍 100% 不一致是**预期**，
+// 因为 out/ 里那些产物产生于修复之前。这条判据只查「读数有没有偏离声明」，
+// **不**查「代码对不对」（那是判据③的事）。
+check('② 历史产物读数与声明一致（声明的是修复前的快照）', matchesDeclared || nowPct === 0,
+  `现状 ${nowPct.toFixed(1)}% vs 声明 ${declPct.toFixed(1)}%`
+  + (srcState === 'fixed' ? '；源码已修，需新构建才能看到变化' : ''));
 
 if (nowPct === 0) {
   console.log('');
@@ -318,12 +411,110 @@ if (nowPct === 0) {
 }
 
 console.log('');
-console.log('  已查明的根因（记录，不在本闸门修）：');
-console.log(`    ${DECLARED.rootCause}`);
-console.log(`    后果：${DECLARED.consequence}`);
-console.log(`    修点：${DECLARED.fixLocation}`);
+console.log(`  ${C.yellow}① 真实的 bug（证据链干净）${C.reset}`);
+console.log(`    ${DECLARED.orientationBug}`);
+console.log(`    已修：${DECLARED.orientationFix}`);
+console.log(`    实测效果：${DECLARED.orientationEffect}`);
+console.log('');
+console.log(`  ${C.red}② 但那不是 4 个叶子的原因 —— 我第一版归因错了${C.reset}`);
+console.log(`    ${DECLARED.leafCause}`);
+console.log(`    证伪：障碍物 24×25 mil 正方形、距最近钻孔槽 59.6 mil、`);
+console.log(`          violInRealHole=false；钻孔槽是 31.5×47.2 / 31.5×59.1（长圆）。`);
+console.log(`    错因：用「DRC 叶子坐标 → 最近槽」归因，而叶子坐标是**走线**的位置。`);
 console.log(`    收紧条件：${DECLARED.shrinkWhen}`);
 console.log('');
+
+// ⓪ 障碍物同一性：DRC 的 Slot Region 尺寸必须与钻孔槽尺寸相符
+//
+// 这条直接来自我自己的归因错误：我把 24×25 的方形 region 当成了槽，
+// 于是用槽几何去匹配、去修，全都不生效。判据是「两者尺寸必须相符」。
+const cps = [];
+for (const r of rows) {
+  const lp = join(OUT, r.dir, '_log.json');
+  if (!existsSync(lp)) continue;
+  try {
+    const lg = JSON.parse(readFileSync(lp, 'utf8'));
+    for (const e of (lg.entries || [])) {
+      if (e && e.s === 'slotGeoCmp' && e.v) cps.push({ dir: r.dir, v: e.v });
+    }
+  } catch { /* 读不到不算这里的问题 */ }
+}
+let sizeMismatch = 0;
+const sizeMismatchSample = [];
+for (const cp of cps) {
+  const bb = cp.v.obBBox || [];
+  if (bb.length < 4) continue;
+  const w = bb[2] - bb[0], h = bb[3] - bb[1];
+  // 找该产物的钻孔槽（用 rows 里缓存的）
+  const row = rows.find((r) => r.dir === cp.dir);
+  const slots = row && row.geo && row.geo.slots ? row.geo.slots : [];
+  if (!slots.length) continue;
+  const cx = (bb[0] + bb[2]) / 2, cy = (bb[1] + bb[3]) / 2;
+  let best = null;
+  for (const s of slots) {
+    const dd = Math.hypot(s.center[0] - cx, s.center[1] - cy);
+    if (!best || dd < best.d) best = { s, d: dd };
+  }
+  const ok = best && Math.abs(best.s.w - w) < 3 && Math.abs(best.s.h - h) < 3;
+  if (!ok) {
+    sizeMismatch++;
+    if (sizeMismatchSample.length < 5) {
+      sizeMismatchSample.push(`obBBox ${Math.round(w)}×${Math.round(h)} mil`
+        + ` vs 最近钻孔槽 ${best ? Math.round(best.s.w) : '?'}×${best ? Math.round(best.s.h) : '?'}`
+        + `（距 ${best ? best.d.toFixed(1) : '?'} mil）`);
+    }
+  }
+}
+console.log(`  DRC 报的 Slot Region 障碍物：${cps.length} 条；`);
+console.log(`    尺寸与钻孔槽相符：${cps.length - sizeMismatch} 条`);
+console.log(`    尺寸**不符**（不是同一个对象）：${sizeMismatch} 条`);
+for (const x of sizeMismatchSample) console.log(`      ${x}`);
+console.log('');
+// 这是**声明式基线**，不是「必须成立」的断言。
+// 现状（全部尺寸不符）是已查明的错位；出现「相符」样本才是需要重看的信号。
+if (cps.length && sizeMismatch === cps.length) {
+  console.log(`  ${C.yellow}已声明：${sizeMismatch}/${cps.length} 条尺寸不符${C.reset}`);
+  console.log('    ⇒ DRC 的「Slot Region」与钻孔槽**不是同一个对象**。');
+  console.log('      「用槽几何去修 DRC 叶子」这条路从根上错位 —— 这就是我上一版归因错误的来源。');
+  console.log('      本闸门如实呈现这个错位，并把它当作「还没找到真因」的证据。');
+  console.log('');
+} else if (sizeMismatch > 0) {
+  console.log(`  ${C.yellow}注意${C.reset} ${sizeMismatch}/${cps.length} 条尺寸不符，`
+    + `另 ${cps.length - sizeMismatch} 条相符。`);
+  console.log('    说明有些 DRC 的 Slot Region 确实是真槽 —— 请复核本闸门的声明段。');
+  console.log('');
+} else if (cps.length) {
+  console.log(`  ${C.yellow}★ 全部 ${cps.length} 条尺寸相符${C.reset} —— `
+    + 'DRC 的 Slot Region 就是钻孔槽。');
+  console.log('    那么「用槽几何修」是对的路，请重跑构建看叶子是否归零。');
+  console.log('');
+}
+
+check('⓪b 有 slotGeoCmp 遥测可核（否则「尺寸相符」无从判断）', cps.length > 0,
+  cps.length > 0 ? `${cps.length} 条` : '读不到 slotGeoCmp —— 这条诊断在空转');
+
+// ③ 源码状态：必须能分类，不许沉默
+check('③ 源码谓词可分类（认不出就退 1，不许静默）',
+  srcState === 'buggy' || srcState === 'fixed',
+  srcState === 'other' || srcState === 'error' ? srcWhy : `${srcState}：${srcLine.slice(0, 70)}`);
+
+// ④ 历史产物是「修复前」的快照：代码已修时，它们仍会显示全不一致，这是预期
+if (srcState === 'fixed') {
+  console.log('');
+  console.log(`  ${C.yellow}★ 源码已修，但历史产物仍显示 ${mismatched}/${comparable} 不一致。${C.reset}`);
+  console.log('    这是**预期**：out/ 里那些产物都产生于修复之前，不会自己变。');
+  console.log('    要确认修复生效，必须跑一次新构建，然后看：');
+  console.log('      ① node test/slot-orientation.mjs  —— 新产物应出现「一致」样本');
+  console.log('      ② node test/fabcheck.js <新产物>  —— esp32-usbc 的 Slot Region 叶子应归零');
+  console.log('    确认后把 DECLARED 改成 agree=全部并收紧判据（或直接删掉声明段）。');
+  console.log('');
+} else if (srcState === 'buggy' && nowPct < 100) {
+  console.log('');
+  console.log(`  ${C.yellow}注意${C.reset} 源码仍是已知错形态，但历史产物里出现了「一致」样本。`);
+  console.log('    说明那批产物的槽几何不经过这条判据（例如 rot 恰为 45 边界或非 SLOT 孔）。');
+  console.log('    请核对，不要把 100% 当成普遍规律。');
+  console.log('');
+}
 
 if (fails) {
   console.error(`✗ ${fails} 项不过 —— 上面那份「朝向整体反了」的结论站不住`);
@@ -331,5 +522,5 @@ if (fails) {
 }
 console.log(`SLOT-ORIENTATION=PASS  ${comparable} 条可对照槽：`
   + `${mismatched} 条朝向相反（${nowPct.toFixed(1)}%）、${agree} 条一致；`
-  + `根因已查明在 pipeline3.js L6564`);
+  + `源码谓词=${srcState}（该 bug 已修，但它不是那 4 个叶子的原因）`);
 process.exit(0);
