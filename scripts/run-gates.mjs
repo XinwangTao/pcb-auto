@@ -34,6 +34,15 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  DEFAULT_INPUTS,
+  MANIFEST_SCHEMA_VERSION,
+  aggregate,
+  decideGateVerdict,
+  diffManifests,
+  snapshotInputs,
+} from '../test/_manifest-decide.mjs';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const NODE = process.execPath;
@@ -190,7 +199,19 @@ const GATES = [
   // 去跑它 → 父进程持锁、子进程等锁 → **自己等自己** 900 秒后放弃（实测 exit=2，15 分钟）。
   // 而报错是「别的会话在跑同一仓库」—— 会把人引向「并发冲突」这个错误归因。
   // 本闸门判的是「误包时是否 1 秒内报错退出」，不是猜哪些文件在等锁。
-  ['test/lock-reentrancy.mjs'],
+  // 「输入被中途换掉 ⇒ 退 2；没换 ⇒ 闸门自己的结论一分不改」。
+  //
+  // 动机是真实的、反复发生的：2026-12-07 夜，同一份**一个字都没改**的文档
+  // 在 28 分钟内给出四个相反结论（21:07 PASS → 21:16 FAIL → 21:41 PASS → 23:1x FAIL），
+  // 因为它的输入 out/_probe/fab-census.json 每轮普查都被覆盖。
+  // 红的不是「内容错了」，是「量的时候对象在动」—— 报成「发现了失败」(1) 是归因错误，
+  // 会让读者去改**正确的**文档。正确说法是「这一次没量成」(2)。
+  //
+  // 这道闸门自己必须是**双向**的，否则它就成了一张免罪符：
+  //   A 改输入 + 自述 0 → 必须 2；B 不改 + 自述 0 → 必须 0（防免罪符）；
+  //   C 不改 + 自述 1 → 必须 1（真失败不被掩盖）；D 改输入 + 自述 1 → 必须 2。
+  // 13 条断言把这四象限全测了，夹具用 out/_manifest-probe.json（不碰任何发布证据）。
+  ['test/gates-manifest-gate.mjs'],
   // A/B 可比性：用产物做前后对比前，先排除「路由没跑完」的样本。
   // 我本轮就栽在这里 —— 把一次 routeState=TIMEOUT 的 125 叶子归因给「天线禁区」，
   // 而同一禁区配置另一次构建是 4 叶子（completed）。实测：completed 的叶子中位数 0，
@@ -215,13 +236,74 @@ const GATES = [
   // 代码在 L4693 有意停在「只普查、不建禁布区」，理由是罩偏会堵死 GND 通道 ——
   // 本闸门要求这个「已量清、待决定」的状态可见且带数据，不许退化成一行 found: 0。
   ['test/slot-keepout-structural.mjs'],
+  // 槽禁区几何：声明的 _copperVoids(kind='slot') 必须与钻孔文件的 G85 槽段逐条吻合
+  // （容差 2.5 mil），且盒内 0 焊盘。几何来自 Drill_PTH_Through.DRL，不是猜的：
+  // 两条交叉验证 —— 长度关系（遥测 len = G85 段长 + 直径）与坐标变换
+  // （pcb_mil = drill_mm × 39.3700787，不翻转），四段全部对上。
+  ['test/slot-void-geometry.mjs'],
+  // `_copperVoids` 有效性：built > 0 只证明对象被创建，不证明布线器绕开了。
+  // 实测（2026-12-08，分母 249 份产物）：74 份有禁区，58 份（78.4%）0 叶子 0 被穿；
+  // 1 份（1.4%）禁区被走线穿过 —— esp32-usbc 的 4 条窄槽禁区，叶子 4→7、净效果更差。
+  // 所以机制多数有效但不是保证；本闸门盯「建了却被穿过」这类不报错的失败。
+  ['test/coppervoids-effectiveness.mjs'],
 ];
 
 const argv = process.argv.slice(2);
 const only = argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : null;
 const failFast = argv.includes('--fail-fast');
+/*
+ * 额外要盯的输入（可重复）。**只能追加，不能替换**默认集 ——
+ * 这是有意的：如果允许「缩小监视集」，那就能用一句参数把这道保护关掉，
+ * 而关掉它的命令看起来完全无害。默认集必须始终在看着。
+ *
+ * 它存在是为了让测试能确定性地制造一次「输入变了」：
+ *   node scripts/run-gates.mjs --only <某闸门> --manifest-watch <该闸门会写的文件>
+ */
+const watchExtra = argv.reduce((acc, a, i) => (a === '--manifest-watch' && argv[i + 1] ? acc.concat(argv[i + 1]) : acc), []);
+const WATCHED = [...DEFAULT_INPUTS, ...watchExtra];
 
-const selected = only ? GATES.filter((g) => g.join(' ').includes(only)) : GATES;
+/*
+ * **每道闸门额外要盯的输入。** 默认集兜底，这里是「这道闸门的输入不止默认那几个」的部分。
+ *
+ * 为什么必须按闸门声明、而不是把所有东西塞进一个全局集：
+ * 闸门的「输入」是**各自不同**的 —— `syntax-gate` 的输入是源码树（含 out/_probe/ 下
+ * 一批 .py 量具），`cli-contract` 只关心 cli/ 与 core/。用一套全局集去套所有闸门
+ * 只有两种结局：要么漏（.py 漂移看不见，于是把那道真红归因错），要么噪声
+ * （每个闸门都被无关文件的改动判成没量成，信号很快没人信）。
+ *
+ * 键 = GATES 里的脚本相对路径。值是监视项，支持 `dir/*.ext`。
+ */
+const GATE_WATCH = {
+  // syntax-gate 扫的是全树源码（含未跟踪文件 —— 它被要求这样做，否则对新文件是瞎的）。
+  // 实测依据（2026-12-08 00:11）：out/_probe/ 下两个一次性的 .py 补丁脚本刚被写坏时，
+  // syntax-gate 立刻红在这两个文件上；它们被删掉之后又转绿。
+  // 也就是说这道闸门的结论**确实依赖**那批 .py 的当下内容 —— 它必须被监视，
+  // 否则一次「恰好在坏的瞬间跑到」会被报成「仓库里有语法错误」（真失败，1），
+  // 而实际是「量的时候对象在动」（没量成，2）。
+  'test/syntax-gate.mjs': ['out/_probe/*.py'],
+};
+
+function watchedFor(gatePath) {
+  const extra = GATE_WATCH[gatePath] || [];
+  // 去重但保序：默认集在前（它们是「共同输入」），闸门自己的在后
+  return [...new Set([...WATCHED, ...extra])];
+}
+
+/*
+ * --append-gate <路径>：把一道**不在清单里**的脚本也跑一遍。**测试专用。**
+ *
+ * 为什么需要它：验证「输入被改写 ⇒ 2」这条判据时，必须有一道能被精确控制
+ * 「何时改写、自述什么退出码」的**夹具**闸门。夹具不能进 GATES ——
+ * 一道可以按环境变量返回任意退出码的「闸门」如果进了清单，就等于给计数加了
+ * 一个可被人随意操纵的项。
+ *
+ * 与 --manifest-watch 同一套原则：**只能追加，不能移除**。
+ * 任何能减少被检查范围的参数，都会变成「一句话关掉这道保护」的开关。
+ */
+const appendGates = argv.reduce((acc, a, i) => (a === '--append-gate' && argv[i + 1] ? acc.concat([[argv[i + 1]]]) : acc), []);
+const selected = only
+  ? GATES.filter((g) => g.join(' ').includes(only)).concat(appendGates)
+  : GATES.concat(appendGates);
 
 if (argv.includes('--list')) {
   for (const [i, g] of selected.entries()) console.log(`${String(i + 1).padStart(2)}. node ${g.join(' ')}`);
@@ -254,6 +336,9 @@ for (const [i, g] of selected.entries()) {
     continue;
   }
   const s = Date.now();
+  // 跑之前取一次输入快照：用来判断「这道闸门量的时候，对象有没有在动」。
+  const gateWatched = watchedFor(g[0]);
+  const snapBefore = snapshotInputs({ root: ROOT, paths: gateWatched });
   const r = spawnSync(NODE, g.map((p) => (p.startsWith('-') ? p : join(ROOT, p))), {
     cwd: ROOT,
     encoding: 'utf8',
@@ -262,16 +347,32 @@ for (const [i, g] of selected.entries()) {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const ms = Date.now() - s;
+  const snapAfter = snapshotInputs({ root: ROOT, paths: gateWatched });
+  const changedInputs = snapBefore.ok && snapAfter.ok
+    ? diffManifests(snapBefore.manifest, snapAfter.manifest)
+    : [];
   // 退出码语义由各闸门自己保证：0 通过 / 1 发现失败 / 2 环境问题。
   // 这里**不做转换**，也不把非 0/1/2 猜成某种含义 —— 猜会把「被信号杀掉」
   // 说成「代码有问题」。
   const code = r.status === null ? -1 : r.status;
-  const verdict = code === 0 ? 'PASS' : code === 1 ? 'FAIL' : code === 2 ? 'ENV' : 'CRASH';
-  results.push({ label, code, verdict, ms });
+  const d = decideGateVerdict({ gateCode: code, changedInputs });
+  const verdict = d.verdict === 'ENV_INPUT_CHANGED' ? 'ENV' : d.verdict;
+  results.push({
+    label, code, verdict, ms,
+    // 保留闸门自己的码与不可采信的原因，供汇总与排查用
+    gateCode: d.gateCode, inputChanged: d.changed, why: d.reason,
+  });
 
   const tag = verdict.padEnd(5);
   console.log(`${String(i + 1).padStart(2)}/${selected.length} ${tag} ${(ms / 1000).toFixed(1).padStart(6)}s  ${label}`);
 
+  if (d.verdict === 'ENV_INPUT_CHANGED') {
+    // 这条必须**单独**打出来：它和「环境缺东西」处置完全不同 ——
+    // 一个是「去备环境」，一个是「等没人动它再量一次」。
+    console.log('      ⚠ 输入在运行期间被改写，本次结论不可采信：');
+    for (const c of d.changed) console.log('        ' + c.path + '  ' + String(c.before) + ' → ' + String(c.after));
+    console.log('      处置：等那条并行写入停下来再重跑本闸门。不要因此去改文档/锚点。');
+  }
   if (verdict !== 'PASS') {
     // 输出有界：只打最后 25 行。全文在需要时用 --only 单独跑。
     const txt = `${r.stdout || ''}${r.stderr || ''}`.trim().split('\n');
@@ -288,25 +389,40 @@ for (const [i, g] of selected.entries()) {
   }
 }
 
-const pass = results.filter((r) => r.verdict === 'PASS');
-const fail = results.filter((r) => r.verdict === 'FAIL');
-const env = results.filter((r) => r.verdict === 'ENV');
-const crash = results.filter((r) => r.verdict === 'CRASH');
+/*
+ * 汇总交给 _manifest-decide 的 aggregate：优先级是
+ *   真失败（输入没变却 FAIL/CRASH） > 没量成（ENV / 输入被改写 / 没跑到） > 通过
+ *
+ * 为什么真失败优先：一个「输入没变却确实失败」的闸门是可复现的真实缺陷，
+ * 不该因为另一道闸门的输入漂移被整体盖成「没量成」。
+ */
 const unrun = selected.length - results.length;
+const agg = aggregate(results, unrun);
+const { passed: pass, gateCount, fail, env, crash, inputChanged } = agg;
 
 console.log('='.repeat(78));
-console.log(`通过 ${pass.length} / 跑了 ${results.length} / 清单 ${selected.length}`);
-if (fail.length) {
-  console.log(`\n✗ 发现失败 ${fail.length} 条：`);
-  for (const r of fail) console.log('    ' + r.label);
+console.log(`通过 ${pass} / 跑了 ${results.length} / 清单 ${selected.length}`);
+// 注意：这里都是**数字**（来自 aggregate），不是数组。用 .length 会得到 undefined
+// 并让下面的 `if (...length)` 恒假 —— 实测就是这样把一道 FAIL 报成了 PASS。
+const pick = (v) => results.filter((r) => r.verdict === v);
+if (fail) {
+  console.log(`\n✗ 发现失败 ${fail} 条（输入未变却确实失败 ⇒ 可信的失败）：`);
+  for (const r of pick('FAIL')) console.log('    ' + r.label);
 }
-if (env.length) {
-  console.log(`\n⚠ 环境问题 ${env.length} 条（不是代码失败，是这台机器缺东西）：`);
-  for (const r of env) console.log('    ' + r.label);
+if (inputChanged) {
+  console.log(`\n⚠ 输入被改写 ${inputChanged} 条（量的时候对象在动 ⇒ 这一次没量成，不是失败）：`);
+  for (const r of results.filter((x) => x.inputChanged && x.inputChanged.length)) {
+    console.log(`    ${r.label}`);
+    for (const c of r.inputChanged) console.log(`        ${c.path}  ${c.before} → ${c.after}`);
+  }
 }
-if (crash.length) {
-  console.log(`\n✗ 异常退出 ${crash.length} 条（超时/信号，既不是通过也不是代码失败）：`);
-  for (const r of crash) console.log('    ' + r.label);
+if (env) {
+  console.log(`\n⚠ 环境问题 ${env} 条（不是代码失败，是这台机器缺东西）：`);
+  for (const r of pick('ENV')) console.log('    ' + r.label);
+}
+if (crash) {
+  console.log(`\n✗ 异常退出 ${crash} 条（超时/信号，既不是通过也不是代码失败）：`);
+  for (const r of pick('CRASH')) console.log('    ' + r.label);
 }
 if (unrun > 0) {
   console.log(`\n⚠ 有 ${unrun} 条**没跑**（--fail-fast 截断）。这个数字不是通过。`);
@@ -314,13 +430,18 @@ if (unrun > 0) {
 console.log(`耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
 // 0/1/2 三分：只报一种含义，别让退出码兼职。
-if (fail.length || crash.length) {
-  console.log('\nGATES=FAIL');
+// 优先级与判据一致（见 test/_manifest-decide.mjs 的 aggregate）：
+//   真失败（输入未变却 FAIL/CRASH） > 没量成（ENV / 输入被改写 / 没跑到） > 通过
+if (fail || crash) {
+  console.log(`\n${agg.verdict}`);
+  console.log(`  ${agg.why}`);
   process.exit(1);
 }
-if (env.length || unrun > 0) {
-  console.log('\nGATES=INCOMPLETE（没有失败，但有闸门没能在本机跑完）');
+if (env || inputChanged || unrun > 0) {
+  console.log(`\n${agg.verdict}`);
+  console.log(`  ${agg.why}`);
   process.exit(2);
 }
-console.log('\nGATES=PASS');
+console.log(`\n${agg.verdict}`);
+console.log(`  ${agg.why}`);
 process.exit(0);

@@ -1,0 +1,14 @@
+{
+  "_why": "本仓库当前**没有任何** kind=\"slot\" 的 _copperVoids 声明。这不是遗漏，是一次实测后的决定。",
+  "decidedAt": "2026-12-08T00:20:00+08:00",
+  "what": "esp32-usbc 的 fabcheck 唯一阻断是 4 个 Clearance Error | Slot Region to Track。为消掉它们，给该设计加了 4 条 _copperVoids(kind=slot)，几何取自 Gerber.zip → Drill_PTH_Through.DRL 的 G85 槽段（与钻孔逐条吻合，偏差 0.47 mil；盒内 0 焊盘：GTS 0/71、GTL 0/105）。",
+  "measured": "同一次 build-board（2026-12-08T00:10–00:19+08:00）的 A/B：无禁区 233329 是 4 叶子（Slot Region ×4）；有禁区 001024 是 7 叶子（Slot Region ×3 + Prohibited Region ×2 + SMD Pad to Track ×2）。遥测 declared=4 built=4 skipped=0 —— 禁区确实建成了，但走线穿过了它，且挤压出两类新违规。净效果 4 → 7，更差。",
+  "decision": "回退 _copperVoids。esp32-usbc 回到不带槽禁区的状态。",
+  "notAGeneralClaim": "这**不**等于「_copperVoids 无效」。全库实测（分母 249 份产物）：74 份有禁区，其中 58 份（78.4%）是 0 叶子且 0 被穿 —— 机制多数情况下有效。被穿过的只有 1 份（1.4%），就是这次。准确表述是「4 条窄槽禁区这个几何上没被绕开」。",
+  "revisitWhen": [
+    "pipeline3.js 的槽探测改为查焊盘孔（Pad）而非填充（Fill），使自动探测能建禁区时；",
+    "或布线器对禁布区的尊重行为有更新时；",
+    "或改用别的机制（如布线后 fixClearance 重试、或把槽间距要求下调）时。"
+  ],
+  "trackedIn": "docs/ENCLOSURE.md §9.9"
+}
