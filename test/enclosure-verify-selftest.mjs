@@ -698,6 +698,52 @@ function runGate(dir) {
       r.out.split('\n').find((l) => /选墙依据|rotation/.test(l)) || '(无相关输出)');
     rmSync(d, { recursive: true, force: true });
   }
+
+  // ★ 切向对齐：开口在正确的墙上、但沿墙方向挪 20mm ⇒ 必须红。
+  //
+  // 这条防的是什么：`enclosure.mjs` 里切向坐标来自
+  //   const along = (side === '+X' || side === '-X') ? my : mx;
+  // 把 my/mx 写反，开口就沿墙偏 20+mm，而**法向判据完全看不出来**
+  // （它只查「在不在正确的墙上」）。本仓库犯过同类错（±Y 墙名接反，30/30 全绿）。
+  {
+    // 基准：切向对齐的好样本必须过
+    const good = [{
+      des: 'USB1', footprint: 'USB-C_SMD-TYPE-C-31-M-12_1',
+      side: '+Y', distToEdge: 5.66, wallSource: 'rotation',
+      cx: 0, cy: PLAN.outerMm.h / 2, cz: 6.55,
+      sx: 9.5, sy: 8, sz: 4.1, width: 9.5, height: 4.1,
+    }];
+    const rows = [{
+      des: 'USB1', device: 'USB-C', footprint: 'USB-C_SMD-TYPE-C-31-M-12_1',
+      rot: 180, x: 0 + PLAN.boardMm.w / 2, y: PLAN.outerMm.h / 2 - PLAN.boardMm.h / 2,
+    }];
+    const dOk = makeOutDir(goodParts(), { cutouts: good, pnpRows: rows });
+    const rOk = runGate(dOk);
+    check('★ USB1 开口与连接器切向对齐（沿墙方向）：好样本通过', rOk.code === 0,
+      `exit=${rOk.code}` + (rOk.code
+        ? ' ' + rOk.out.split('\n').filter((l) => /✗/.test(l)).join(' | ').slice(0, 180) : ''));
+    rmSync(dOk, { recursive: true, force: true });
+
+    // 坏样本 A：cutout 切向挪 +20mm（模拟 my/mx 写反）
+    const shifted = [{ ...good[0], cx: 20 }];
+    const dA = makeOutDir(goodParts(), { cutouts: shifted, pnpRows: rows });
+    const rA = runGate(dA);
+    check('★ USB1 开口与连接器切向对齐（沿墙方向）：偏 20mm → exit 1', rA.code === 1, `exit=${rA.code}`);
+    check('★ USB1 开口与连接器切向对齐（沿墙方向）：指出切向偏差',
+      /切向偏|切向对齐/.test(rA.out),
+      rA.out.split('\n').find((l) => /切向/.test(l)) || '(无相关输出)');
+    rmSync(dA, { recursive: true, force: true });
+
+    // 坏样本 B：cutout 切向跨度收窄到 8.0mm（< 连接器 8.94）
+    const narrow = [{ ...good[0], sx: 8.0, width: 8.0 }];
+    const dB = makeOutDir(goodParts(), { cutouts: narrow, pnpRows: rows });
+    const rB = runGate(dB);
+    check('★ USB1 开口切向跨度覆盖连接器：跨度 8.0mm < 8.94mm → exit 1', rB.code === 1, `exit=${rB.code}`);
+    check('★ USB1 开口切向跨度覆盖连接器：指出覆盖不了',
+      /跨度覆盖|覆盖连接器/.test(rB.out),
+      rB.out.split('\n').find((l) => /跨度/.test(l)) || '(无相关输出)');
+    rmSync(dB, { recursive: true, force: true });
+  }
 }
 
 // ── 17. ★ lid 的 8 项判据各来一个反例 ────────────────────────────────

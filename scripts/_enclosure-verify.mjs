@@ -24,6 +24,11 @@ const ROOT = resolve(HERE, '..');
 const argv = process.argv.slice(2);
 const dir = argv.find((a) => !a.startsWith('--'));
 const quiet = argv.includes('--quiet');
+// 颜色：与 test/ 下其它闸门同一套。用于「未核对」这类展示行（不是断言）。
+const C = {
+  reset: '\x1b[0m', dim: '\x1b[90m',
+  green: '\x1b[32m', red: '\x1b[31m', yellow: '\x1b[33m',
+};
 
 if (!dir) { console.error('用法: node scripts/_enclosure-verify.mjs <out-dir>'); process.exit(2); }
 
@@ -342,6 +347,64 @@ try {
       chk(`${c.des} 开口在正确的墙上`, wallOk,
         `${basis} ⇒ 应为 ${shouldBe}，实际开在 ${c.side}`
         + `（开口中心 ${c.side.includes('X') ? 'cx=' + c.cx : 'cy=' + c.cy}）`);
+
+      // ── ⑤ 切向对齐：沿墙方向开口必须对准连接器 ─────────────────────
+      //
+      // 上面那几条只查**法向**（在不在正确的墙上）。如果开口在正确的墙上、
+      // 但沿墙方向偏了 20mm，插头会被壁挡住 —— 而旧闸门**照样全绿**。
+      //
+      // 这不是假想的错：`enclosure.mjs` 里切向坐标来自一行三元表达式
+      //   const along = (side === '+X' || side === '-X') ? my : mx;
+      // 把 my/mx 写反，切向就错，而法向判据完全看不出来。
+      // 本仓库已经犯过同类错（±Y 墙名接反、30/30 全绿）。
+      //
+      // 实测两个真实产物：切向偏差 0.000 mm（实现是对的），
+      // 但闸门此前**从不检查**这一项。
+      const isXNormal = c.side === '+X' || c.side === '-X';
+      const tangCut = isXNormal ? c.cy : c.cx;        // 开口切向中心
+      const tangConn = isXNormal ? my : mx;           // 连接器切向中心
+      const tangDelta = Math.abs(tangCut - tangConn);
+      chk(`${c.des} 开口与连接器切向对齐（沿墙方向）`, tangDelta <= 0.5,
+        `切向偏差 ${tangDelta.toFixed(3)} mm（开口 ${tangCut} vs 连接器 ${tangConn}）`
+        + ` —— 超过 0.5mm 则插头会被壁挡住`);
+
+      // ── ⑥ 切向跨度：连接器实体必须完全落在开口内 ─────────────────
+      //
+      // 开口够宽 ≠ 够宽到能过连接器。USB-C 实体外包络实测 8.94mm 宽
+      // （见 docs/ENCLOSURE.md §9.11 的实测记录），开口规则给的 9.5mm
+      // 每边留 0.28mm。
+      //
+      // **只对 USB-C 生效。** 第一版把 8.94 套到所有连接器上，立刻误报了
+      // `CONN-TH_XY301V-A-5.0-2P`（2 脚 5.08mm 螺钉端子，开口 7.08 正是它的
+      // 正确规则 max(6.0, 2×2.54+2.0)）。那是「不适用被记成失败」——
+      // 本 session 第七次（见 docs/ENCLOSURE.md §9.12）。
+      //
+      // 其它类型**如实报告未核对**，不计入失败：我没有它们的实测实体宽度，
+      // 硬编一个数字就是编造判据。
+      const CONN_TANG_MM = 8.94;   // USB-C 16P 实体切向宽度（实测）
+      if (isUsbC) {
+        const cutSpan = isXNormal ? c.sy : c.sx;
+        const cutLo = tangCut - cutSpan / 2;
+        const cutHi = tangCut + cutSpan / 2;
+        const conLo = tangConn - CONN_TANG_MM / 2;
+        const conHi = tangConn + CONN_TANG_MM / 2;
+        const covers = conLo >= cutLo - 0.01 && conHi <= cutHi + 0.01;
+        chk(`${c.des} 开口切向跨度覆盖连接器`, covers,
+          `开口 [${cutLo.toFixed(2)}, ${cutHi.toFixed(2)}] 跨度 ${cutSpan}`
+          + ` 需覆盖 USB-C 实体 [${conLo.toFixed(2)}, ${conHi.toFixed(2)}] 跨度 ${CONN_TANG_MM}`);
+      } else {
+        // 不适用 ≠ 失败。但必须说出来，否则「没核对」会被读成「核对过」。
+        //
+        // 这里**不用 chk**：`chk(..., true, ...)` 是一条永不失败的断言，
+        // 而「一个不可能失败的条件不是防线，是幻觉」。它被抓过 ——
+        // test/negative-coverage.mjs 报「32 条断言里 1 条没有反例」，
+        // 因为恒真条件造不出反例。它本来就不是断言，只是告知读者。
+        if (!quiet) {
+          console.log(`  ${C.dim}– ${c.des} 开口切向跨度覆盖连接器：未核对`
+            + `（封装「${String(row.footprint || c.footprint || '')}」不是 USB-C，`
+            + `没有实测实体宽度 ⇒ 不是通过，是没核对）${C.reset}`);
+        }
+      }
       // wallSource 必须存在且与推导依据一致，防止「实现静默退化成最近边」
       if (isUsbC && rotOk) {
         chk(`${c.des} 选墙依据标注为 rotation`, c.wallSource === 'rotation',
