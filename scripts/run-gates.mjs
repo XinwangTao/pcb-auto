@@ -383,6 +383,10 @@ const GATES = [
   // 走线仍是 10/12mil ⇒ NEED 少算 1.75~2.75 mil ⇒ 走廊「通过检查」但实际仍违规（假安全）。
   // 实测语料 410/411 = 99.8% 的配对都按旧值算过。
   ['test/need-halfwidth.mjs'],
+  // 结构性无解：clearanceSkipTooShort 的「几何不允许」混着两件事 ——
+  // 长度不够（能换走廊修）与**端点贴着障碍物**（dogleg 平移不改变端点 ⇒ 结构上无解）。
+  // 实测（分母 215 条 / 44 个产物）：后者 167 = 77.7%，含它的产物 43/43 = 100%。
+  ['test/structural-infeasibility.mjs'],
 ];
 
 const argv = process.argv.slice(2);
