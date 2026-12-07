@@ -261,6 +261,12 @@ const GATES = [
   // 而 pipeline3.js 的 NPTH 普查只遍历焊盘（定位柱不是焊盘）⇒ npthCount 恒 0，
   // 这个 0 被读成「板上没有 NPTH」，把答案藏了 13 轮。
   ['test/drc-slot-is-npth.mjs'],
+  // 阻断产物的新旧分布：不许把修复前的旧账当现值。
+  // cleanup.ps1 保留「最新 40 + 每设计最新 1」，后者可能比任何修复都旧，
+  // 所以「最近 40 个里有几个可下单」必然混入旧账，**不是通过率**。
+  // 判据是**时间顺序单调性**（最新阻断必须早于最新可下单），不自称因果 ——
+  // 一旦某次重建反而坏掉，阻断产物会变成最新的，立刻红。
+  ['test/blocked-artifact-staleness.mjs'],
 ];
 
 const argv = process.argv.slice(2);

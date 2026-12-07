@@ -20,14 +20,17 @@
 | 阻断实例分类 | `drc.leaves.open` 62 · `gerber.coord.outside` 38 · `file.missing` 18 · `pnp.outside` 8 · `drill.outside` 6 · `netlist.parse` 3 · `gerber.copper.thin` 3 · `antenna.keepout.copper` 2 · `gerber.layer.missing` 1 · `antenna.keepout.unmeasured` 1 · `gerber.copper.empty` 1 · `bom.empty` 1 · `gerber.mask.top.empty` 1 · `gerber.silk.top.empty` 1 | 实例数（一个目录可有多条；合计 146 > 63 个目录，同一目录可有多条阻断） | 180 s | 2026-12-07T18:50:05+08:00（产出这组数的是本版提交里的 `fabcheck` 脚本，sha12 `FA5D001397BD`） | 快照的 `blocker_ids` |
 | `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-07T09:53:49.208Z | `node cli/pcb.mjs fabcheck examples/d1` |
 | `doctor` | 退出 0 · 8 通过 / 2 提醒 / 0 阻塞（**前提：仓库根已 `npm install`**；干净 clone 里会多一条 acorn/eslint-scope 缺失，正确地报成阻塞，退出 1） | 10 项前置检查 | 不设窗口 | 2026-12-07T09:51:55.173Z | `node cli/pcb.mjs doctor` |
-| `npm test` 串起来的闸门数 | 68 | `scripts/run-gates.mjs` 的 `GATES` 清单 | 不设窗口 | 2026-12-08（读源码 + 全跑） | 见下面「闸门数口径」 |
+| `npm test` 串起来的闸门数 | 69 | `scripts/run-gates.mjs` 的 `GATES` 清单 | 不设窗口 | 2026-12-08（读源码 + 全跑） | 见下面「闸门数口径」 |
 | CLI 契约测试 | 25 项全过 | 25 个 `check()` | 不设窗口 | 2026-12-07T17:52:28+08:00 | `node test/cli-contract.mjs` |
 | 插件装载测试 | 10 项全过 | 10 项 | 不设窗口 | 2026-12-07T17:52:40+08:00 | `node test/plugin-harness.mjs` |
 | `fabcheck` 判据突变测试 | 16 / 16 命中 · 覆盖 15 / 72 = 20.8 % | 16 个突变 / 72 个注册判据 | 不设窗口 | 2026-12-07T17:53:13+08:00 | `node test/mutants.mjs` |
 | `npm pack --dry-run` | 790 文件 · 打包 3.68 MiB · 解包 11.52 MiB | `package.json` 的 `files` 白名单 | 不设窗口 | 2026-12-07T18:19:05+08:00（**在主工作树量的**；含并行会话的未跟踪探针文件，干净 worktree 会偏小） | `npm pack --dry-run --json` |
 | 无人值守记录 | 83 条（4 轮）/ ok 70、not ok 13 | `logs/overnight-summary.json` 的条目 | 不设窗口 | 2026-11-26T01:56:18+08:00 – 2026-11-26T09:22:02+08:00 | `node -e "const a=require('./logs/overnight-summary.json');console.log(a.length, new Set(a.map(r=>r.round)).size)"` —— **此命令只能在作者机器上跑**：`logs/` 被 `.gitignore` 忽略（见 `.gitignore` 的 `/logs/`），裸 clone 里没有这个文件，`require` 会 `MODULE_NOT_FOUND`。与 T6/T7 同一口径：**缺语料 = 跑不了，不写进「通过」的分母** |
 | 首个 fabcheck 退出码 0 的产物 | **1 个** （`out/AI_ESP32_C3_最小系统_13pc12u-20261208-005227`） | `scripts/fabcheck.js <dir>` 退出码；分母 = 全部产物目录 | 新构建会改变 —— 这是**某一次构建的读数**，不是通过率 | 2026-12-08T00:56+08:00（构建 235.9 s） | 三处复核一致：fabcheck exit 0、`cli/pcb.mjs fabcheck` orderable:true、`verify` PASS 21/21 |
-| 最近 40 个产物的可下单截面 | **30 / 40（75.0 %）** | `out/_probe/live-orderability.mjs 40` 逐个跑 `scripts/fabcheck.js`，权威 = 退出码；分母 = 最近 40 个产物目录（受 cleanup.ps1「保留最新 40」影响） | **每次构建都会变**；这不是全库 237/261 的口径，也不是历史趋势 | 2026-12-08T01:07:13+08:00（耗时 4.5 s） | 10 个阻断：`drc.leaves.open` 9、`file.missing` 6、`antenna.keepout.copper` 1、`netlist.parse` 1（一个产物可有多条） |
+| 最近 40 个产物目录的可下单截面 | **30 / 40** | `out/_probe/live-orderability.mjs 40` 逐个跑 `scripts/fabcheck.js`，权威 = 退出码；分母 = 最近 40 个**目录**（受 cleanup.ps1「保留最新 40 **+ 每设计最新 1**」影响） | ⚠ **这个分母会混入旧账**：那「每设计最新 1」可能比修复还旧。**不要把它读成「当前可下单率」** | 2026-12-08T01:07:13+08:00（耗时 4.5 s） | 10 个阻断**全部**早于最新的可下单产物（最新阻断 16:41:07Z ＜ 最新可下单 16:55:57Z），即时间顺序单调改善、无近期回归；见 `test/blocked-artifact-staleness.mjs` |
+| 阻断产物的新旧分布 | **10 个阻断里 0 个是「最新」** | 同上分母；判据 = 最新阻断产物的 `generatedAt` 是否早于最新可下单产物 | 新构建会改变；**这是「有没有回归」的读数，不是通过率** | 2026-12-08T01:15+08:00 | `BLOCKED-STALENESS=PASS`；反向证明 3 处注入全抓（时间改到 2099 / 删 generatedAt / 提交 sha 不存在） |
+| esp32-usbc 连续构建可下单 | **2 / 2 次构建**（均 exit 0、0 阻断、0 DRC 叶子） | 分母 = 同一设计（`designs/esp32-usbc.json`）在修复后的**连续两次** `build-board`；每次都用 `scripts/fabcheck.js` 退出码判定 | **n=2 不是「率」**，只证明可复现，不证明长期稳定；设计改动会让它归零重算 | 2026-12-08T01:07:13+08:00（235.9 s）与 01:14:58+08:00（214.2 s） | 产物 `…005227` 与 `…011126`；`orderable:true`、`blockerCount:0`、`drcLeafCount:0`；两次流水线段 206 s / 186 s |
+
 
 
 
@@ -172,3 +175,15 @@ v1.3.0 起，这些页面**已经改成引用本页**，不再各存一份数值
 
 要现值：跑 `out/_probe/live-orderability.mjs <N>`（逐产物调 `fabcheck.js`，权威 = 退出码），
 或者先确保 `census` 真的写出了新报告（`refreshed:true`）。
+
+### 截面 ≠ 通过率：`cleanup.ps1` 会给你混入旧账
+
+`cleanup.ps1` 的策略是「保留最新 40 个 + **每个设计名最新 1 个**」。
+后者可能比任何修复都旧。于是「最近 40 个目录里有几个可下单」这个读数
+**必然混入旧账**，它不是「当前通过率」。
+
+实测（2026-12-08T01:15+08:00，分母 40 个目录）：30 可下单 / 10 阻断，
+而那 10 个阻断**全部**早于最新的可下单产物（16:41:07Z ＜ 16:55:57Z）。
+
+要看「有没有回归」，用 `test/blocked-artifact-staleness.mjs`：
+它判的是**时间顺序单调性**（最新阻断是否早于最新可下单），不自称因果。
