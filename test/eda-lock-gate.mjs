@@ -225,6 +225,53 @@ if (proof.code === null) {
     proof.code !== 0 ? `${pf.length} 条失败` : '')
 }
 
+// ─────────────────────────────────────────────────────────────────
+// ②b 行为层：PowerShell 侧公共 helper（给「绕开锁的入口」用的那一份）
+// ─────────────────────────────────────────────────────────────────
+/*
+ * `scripts/eda-lock.ps1` 是给审计里那批「能直接驱动 EDA 但不持锁」的 `.ps1` 入口
+ * 用的公共件。它错了，那些入口就会以为自己在锁内、实际没有 —— 比不加锁更危险，
+ * 因为它让锁看起来覆盖了那些路径。所以它必须有独立的行为验证。
+ */
+const PSH = join(ROOT, 'test', 'eda-lock-ps-helper.ps1')
+if (!existsSync(PSH)) {
+  bad('②b 行为层：PowerShell 公共 helper 的测试存在', 'test/eda-lock-ps-helper.ps1 不存在')
+} else {
+  const psh = run('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', PSH])
+  if (psh.code === null) {
+    console.log('  ENVSKIP 跑不了 PowerShell helper 测试')
+  } else {
+    const pf = psh.out.split('\n').filter((l) => /^\s+FAIL/.test(l))
+    check('②b 行为层：scripts/eda-lock.ps1 按预期工作（抢锁/可重入/心跳/所有权/拒绝并发）', psh.code === 0,
+      psh.code !== 0 ? `exit=${psh.code}，${pf.length} 条断言失败：${(pf[0] || '').trim()}` : '')
+    for (const l of pf.slice(0, 5)) console.log(`         ${l.trim()}`)
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// ②c 接线层：那批「绕开锁」的入口真的接上了
+// ─────────────────────────────────────────────────────────────────
+/*
+ * 一个 helper 写得再好，没人用就等于没有。审计（docs/EDA-LOCK-AUDIT.md）点名了
+ * 13 个能直接驱动 EDA 而不持锁的入口，其中 `scripts/run.ps1` **最危险**
+ * （它能把任意脚本送进 EDA）。
+ *
+ * 这里只断言「已经接上的那几个，接线还在」。没接上的那些在审计表里明确标着
+ * 「未完成」—— 不把它们偷偷算进「已覆盖」，因为那是把没做记成做完了。
+ */
+const GUARDED = [
+  { file: 'scripts/run.ps1', what: '通用 invoke 封装（可送任意代码进 EDA）' },
+  { file: 'scripts/eda-parts.mjs', what: '料号查询（缓存未命中就打 CLI）' },
+]
+for (const g of GUARDED) {
+  const p = join(ROOT, g.file)
+  if (!existsSync(p)) { bad(`②c ${g.file} 存在`, '文件不见了'); continue }
+  const txt = readFileSync(p, 'utf8')
+  const wired = /eda-lock/.test(txt) && /(Enter-EdaLock|acquire\()/.test(txt)
+  check(`②c ${g.file} 已接锁（${g.what}）`, wired,
+    '找不到 eda-lock 接线。后果：这个入口能绕过锁直接驱动 EDA —— 正是用户要求消除的那件事。')
+}
+
 console.log('')
 if (fails) {
   console.error(`✗ ${fails} 项不符 —— 「两个会话不同时驱动 EDA」这条不变式没有机制在守`)

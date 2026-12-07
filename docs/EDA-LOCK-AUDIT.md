@@ -15,7 +15,12 @@
 ## 1. 一句话结论
 
 **不能保证。** 现在的跨进程互斥是一把**opt-in（自愿加入）**的锁：只有 `run-all.ps1` 这一条路径会真正去抢 `.pipeline.lock`，
-而仓库里**至少 13 个入口**能直接 `lceda-pro invoke` 或 `open/close session` 驱动 EDA，它们**一个都不持有这把锁**（多数连检查都没有）。
+而仓库里**至少 13 个入口**能直接 `lceda-pro invoke` 或 `open/close session` 驱动 EDA。
+
+> **进展（2026-12-07 夜，审计之后）**：已接锁 2 条 —— `scripts/run.ps1`（最危险那条）与
+> `scripts/eda-parts.mjs`；公共件是 `scripts/eda-lock.ps1`（可重入，令牌 `PCB_AUTO_EDA_LOCK_TOKEN`）。
+> **剩余 11 条仍是 opt-in**，见下表标「绕开」的行 —— 这份欠账没有被抹掉。
+> 判据由 `test/eda-lock-gate.mjs` 的 ②b/②c 层钉住（含 PowerShell helper 的独立行为验证）。
 更糟的是权威锁自己有两个缺陷：**持锁期间从不刷新 mtime**，所以 90 分钟陈旧阈值会在大构建跑到一半时把锁判死；
 并且陈旧锁清理是「先判后删」的非原子操作。所以「两个会话不同时驱动 EDA」目前**依赖操作者自觉**，不依赖机制。
 
@@ -50,9 +55,9 @@
 | 11 | `run-overnight.ps1` | 否（不 invoke；只杀进程 + 启 run-all） | 复用**同一把** `.pipeline.lock`（同一路径、同一 `CreateNew` 手法），清理期临时持有 | **安全**（但判陈旧口径不是逐字一致，见 §4/H6） | `:88-93` `CreateNew` + 写 `pid/start/design=overnight-cleanup`；`:106-116` 抢到才清、`finally` 释放；`:198-204` `Start-Process pwsh … run-all.ps1` |
 | 12 | `run-all.prev.ps1` / `run-overnight.prev.ps1` / `accept.prev.ps1`（根目录 3 个旧副本） | 是（同现版） | **是**（prev 版里同一套 Acquire-Lock） | **安全**（但与现版是两份实现） | `run-all.prev.ps1:182-222` 与现版同构；`:188` `CreateNew`；`:209` `> 90` 判陈旧；`:1146` `finally { Release-Lock }`；`:20` 硬编码本机 EDA 可执行文件绝对路径（**不在此复述具体路径**——`dev-path-scan` 会把它算成本机路径，正确做法是引述而不抄写） |
 | 13 | `scripts/pipeline3.js`（及 `pipeline3-rec.js` / `pipeline3-rec-zoom.js` / `pipeline3.prev.js`） | 否（**不能直接启动**） | 不涉及 | **安全（不是入口，是载荷）** | `pipeline3.js:13` `const A = __CLI__.args`（变量只由 EDA 注入）；实测 `node scripts/pipeline3.js` → `SyntaxError: await is only valid in async functions…`（`:199`），**exit 1**；只能由某个调用方经 `--code-file` 送进 EDA |
-| 14 | `scripts/run.ps1`（通用 invoke 封装） | **是**（任意 `-Script`） | **否**（无任何锁检查） | **绕开**（最危险：可把 `pipeline3.js` 直接送进 EDA） | `run.ps1:14` `& $cli invoke --session $sid --ext-uuid eda --code-file $Script …`；全文无 `.pipeline.lock` |
+| 14 | `scripts/run.ps1`（通用 invoke 封装） | **是**（任意 `-Script`） | **是**（`Enter-EdaLock`/`Exit-EdaLock`，可重入） | **安全**（2026-12-07 已接；仍然可送任意代码，但现在必须持锁） | `run.ps1:14` `& $cli invoke --session $sid --ext-uuid eda --code-file $Script …`；全文无 `.pipeline.lock` |
 | 15 | `scripts/verify-drc.js` | **是**（不带 session 参数时 CLI 自开会话） | **否** | **绕开** | `:168-170` `args=['invoke','--ext-uuid','eda','--code-file',tmp,…]`，`if (session) args.push('--session',session)`；`:172` `spawnSync(CLI,args…)`；全文无锁 |
-| 16 | `scripts/eda-parts.mjs` | **是**（`open` + `invoke`） | **否**（自己的会话文件 `out/_probe/.eda-session`） | **绕开** | `:99-122` `ensureSession()`：复用或 `open --headless true`，写 `SESSION_FILE`；`:125-132` `invoke`；`:189/`:227/`:236` 调用点；全文无锁 |
+| 16 | `scripts/eda-parts.mjs` | **是**（`open` + `invoke`） | **否**（自己的会话文件 `out/_probe/.eda-session`） | **绕开** | `:99-122` `ensureSession()`：复用或 `open --headless true`，写 `SESSION_FILE`；`:125-132` `invoke`；`isMain` 分支现已整段包在 `acquire`/`release` 里（可重入） |
 | 17 | `scripts/audit-run.ps1` | **是**（自建会话 + invoke） | **否**（自己的 `scripts/.audit-session`） | **绕开** | `:34` `& $CLI open --headless true`；`:37` 写 `.audit-session`；`:59` `& $CLI invoke … --code-file $CodeFile`；无锁 |
 | 18 | `scripts/d7d8-run.ps1` | **是**（自建会话 + invoke pipeline3.js） | **否**（`scripts/.d7d8-session`） | **绕开** | `:49` `& $CLI open --headless true`；`:53` 写会话文件；`:73` `& $CLI invoke … --code-file …pipeline3.js…`；无锁 |
 | 19 | `scripts/d7d8-verify.ps1` | **是**（每案例新建会话 + invoke） | **否** | **绕开** | `:91-92` `& $CLI open --headless true`；`:107` `& $CLI invoke … --code-file $Code …`；无锁 |

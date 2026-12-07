@@ -274,16 +274,44 @@ if (isMain) {
     process.exit(2);
   }
 
-  const { parts, misses } = await getParts(targets, { preferCache: !doRefresh });
-  const tally = {};
-  for (const p of parts.values()) tally[p.partClass || '(空)'] = (tally[p.partClass || '(空)'] || 0) + 1;
+  let exitCode = 0;
 
-  console.log(`查了 ${targets.length} 个料号：命中 ${parts.size}，未命中 ${misses.length}`);
-  console.log('库分类统计:', JSON.stringify(tally, null, 0));
-  for (const m of misses) console.log(`  ✗ ${m.lcsc} —— ${m.why}`);
-  if (misses.length) {
-    const envIssue = misses.some((m) => m.code === 2);
-    process.exit(envIssue ? 2 : 1);
+  /*
+   * ── EDA 单客户端互斥（2026-12-07 补）─────────────────────────────
+   *
+   * 这个脚本在 docs/EDA-LOCK-AUDIT.md 的判定表里是「绕开」档：#15，
+   * 因为它自己 `open` 会话 + `invoke`，而全文没有一处锁。
+   * 它虽然默认读缓存，但**缓存未命中就会打 CLI**，`--refresh` 更是必然打。
+   *
+   * 所以 CLI 入口整段包在锁里。可重入由 `core/eda-lock.mjs` 的令牌负责：
+   * 若祖先（run-all）已持锁，这里直接复用，不会自我死锁。
+   *
+   * 只包 `isMain` 分支 —— 作为库被 import 时（`getParts`/`ensureSession`）
+   * 不该由本模块决定谁来持锁。
+   */
+  const { acquire, release } = await import('../core/eda-lock.mjs');
+  const got = await acquire({ root: ROOT, label: 'eda-parts', design: ids.join(',') || '(all)' });
+  if (!got.ok) {
+    console.error(`✗ 抢不到 EDA 锁，未查询：${got.reason}`);
+    // 抢不到锁 = 此刻轮不到我驱动 EDA，属**环境问题**（2），不是「查不到料」（1）。
+    process.exit(2);
   }
-  process.exit(0);
+  try {
+    const { parts, misses } = await getParts(targets, { preferCache: !doRefresh });
+    const tally = {};
+    for (const p of parts.values()) tally[p.partClass || '(空)'] = (tally[p.partClass || '(空)'] || 0) + 1;
+
+    console.log(`查了 ${targets.length} 个料号：命中 ${parts.size}，未命中 ${misses.length}`);
+    console.log('库分类统计:', JSON.stringify(tally, null, 0));
+    for (const m of misses) console.log(`  ✗ ${m.lcsc} —— ${m.why}`);
+    if (misses.length) {
+      const envIssue = misses.some((m) => m.code === 2);
+      exitCode = envIssue ? 2 : 1;
+    } else {
+      exitCode = 0;
+    }
+  } finally {
+    release({ root: ROOT });
+  }
+  process.exit(exitCode);
 }
