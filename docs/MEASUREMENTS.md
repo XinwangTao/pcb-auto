@@ -27,6 +27,8 @@
 | `npm pack --dry-run` | 790 文件 · 打包 3.68 MiB · 解包 11.52 MiB | `package.json` 的 `files` 白名单 | 不设窗口 | 2026-12-07T18:19:05+08:00（**在主工作树量的**；含并行会话的未跟踪探针文件，干净 worktree 会偏小） | `npm pack --dry-run --json` |
 | 无人值守记录 | 83 条（4 轮）/ ok 70、not ok 13 | `logs/overnight-summary.json` 的条目 | 不设窗口 | 2026-11-26T01:56:18+08:00 – 2026-11-26T09:22:02+08:00 | `node -e "const a=require('./logs/overnight-summary.json');console.log(a.length, new Set(a.map(r=>r.round)).size)"` —— **此命令只能在作者机器上跑**：`logs/` 被 `.gitignore` 忽略（见 `.gitignore` 的 `/logs/`），裸 clone 里没有这个文件，`require` 会 `MODULE_NOT_FOUND`。与 T6/T7 同一口径：**缺语料 = 跑不了，不写进「通过」的分母** |
 | 首个 fabcheck 退出码 0 的产物 | **1 个** （`out/AI_ESP32_C3_最小系统_13pc12u-20261208-005227`） | `scripts/fabcheck.js <dir>` 退出码；分母 = 全部产物目录 | 新构建会改变 —— 这是**某一次构建的读数**，不是通过率 | 2026-12-08T00:56+08:00（构建 235.9 s） | 三处复核一致：fabcheck exit 0、`cli/pcb.mjs fabcheck` orderable:true、`verify` PASS 21/21 |
+| 最近 40 个产物的可下单截面 | **30 / 40（75.0 %）** | `out/_probe/live-orderability.mjs 40` 逐个跑 `scripts/fabcheck.js`，权威 = 退出码；分母 = 最近 40 个产物目录（受 cleanup.ps1「保留最新 40」影响） | **每次构建都会变**；这不是全库 237/261 的口径，也不是历史趋势 | 2026-12-08T01:07:13+08:00（耗时 4.5 s） | 10 个阻断：`drc.leaves.open` 9、`file.missing` 6、`antenna.keepout.copper` 1、`netlist.parse` 1（一个产物可有多条） |
+
 
 
 **读这行 as-of 的口径**：`census` 的 `measured_at` 是**扫描开始**的时刻（量具在扫描开头打戳），
@@ -160,3 +162,13 @@ v1.3.0 起，这些页面**已经改成引用本页**，不再各存一份数值
 想核对某份证据是不是原来那份，用 `node cli/pcb.mjs census verify-published`：
 它重算 `measurement_id`（测量内容的哈希，不含 `published_at`/`measurement_id` 两个戳记字段）
 并与文件里的值比对。**不需要信任发布者。**
+
+### 别把 `census` 的 snapshot 当现值
+
+`node cli/pcb.mjs census` 的输出里有 `source` 字段。本次实测是
+`source:"snapshot", refreshed:false` —— 它**读的是 `out/_probe/fab-census.json`
+那份随仓库发布的旧快照**，不是刚扫的。把它当现值引用，就会得到一个
+「看起来正常、其实是旧的」数字。
+
+要现值：跑 `out/_probe/live-orderability.mjs <N>`（逐产物调 `fabcheck.js`，权威 = 退出码），
+或者先确保 `census` 真的写出了新报告（`refreshed:true`）。
