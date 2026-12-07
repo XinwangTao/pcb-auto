@@ -1,30 +1,30 @@
 {
-  "_note": "真实器件目录。每一条都经 lib_Device.getByLcscIds 实际校验存在，含原厂/datasheet 标记。AI 凭这份目录把自然语言想法组装成 design JSON。",
+  "version": 2,
+  "_note": "v2 薄索引：只存配方系统需要的语义信息（料号/语义标签/位号/角色/引脚名/典型接法）。器件事实（封装、Basic/Extended、厂商、datasheet、3D 模型）**不在本文件里**，运行时由 out/_edacache/<lcsc>.json（嘉立创 EDA 实测）提供，见 scripts/catalog-index.js。历史事实字段折叠进 tags 作为快照：alias:<短名> / pkg:<封装> / was:basic|extended / trusted:yes|no / note:<备注>。`node scripts/_catalog-verify.mjs` 会比对快照与 EDA 实测并报漂移。",
   "_fields": {
     "lcsc": "立创商城编号",
-    "name": "器件型号",
-    "class": "Basic Part=基础库(无贴片费) / Extended Part=扩展库",
-    "trusted": "有原厂+datasheet，可放心下单",
-    "designator": "位号前缀（来自器件库真实值，连接器是 H 不是 J）",
+    "tags": "语义标签（含折叠快照：alias:/pkg:/was:/trusted:/note:）",
+    "designator": "位号前缀（取自器件库真实值，连接器是 H 不是 J）",
     "role": "功能角色，用于想法匹配",
+    "pins": "引脚名 → 引脚号（引脚名用于 noConnect / 连线检查）",
     "netHints": "该器件典型接法提示"
   },
   "parts": [
     {
       "lcsc": "C86346",
-      "name": "SHT30-ARP-B2.5KS",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "温湿度传感器",
-      "package": "DFN-8-EP",
       "tags": [
         "i2c",
         "sensor",
         "temperature",
         "humidity",
-        "温湿度"
+        "温湿度",
+        "alias:SHT30-ARP-B2.5KS",
+        "was:extended",
+        "trusted:yes",
+        "pkg:DFN-8-EP(2.5x2.5)"
       ],
+      "designator": "U",
+      "role": "温湿度传感器",
       "pins": {
         "SDA": "2",
         "SCL": "3",
@@ -36,19 +36,19 @@
     },
     {
       "lcsc": "C2040",
-      "name": "RP2040",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "MCU 主控",
-      "package": "QFN-56",
       "tags": [
         "mcu",
         "usb",
         "qspi",
         "raspberry",
-        "主控"
+        "主控",
+        "alias:RP2040",
+        "was:extended",
+        "trusted:yes",
+        "pkg:LQFN-56(7x7)"
       ],
+      "designator": "U",
+      "role": "MCU 主控",
       "pins": {
         "IOVDD": [
           "1",
@@ -89,19 +89,19 @@
     },
     {
       "lcsc": "C6186",
-      "name": "AMS1117-3.3",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "LDO 稳压器",
-      "package": "SOT-223",
       "tags": [
         "ldo",
         "regulator",
         "3v3",
         "power",
-        "稳压"
+        "稳压",
+        "alias:AMS1117-3.3",
+        "was:basic",
+        "trusted:yes",
+        "pkg:SOT-223"
       ],
+      "designator": "U",
+      "role": "LDO 稳压器",
       "pins": {
         "GND": "1",
         "VOUT": "2",
@@ -112,18 +112,18 @@
     },
     {
       "lcsc": "C2297",
-      "name": "KT-0805G",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "LED",
-      "role": "LED 指示灯（绿）",
-      "package": "0805",
       "tags": [
         "led",
         "indicator",
         "status",
-        "指示"
+        "指示",
+        "alias:KT-0805G",
+        "was:basic",
+        "trusted:yes",
+        "pkg:0805"
       ],
+      "designator": "LED",
+      "role": "LED 指示灯（绿）",
       "pins": {
         "A": "1",
         "K": "2"
@@ -132,175 +132,176 @@
     },
     {
       "lcsc": "C11702",
-      "name": "0402WGF1001TCE",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "R",
-      "role": "电阻 1k",
-      "package": "0402",
       "tags": [
         "resistor",
         "res",
         "电阻",
         "1k",
         "限流",
-        "上拉"
+        "上拉",
+        "alias:0402WGF1001TCE",
+        "was:basic",
+        "trusted:yes",
+        "pkg:0402"
       ],
+      "designator": "R",
+      "role": "电阻 1k",
       "netHints": "LED 限流 / 通用上拉"
     },
     {
       "lcsc": "C25905",
-      "name": "0402WGF5101TCE",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "R",
-      "role": "电阻 5.1k",
-      "package": "0402",
       "tags": [
         "resistor",
         "res",
         "电阻",
         "5.1k",
         "usb",
-        "cc"
+        "cc",
+        "alias:0402WGF5101TCE",
+        "was:basic",
+        "trusted:yes",
+        "pkg:0402"
       ],
+      "designator": "R",
+      "role": "电阻 5.1k",
       "netHints": "USB-C CC 下拉 5.1k"
     },
     {
       "lcsc": "C14663",
-      "name": "CC0603KRX7R9BB104",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "C",
-      "role": "电容 100nF",
-      "package": "0603",
       "tags": [
         "capacitor",
         "cap",
         "电容",
         "100nf",
         "去耦",
-        "decoupling"
+        "decoupling",
+        "alias:CC0603KRX7R9BB104",
+        "was:basic",
+        "trusted:yes",
+        "pkg:0603"
       ],
+      "designator": "C",
+      "role": "电容 100nF",
       "netHints": "每个电源引脚就近去耦"
     },
     {
       "lcsc": "C440198",
-      "name": "GRM21BR61H106KE43L",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "C",
-      "role": "电容 10uF（0805）",
-      "package": "0805",
       "tags": [
         "capacitor",
         "cap",
         "电容",
         "10uf",
         "滤波",
-        "bulk"
+        "bulk",
+        "alias:GRM21BR61H106KE43L",
+        "was:basic",
+        "trusted:yes",
+        "pkg:0805"
       ],
+      "designator": "C",
+      "role": "电容 10uF（0805）",
       "netHints": "电源输入/输出滤波"
     },
     {
       "lcsc": "C1525",
-      "name": "CL05B104KO5NNNC",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "C",
-      "role": "电容 100nF 0402",
-      "package": "0402",
       "tags": [
         "capacitor",
         "cap",
         "电容",
         "100nf",
-        "小封装"
+        "小封装",
+        "alias:CL05B104KO5NNNC",
+        "was:basic",
+        "trusted:yes",
+        "pkg:0402"
       ],
+      "designator": "C",
+      "role": "电容 100nF 0402",
       "netHints": "高密度板去耦"
     },
     {
       "lcsc": "C20610231",
-      "name": "KH-2.54PH-1X22P-L13.5-WT",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "H",
-      "role": "排针 22P 2.54mm",
-      "package": "THT",
       "tags": [
         "header",
         "connector",
         "排针",
         "22p",
-        "2.54"
+        "2.54",
+        "alias:KH-2.54PH-1X22P-L13.5-WT",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SMD,P=2.54mm,卧贴"
       ],
+      "designator": "H",
+      "role": "排针 22P 2.54mm",
       "netHints": "可只连前几个引脚"
     },
     {
       "lcsc": "C9900192758",
-      "name": "2.54-1*8-BLACK",
-      "class": "Extended Part",
-      "trusted": false,
-      "designator": "H",
-      "role": "排针 8P 2.54mm（社区件）",
-      "package": "THT",
       "tags": [
         "header",
         "connector",
         "排针",
         "8p",
-        "2.54"
+        "2.54",
+        "alias:2.54-1*8-BLACK",
+        "was:extended",
+        "trusted:no",
+        "pkg:排针插件,P=2.54mm-黑色"
       ],
+      "designator": "H",
+      "role": "排针 8P 2.54mm（社区件）",
       "netHints": "社区上传件无原厂/datasheet，下单前需复核"
     },
     {
       "lcsc": "C2843303",
-      "name": "SL9305",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "LED",
-      "role": "红外接收/发射 930nm",
-      "package": "SMD",
       "tags": [
         "ir",
         "infrared",
         "红外",
-        "光电"
+        "光电",
+        "alias:SL9305",
+        "was:extended",
+        "trusted:yes",
+        "pkg:1206"
       ],
+      "designator": "LED",
+      "role": "红外接收/发射 930nm",
       "netHints": "光电器件"
     },
     {
       "lcsc": "C2827625",
-      "name": "TPNSQA6V8AW5T2G",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "D",
-      "role": "TVS 二极管 5V",
-      "package": "SOD-523",
       "tags": [
         "tvs",
         "esd",
         "protection",
         "保护",
-        "防静电"
+        "防静电",
+        "alias:TPNSQA6V8AW5T2G",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SOT-353"
       ],
+      "designator": "D",
+      "role": "TVS 二极管 5V",
       "netHints": "USB/接口 ESD 保护，并联到地"
     },
     {
       "lcsc": "C131025",
-      "name": "W25Q16JVSSIQ",
-      "class": "IC",
-      "trusted": true,
-      "designator": "U",
-      "role": "QSPI NOR Flash 2MB",
-      "package": "SOIC-8",
       "tags": [
         "flash",
         "qspi",
         "storage",
         "rp2040",
-        "boot"
+        "boot",
+        "alias:W25Q16JVSSIQ",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SOIC-8-208mil",
+        "note:RP2040 启动必需外挂 Flash；引脚映射由 d7-rp2040-flash 实测验证"
       ],
+      "designator": "U",
+      "role": "QSPI NOR Flash 2MB",
       "pins": {
         "CS": 1,
         "DO_IO1": 2,
@@ -314,17 +315,10 @@
       "netHints": {
         "VCC": "3V3",
         "GND": "GND"
-      },
-      "note": "RP2040 启动必需外挂 Flash；引脚映射由 d7-rp2040-flash 实测验证"
+      }
     },
     {
       "lcsc": "C16581",
-      "name": "TP4056-42-ESOP8",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "锂电池充电管理 IC",
-      "package": "ESOP-8",
       "tags": [
         "charger",
         "battery",
@@ -339,8 +333,14 @@
         "solar",
         "太阳能",
         "光伏",
-        "mppt"
+        "mppt",
+        "alias:TP4056-42-ESOP8",
+        "was:extended",
+        "trusted:yes",
+        "pkg:ESOP-8"
       ],
+      "designator": "U",
+      "role": "锂电池充电管理 IC",
       "pins": {
         "TEMP": "1",
         "PROG": "2",
@@ -356,12 +356,6 @@
     },
     {
       "lcsc": "C5248080",
-      "name": "HS96L03W2C03",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "DS",
-      "role": "0.96 寸 OLED 显示屏 (I2C)",
-      "package": "4P 排针模组",
       "tags": [
         "oled",
         "display",
@@ -371,8 +365,14 @@
         "i2c",
         "显示",
         "屏幕",
-        "显示屏"
+        "显示屏",
+        "alias:HS96L03W2C03",
+        "was:extended",
+        "trusted:yes",
+        "pkg:4P 排针模组"
       ],
+      "designator": "DS",
+      "role": "0.96 寸 OLED 显示屏 (I2C)",
       "pins": {
         "GND": "1",
         "VCC": "2",
@@ -383,12 +383,6 @@
     },
     {
       "lcsc": "C191023",
-      "name": "1N5819WS",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "D",
-      "role": "肖特基二极管 40V/1A",
-      "package": "SOD-323",
       "tags": [
         "diode",
         "schottky",
@@ -400,8 +394,14 @@
         "solar",
         "太阳能",
         "光伏",
-        "mppt"
+        "mppt",
+        "alias:1N5819WS",
+        "was:basic",
+        "trusted:yes",
+        "pkg:SOD-323"
       ],
+      "designator": "D",
+      "role": "肖特基二极管 40V/1A",
       "pins": {
         "K": "1",
         "A": "2"
@@ -410,12 +410,6 @@
     },
     {
       "lcsc": "C131337",
-      "name": "B2B-PH-K-S(LF)(SN)",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "H",
-      "role": "锂电池接口 2P 2.0mm",
-      "package": "PH-2P",
       "tags": [
         "battery",
         "connector",
@@ -423,8 +417,14 @@
         "电池",
         "电池座",
         "锂电接口",
-        "连接器"
+        "连接器",
+        "alias:B2B-PH-K-S(LF)(SN)",
+        "was:extended",
+        "trusted:yes",
+        "pkg:插件,P=2mm"
       ],
+      "designator": "H",
+      "role": "锂电池接口 2P 2.0mm",
       "pins": {
         "1": "1",
         "2": "2"
@@ -433,12 +433,6 @@
     },
     {
       "lcsc": "C2913199",
-      "name": "ESP32-S3-WROOM-1-N16",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "MCU 主控（Wi-Fi/BLE 模组，板载 PCB 天线）",
-      "package": "SMD,25.5x18mm",
       "tags": [
         "mcu",
         "esp32",
@@ -446,8 +440,14 @@
         "wifi",
         "ble",
         "主控",
-        "wireless"
+        "wireless",
+        "alias:ESP32-S3-WROOM-1-N16",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SMD,25.5x18mm"
       ],
+      "designator": "U",
+      "role": "MCU 主控（Wi-Fi/BLE 模组，板载 PCB 天线）",
       "pins": {
         "GND": [
           "1",
@@ -497,12 +497,6 @@
     },
     {
       "lcsc": "C910544",
-      "name": "MAX98357AETE+T",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "I2S D 类音频功放（3.2W/4Ω）",
-      "package": "TQFN-16-EP(3x3)",
       "tags": [
         "audio",
         "amp",
@@ -510,8 +504,14 @@
         "功放",
         "音频",
         "speaker",
-        "max98357"
+        "max98357",
+        "alias:MAX98357AETE+T",
+        "was:extended",
+        "trusted:yes",
+        "pkg:TQFN-16-EP(3x3)"
       ],
+      "designator": "U",
+      "role": "I2S D 类音频功放（3.2W/4Ω）",
       "pins": {
         "DIN": "1",
         "GAIN_SLOT": "2",
@@ -535,20 +535,20 @@
     },
     {
       "lcsc": "C2875567",
-      "name": "DMM-4026-B-I2S-R",
-      "class": "Extended Part",
-      "trusted": false,
-      "designator": "U",
-      "role": "I2S 数字 MEMS 麦克风",
-      "package": "SMD-7_3.0X4.0X0.65P",
       "tags": [
         "mic",
         "microphone",
         "i2s",
         "麦克风",
         "音频",
-        "mems"
+        "mems",
+        "alias:DMM-4026-B-I2S-R",
+        "was:extended",
+        "trusted:no",
+        "pkg:SMD-7_3.0X4.0X0.65P"
       ],
+      "designator": "U",
+      "role": "I2S 数字 MEMS 麦克风",
       "pins": {
         "LR": "1",
         "CONFIG": "2",
@@ -562,12 +562,6 @@
     },
     {
       "lcsc": "C2912107",
-      "name": "MPU6050-YJLTY",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "六轴陀螺仪/加速度计（I2C）",
-      "package": "QFN-24-EP(4x4)",
       "tags": [
         "imu",
         "gyro",
@@ -576,8 +570,14 @@
         "陀螺仪",
         "加速度",
         "mpu6050",
-        "motion"
+        "motion",
+        "alias:MPU6050-YJLTY",
+        "was:extended",
+        "trusted:yes",
+        "pkg:QFN-24-EP(4x4)"
       ],
+      "designator": "U",
+      "role": "六轴陀螺仪/加速度计（I2C）",
       "pins": {
         "CLKIN": "1",
         "GND": "18",
@@ -596,12 +596,6 @@
     },
     {
       "lcsc": "C165948",
-      "name": "TYPE-C-31-M-12",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "USB",
-      "role": "Type-C 连接器（16P，5V 电源与 USB 数据入口）",
-      "package": "SMD",
       "tags": [
         "usb",
         "typec",
@@ -609,8 +603,14 @@
         "connector",
         "连接器",
         "power",
-        "电源入口"
+        "电源入口",
+        "alias:TYPE-C-31-M-12",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SMD"
       ],
+      "designator": "USB",
+      "role": "Type-C 连接器（16P，5V 电源与 USB 数据入口）",
       "pins": {
         "VBUS": [
           "A4B9",
@@ -639,20 +639,20 @@
     },
     {
       "lcsc": "C2832146",
-      "name": "Switch3x4x2",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "SW",
-      "role": "轻触开关（3×4mm 贴片）",
-      "package": "SMD-2P",
       "tags": [
         "switch",
         "button",
         "tactile",
         "按键",
         "轻触",
-        "sw"
+        "sw",
+        "alias:Switch3x4x2",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SMD-2P"
       ],
+      "designator": "SW",
+      "role": "轻触开关（3×4mm 贴片）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -661,19 +661,19 @@
     },
     {
       "lcsc": "C25804",
-      "name": "0603WAF1002T5E",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "R",
-      "role": "电阻 10k（0603）",
-      "package": "0603",
       "tags": [
         "resistor",
         "10k",
         "电阻",
         "pullup",
-        "上拉"
+        "上拉",
+        "alias:0603WAF1002T5E",
+        "was:basic",
+        "trusted:yes",
+        "pkg:0603"
       ],
+      "designator": "R",
+      "role": "电阻 10k（0603）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -682,19 +682,19 @@
     },
     {
       "lcsc": "C3850164",
-      "name": "C0603H222J1GACT500",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "C",
-      "role": "电容 2.2nF（0603 C0G）",
-      "package": "0603",
       "tags": [
         "capacitor",
         "2.2nf",
         "电容",
         "cpout",
-        "c0g"
+        "c0g",
+        "alias:C0603H222J1GACT500",
+        "was:extended",
+        "trusted:yes",
+        "pkg:0603"
       ],
+      "designator": "C",
+      "role": "电容 2.2nF（0603 C0G）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -703,12 +703,6 @@
     },
     {
       "lcsc": "C88224",
-      "name": "TB6612FNG(O,C,8,EL",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "双路直流电机驱动 IC（H 桥）",
-      "package": "SSOP-24-208mil",
       "tags": [
         "motor",
         "driver",
@@ -719,8 +713,14 @@
         "驱动",
         "电机驱动",
         "双路",
-        "h桥"
+        "h桥",
+        "alias:TB6612FNG(O,C,8,EL",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SSOP-24-208mil"
       ],
+      "designator": "U",
+      "role": "双路直流电机驱动 IC（H 桥）",
       "pins": {
         "AO1": [
           "1",
@@ -763,20 +763,20 @@
     },
     {
       "lcsc": "C5156617",
-      "name": "2.54-1*10",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "H",
-      "role": "排针 10P 2.54mm",
-      "package": "插件,P=2.54mm",
       "tags": [
         "header",
         "connector",
         "排针",
         "10p",
         "2.54",
-        "10针"
+        "10针",
+        "alias:2.54-1*10",
+        "was:extended",
+        "trusted:yes",
+        "pkg:插件,P=2.54mm"
       ],
+      "designator": "H",
+      "role": "排针 10P 2.54mm",
       "pins": {
         "1": "1",
         "2": "2",
@@ -793,20 +793,20 @@
     },
     {
       "lcsc": "C5116481",
-      "name": "2.54-1*2",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "H",
-      "role": "排针 2P 2.54mm（电机输出）",
-      "package": "插件,P=2.54mm",
       "tags": [
         "header",
         "connector",
         "排针",
         "2p",
         "2.54",
-        "电机输出"
+        "电机输出",
+        "alias:2.54-1*2",
+        "was:extended",
+        "trusted:yes",
+        "pkg:插件,P=2.54mm"
       ],
+      "designator": "H",
+      "role": "排针 2P 2.54mm（电机输出）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -815,20 +815,20 @@
     },
     {
       "lcsc": "C49023793",
-      "name": "2.54-2P ZZDK-R 2.54mm Connector",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "H",
-      "role": "排针 2P 2.54mm（扬声器接口）",
-      "package": "插件,P=2.5mm",
       "tags": [
         "header",
         "connector",
         "排针",
         "连接器",
         "speaker",
-        "扬声器"
+        "扬声器",
+        "alias:2.54-2P ZZDK-R 2.54mm Connector",
+        "was:extended",
+        "trusted:yes",
+        "pkg:插件,P=2.5mm"
       ],
+      "designator": "H",
+      "role": "排针 2P 2.54mm（扬声器接口）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -837,12 +837,6 @@
     },
     {
       "lcsc": "C2150710",
-      "name": "TMC2209-LA-T",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "步进电机驱动 IC（双路 H 桥，StealthChop2/SpreadCycle 斩波，StallGuard4 堵转检测）",
-      "package": "QFN-28-EP(5x5)",
       "tags": [
         "stepper",
         "motor driver",
@@ -851,8 +845,14 @@
         "h-bridge",
         "tmc2209",
         "uart",
-        "spreadcycle"
+        "spreadcycle",
+        "alias:TMC2209-LA-T",
+        "was:extended",
+        "trusted:yes",
+        "pkg:QFN-28-EP(5x5)"
       ],
+      "designator": "U",
+      "role": "步进电机驱动 IC（双路 H 桥，StealthChop2/SpreadCycle 斩波，StallGuard4 堵转检测）",
       "pins": {
         "OB2": "1",
         "ENN": "2",
@@ -892,12 +892,6 @@
     },
     {
       "lcsc": "C2856764",
-      "name": "MT6701CT-STD",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "磁编码器（14 位绝对角度，ABZ/SSI/I2C 输出，闭环反馈）",
-      "package": "SOP-8",
       "tags": [
         "encoder",
         "magnetic",
@@ -905,8 +899,14 @@
         "磁编码器",
         "闭环",
         "abz",
-        "ssi"
+        "ssi",
+        "alias:MT6701CT-STD",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SOP-8"
       ],
+      "designator": "U",
+      "role": "磁编码器（14 位绝对角度，ABZ/SSI/I2C 输出，闭环反馈）",
       "pins": {
         "VDD": "1",
         "MODE": "2",
@@ -921,19 +921,19 @@
     },
     {
       "lcsc": "C1544356",
-      "name": "SN65HVD232D",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "CAN 收发器（3.3V 供电，1Mbps，机器人关节总线）",
-      "package": "SOIC-8",
       "tags": [
         "can",
         "transceiver",
         "收发器",
         "总线",
-        "机器人"
+        "机器人",
+        "alias:SN65HVD232D",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SOIC-8"
       ],
+      "designator": "U",
+      "role": "CAN 收发器（3.3V 供电，1Mbps，机器人关节总线）",
       "pins": {
         "D": "1",
         "GND": "2",
@@ -948,20 +948,20 @@
     },
     {
       "lcsc": "C19631822",
-      "name": "LM2596S-3.3",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "降压稳压器（4.5~40V 输入 → 3.3V 固定，3A；24V 机器人母线取电）",
-      "package": "TO-263-5L",
       "tags": [
         "buck",
         "regulator",
         "稳压",
         "降压",
         "dc-dc",
-        "power"
+        "power",
+        "alias:LM2596S-3.3",
+        "was:extended",
+        "trusted:yes",
+        "pkg:TO-263-5L"
       ],
+      "designator": "U",
+      "role": "降压稳压器（4.5~40V 输入 → 3.3V 固定，3A；24V 机器人母线取电）",
       "pins": {
         "VIN": "1",
         "OUT": "2",
@@ -976,18 +976,18 @@
     },
     {
       "lcsc": "C2932846",
-      "name": "HoYH1206-1W-120mR-1%",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "R",
-      "role": "电流采样电阻 120mΩ 1W 1%（TMC2209 线圈电流设定）",
-      "package": "1206",
       "tags": [
         "sense",
         "采样电阻",
         "shunt",
-        "resistor"
+        "resistor",
+        "alias:HoYH1206-1W-120mR-1%",
+        "was:extended",
+        "trusted:yes",
+        "pkg:1206"
       ],
+      "designator": "R",
+      "role": "电流采样电阻 120mΩ 1W 1%（TMC2209 线圈电流设定）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -996,18 +996,18 @@
     },
     {
       "lcsc": "C106222",
-      "name": "CC0603KRX7R9BB223",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "C",
-      "role": "22nF 50V X7R 0603（TMC2209 电荷泵电容）",
-      "package": "0603",
       "tags": [
         "capacitor",
         "电容",
         "charge pump",
-        "电荷泵"
+        "电荷泵",
+        "alias:CC0603KRX7R9BB223",
+        "was:extended",
+        "trusted:yes",
+        "pkg:0603"
       ],
+      "designator": "C",
+      "role": "22nF 50V X7R 0603（TMC2209 电荷泵电容）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1016,17 +1016,17 @@
     },
     {
       "lcsc": "C1731",
-      "name": "CL21A225KOFNNNE",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "C",
-      "role": "2.2uF 16V X5R 0805（TMC2209 5VOUT 储能 / MCU 复位延时）",
-      "package": "0805",
       "tags": [
         "capacitor",
         "电容",
-        "bulk"
+        "bulk",
+        "alias:CL21A225KOFNNNE",
+        "was:extended",
+        "trusted:yes",
+        "pkg:0805"
       ],
+      "designator": "C",
+      "role": "2.2uF 16V X5R 0805（TMC2209 5VOUT 储能 / MCU 复位延时）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1035,18 +1035,18 @@
     },
     {
       "lcsc": "C9900013585",
-      "name": "Inductor_33uH",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "L",
-      "role": "功率电感 33uH 8.5A（LM2596 降压储能，12x12x6.5mm）",
-      "package": "SMD,WHC1265;12x12x6.5",
       "tags": [
         "inductor",
         "电感",
         "功率电感",
-        "buck"
+        "buck",
+        "alias:Inductor_33uH",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SMD,WHC1265;12x12x6.5"
       ],
+      "designator": "L",
+      "role": "功率电感 33uH 8.5A（LM2596 降压储能，12x12x6.5mm）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1055,19 +1055,19 @@
     },
     {
       "lcsc": "C9900023219",
-      "name": "SS54",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "D",
-      "role": "肖特基二极管 40V 5A（LM2596 续流）",
-      "package": "(1N5824)DO-214",
       "tags": [
         "diode",
         "肖特基",
         "schottky",
         "续流",
-        "buck"
+        "buck",
+        "alias:SS54",
+        "was:extended",
+        "trusted:yes",
+        "pkg:(1N5824)DO-214"
       ],
+      "designator": "D",
+      "role": "肖特基二极管 40V 5A（LM2596 续流）",
       "pins": {
         "C": "1",
         "A": "2"
@@ -1076,19 +1076,19 @@
     },
     {
       "lcsc": "C143126",
-      "name": "SMAJ24A",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "D",
-      "role": "TVS 单向 24V（母线浪涌钳位，钳位 38.9V）",
-      "package": "SMA(DO-214AC)",
       "tags": [
         "tvs",
         "protection",
         "保护",
         "浪涌",
-        "esd"
+        "esd",
+        "alias:SMAJ24A",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SMA(DO-214AC)"
       ],
+      "designator": "D",
+      "role": "TVS 单向 24V（母线浪涌钳位，钳位 38.9V）",
       "pins": {
         "K": "1",
         "A": "2"
@@ -1097,19 +1097,19 @@
     },
     {
       "lcsc": "C9900016950",
-      "name": "KF301-2P接线端子",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "J",
-      "role": "接线端子 2P（24V 电源输入，连接器）",
-      "package": "CK301-2P",
       "tags": [
         "connector",
         "连接器",
         "terminal",
         "接线端子",
-        "power"
+        "power",
+        "alias:KF301-2P接线端子",
+        "was:extended",
+        "trusted:yes",
+        "pkg:CK301-2P"
       ],
+      "designator": "J",
+      "role": "接线端子 2P（24V 电源输入，连接器）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1118,19 +1118,19 @@
     },
     {
       "lcsc": "C441356",
-      "name": "KF2EDGV-5.08-4P",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "J",
-      "role": "接线端子 4P 5.08mm（两相步进电机四线，连接器）",
-      "package": "插件,P=5.08mm",
       "tags": [
         "connector",
         "连接器",
         "terminal",
         "接线端子",
-        "motor"
+        "motor",
+        "alias:KF2EDGV-5.08-4P",
+        "was:extended",
+        "trusted:yes",
+        "pkg:插件,P=5.08mm"
       ],
+      "designator": "J",
+      "role": "接线端子 4P 5.08mm（两相步进电机四线，连接器）",
       "pins": {
         "1": "1",
         "2": "2",
@@ -1141,19 +1141,19 @@
     },
     {
       "lcsc": "C9900008616",
-      "name": "XH2.54_4P_直插",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "J",
-      "role": "XH2.54 4P 卧式连接器（CAN 总线 / 调试串口，连接器）",
-      "package": "XH2.54_4P",
       "tags": [
         "connector",
         "连接器",
         "xh2.54",
         "can",
-        "uart"
+        "uart",
+        "alias:XH2.54_4P_直插",
+        "was:extended",
+        "trusted:yes",
+        "pkg:XH2.54_4P"
       ],
+      "designator": "J",
+      "role": "XH2.54 4P 卧式连接器（CAN 总线 / 调试串口，连接器）",
       "pins": {
         "1": "1",
         "2": "2",
@@ -1164,20 +1164,20 @@
     },
     {
       "lcsc": "C9900017328",
-      "name": "XH2.54-5P",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "J",
-      "role": "XH2.54 5P 连接器（外部 STEP/DIR 脉冲输入，连接器）",
-      "package": "XH2.54-5P",
       "tags": [
         "connector",
         "连接器",
         "xh2.54",
         "step",
         "dir",
-        "脉冲"
+        "脉冲",
+        "alias:XH2.54-5P",
+        "was:extended",
+        "trusted:yes",
+        "pkg:XH2.54-5P"
       ],
+      "designator": "J",
+      "role": "XH2.54 5P 连接器（外部 STEP/DIR 脉冲输入，连接器）",
       "pins": {
         "1": "1",
         "2": "2",
@@ -1189,19 +1189,19 @@
     },
     {
       "lcsc": "C56142444",
-      "name": "DS-04P-RF",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "SW",
-      "role": "4 位拨码开关（硬件模式选择：细分 / 控制源 / 开闭环）",
-      "package": "插件,P=2.54mm",
       "tags": [
         "switch",
         "dip",
         "拨码开关",
         "模式选择",
-        "mode"
+        "mode",
+        "alias:DS-04P-RF",
+        "was:extended",
+        "trusted:yes",
+        "pkg:插件,P=2.54mm"
       ],
+      "designator": "SW",
+      "role": "4 位拨码开关（硬件模式选择：细分 / 控制源 / 开闭环）",
       "pins": {
         "1": "1",
         "2": "2",
@@ -1216,18 +1216,18 @@
     },
     {
       "lcsc": "C9900017573",
-      "name": "轻触按键3*4*H",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "SW",
-      "role": "轻触按键（BOOT 下载模式）",
-      "package": "轻触按键3*4*2.5",
       "tags": [
         "switch",
         "button",
         "按键",
-        "boot"
+        "boot",
+        "alias:轻触按键3*4*H",
+        "was:extended",
+        "trusted:yes",
+        "pkg:轻触按键3*4*2.5"
       ],
+      "designator": "SW",
+      "role": "轻触按键（BOOT 下载模式）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1236,17 +1236,17 @@
     },
     {
       "lcsc": "C2904521",
-      "name": "HoLTT0603-1/10W-4.7K-1%",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "R",
-      "role": "4.7kΩ 0603 1%（编码器 I2C/SSI 上拉）",
-      "package": "0603",
       "tags": [
         "resistor",
         "电阻",
-        "pullup"
+        "pullup",
+        "alias:HoLTT0603-1/10W-4.7K-1%",
+        "was:extended",
+        "trusted:yes",
+        "pkg:0603"
       ],
+      "designator": "R",
+      "role": "4.7kΩ 0603 1%（编码器 I2C/SSI 上拉）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1255,18 +1255,18 @@
     },
     {
       "lcsc": "C365379",
-      "name": "ETCR0603F120RK9",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "R",
-      "role": "120Ω 0603 1%（CAN 总线终端电阻）",
-      "package": "0603",
       "tags": [
         "resistor",
         "电阻",
         "can",
-        "终端"
+        "终端",
+        "alias:ETCR0603F120RK9",
+        "was:extended",
+        "trusted:yes",
+        "pkg:0603"
       ],
+      "designator": "R",
+      "role": "120Ω 0603 1%（CAN 总线终端电阻）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1275,17 +1275,17 @@
     },
     {
       "lcsc": "C369946",
-      "name": "PTFR0603D100RP9",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "R",
-      "role": "100Ω 0603 0.5%（串阻/限流）",
-      "package": "0603",
       "tags": [
         "resistor",
         "电阻",
-        "series"
+        "series",
+        "alias:PTFR0603D100RP9",
+        "was:extended",
+        "trusted:yes",
+        "pkg:0603"
       ],
+      "designator": "R",
+      "role": "100Ω 0603 0.5%（串阻/限流）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1294,18 +1294,18 @@
     },
     {
       "lcsc": "C9900022857",
-      "name": "磁珠 0805 600Ω@100MHz",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "FB",
-      "role": "铁氧体磁珠 600Ω@100MHz（3.3V 供编码器的 LC 隔离）",
-      "package": "磁珠0805",
       "tags": [
         "ferrite",
         "磁珠",
         "filter",
-        "滤波"
+        "滤波",
+        "alias:磁珠 0805 600Ω@100MHz",
+        "was:extended",
+        "trusted:yes",
+        "pkg:磁珠0805"
       ],
+      "designator": "FB",
+      "role": "铁氧体磁珠 600Ω@100MHz（3.3V 供编码器的 LC 隔离）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1314,19 +1314,19 @@
     },
     {
       "lcsc": "C48970595",
-      "name": "RYHT35V100UF6.3*8",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "C",
-      "role": "100uF 35V 聚合物电容（24V 母线与电机电源储能）",
-      "package": "插件,D6.3xL8mm",
       "tags": [
         "capacitor",
         "电容",
         "bulk",
         "聚合物",
-        "储能"
+        "储能",
+        "alias:RYHT35V100UF6.3*8",
+        "was:extended",
+        "trusted:yes",
+        "pkg:插件,D6.3xL8mm"
       ],
+      "designator": "C",
+      "role": "100uF 35V 聚合物电容（24V 母线与电机电源储能）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1335,18 +1335,18 @@
     },
     {
       "lcsc": "C9900014617",
-      "name": "贴片电解电容220UF-6.3V",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "C",
-      "role": "220uF 10V 贴片电解（3.3V 输出储能）",
-      "package": "SMD,D6.3xL5.4mm",
       "tags": [
         "capacitor",
         "电容",
         "bulk",
-        "电解"
+        "电解",
+        "alias:贴片电解电容220UF-6.3V",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SMD,D6.3xL5.4mm"
       ],
+      "designator": "C",
+      "role": "220uF 10V 贴片电解（3.3V 输出储能）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1355,20 +1355,20 @@
     },
     {
       "lcsc": "C9900022454",
-      "name": "LF221M1HBKJ1013VGN",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "C",
-      "role": "电解电容 220uF 50V 直插（24V 母线储能，耐压高于 TVS 钳位）",
-      "package": "直插,D10x13mm,P=5mm",
       "tags": [
         "capacitor",
         "电容",
         "bulk",
         "储能",
         "电解",
-        "24v"
+        "24v",
+        "alias:LF221M1HBKJ1013VGN",
+        "was:extended",
+        "trusted:yes",
+        "pkg:直插,D10x13mm,P=5mm"
       ],
+      "designator": "C",
+      "role": "电解电容 220uF 50V 直插（24V 母线储能，耐压高于 TVS 钳位）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1377,20 +1377,20 @@
     },
     {
       "lcsc": "C1548",
-      "name": "0402CG150J500NT",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "C",
-      "role": "电容 15pF（0402，C0G）",
-      "package": "0402",
       "tags": [
         "capacitor",
         "cap",
         "电容",
         "15pf",
         "c0g",
-        "晶振负载"
+        "晶振负载",
+        "alias:0402CG150J500NT",
+        "was:basic",
+        "trusted:yes",
+        "pkg:0402"
       ],
+      "designator": "C",
+      "role": "电容 15pF（0402，C0G）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1399,19 +1399,19 @@
     },
     {
       "lcsc": "C25076",
-      "name": "0402WGF1000TCE",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "R",
-      "role": "电阻 100Ω（0402）",
-      "package": "0402",
       "tags": [
         "resistor",
         "res",
         "电阻",
         "100r",
-        "100欧"
+        "100欧",
+        "alias:0402WGF1000TCE",
+        "was:basic",
+        "trusted:yes",
+        "pkg:0402"
       ],
+      "designator": "R",
+      "role": "电阻 100Ω（0402）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1420,12 +1420,6 @@
     },
     {
       "lcsc": "C2934560",
-      "name": "ESP32-C3-WROOM-02-N4",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "U",
-      "role": "ESP32-C3 无线模组",
-      "package": "SMD,20x18mm",
       "tags": [
         "mcu",
         "esp32",
@@ -1433,8 +1427,14 @@
         "wifi",
         "ble",
         "无线",
-        "主控"
+        "主控",
+        "alias:ESP32-C3-WROOM-02-N4",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SMD,20x18mm"
       ],
+      "designator": "U",
+      "role": "ESP32-C3 无线模组",
       "pins": {
         "3V3": "1",
         "EN": "2",
@@ -1460,19 +1460,19 @@
     },
     {
       "lcsc": "C32346",
-      "name": "Q13FC13500004",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "X",
-      "role": "晶振 32.768kHz（SMD3215）",
-      "package": "SMD3215-2P",
       "tags": [
         "crystal",
         "xtal",
         "晶振",
         "32768",
-        "rtc"
+        "rtc",
+        "alias:Q13FC13500004",
+        "was:basic",
+        "trusted:yes",
+        "pkg:SMD3215-2P"
       ],
+      "designator": "X",
+      "role": "晶振 32.768kHz（SMD3215）",
       "pins": {
         "1": "1",
         "2": "2"
@@ -1481,19 +1481,19 @@
     },
     {
       "lcsc": "C7519",
-      "name": "USBLC6-2SC6",
-      "class": "Extended Part",
-      "trusted": true,
-      "designator": "D",
-      "role": "USB ESD 保护（SOT-23-6）",
-      "package": "SOT-23-6L",
       "tags": [
         "esd",
         "tvs",
         "usb",
         "保护",
-        "二极管"
+        "二极管",
+        "alias:USBLC6-2SC6",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SOT-23-6L"
       ],
+      "designator": "D",
+      "role": "USB ESD 保护（SOT-23-6）",
       "pins": {
         "1": "1",
         "2": "2",
@@ -1506,18 +1506,18 @@
     },
     {
       "lcsc": "C9002",
-      "name": "X322512MSB4SI",
-      "class": "Basic Part",
-      "trusted": true,
-      "designator": "X",
-      "role": "晶振 12MHz（SMD3225-4P）",
-      "package": "SMD3225-4P",
       "tags": [
         "crystal",
         "xtal",
         "晶振",
-        "12mhz"
+        "12mhz",
+        "alias:X322512MSB4SI",
+        "was:basic",
+        "trusted:yes",
+        "pkg:SMD3225-4P"
       ],
+      "designator": "X",
+      "role": "晶振 12MHz（SMD3225-4P）",
       "pins": {
         "OSC1": "1",
         "GND1": "2",
@@ -1525,6 +1525,56 @@
         "GND2": "4"
       },
       "netHints": "MCU 主时钟；两侧配负载电容，GND 两脚都要接地"
+    },
+    {
+      "lcsc": "C5346432",
+      "tags": [
+        "oscillator",
+        "osc",
+        "有源晶振",
+        "active",
+        "60mhz",
+        "3.3v",
+        "cmos",
+        "yxc",
+        "alias:OG8EL89CEI-112YLC-60M",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SMD7050-4P"
+      ],
+      "designator": "X",
+      "role": "有源晶振 60MHz 3.3V CMOS（SMD7050-4P）",
+      "pins": {
+        "E/D": "1",
+        "GND": "2",
+        "OUT": "3",
+        "VDD": "4"
+      },
+      "netHints": "4 脚有源振荡器：1=E/D(使能，悬空或高=输出，低=关断) 2=GND 3=OUT(时钟输出) 4=VDD(3.3V)。引脚号实测自 lib_Symbol.getGeometry；供电 3.3V 来自 datasheet 描述字段，不是猜的。"
+    },
+    {
+      "lcsc": "C18240986",
+      "tags": [
+        "oscillator",
+        "osc",
+        "有源晶振",
+        "active",
+        "20mhz",
+        "aker",
+        "alias:SMBF-020000-7-AL-00",
+        "was:extended",
+        "trusted:yes",
+        "pkg:SMD7050-4P"
+      ],
+      "designator": "X",
+      "role": "有源晶振 20MHz 3.3V（SMD7050-4P）",
+      "pins": {
+        "E/D": "1",
+        "GND": "2",
+        "OUT": "3",
+        "VDD": "4"
+      },
+      "netHints": "同 C5346432 的 4 脚约定。AKER 安碁原厂件，有 datasheet。"
     }
   ]
 }

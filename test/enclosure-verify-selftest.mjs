@@ -1,0 +1,482 @@
+#!/usr/bin/env node
+// enclosure-verify-selftest.mjs —— 证明外壳自证闸门**会红**。
+//
+// ── 为什么闸门需要"自证会失败" ─────────────────────────────────────
+// 仓库 AGENTS.md：「闸门必须能失败」「只在好样本上跑一遍不算验证」。
+// `_enclosure-verify.mjs` 的判据里有好几条是 `=== 0` / `=== true` 形态，
+// 这类判据最危险的失败模式是**输入缺失时静默通过**（例如 parts 为空、
+// 循环一次不执行，于是 0 个失败 = 全过）。
+//
+// 所以本测试做两件事：
+//   1. 用一份**伪造的坏 proof.json**（不水密 / 体积不符 / 少一个螺柱）喂给闸门，
+//      断言它 exit 1 且指出具体失败项；
+//   2. 再用一份**伪造的好 proof.json** 喂进去，断言 exit 0。
+// 两条都成立，才说明这个闸门分辨得出好坏 —— 而不是永远绿。
+//
+// 退出码：0 自证通过 / 1 自证失败（闸门行为与预期不符） / 2 环境问题
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, '..');
+const GATE = join(ROOT, 'scripts', '_enclosure-verify.mjs');
+
+let fails = 0;
+const check = (name, cond, detail) => {
+  if (cond) { console.log(`  ok   ${name}`); }
+  else { console.log(`  FAIL ${name}${detail ? ' — ' + detail : ''}`); fails++; }
+};
+
+// 一份结构完整的 plan（与 enclosure.mjs 的输出同形）
+const PLAN = {
+  boardMm: { w: 29.972, h: 19.05 },
+  outerMm: { w: 34.772, h: 23.85 },
+  baseH: 16.6,
+  lidH: 4.0,
+  innerZMm: 14.6,
+  maxCompH: 8.5,
+  usedFallback: false,
+  tallest: { des: 'H1', footprint: '排针', hMm: 8.5, known: true },
+  post: { x: 12.686, y: 8.325 },
+  postCount: 4,
+  posts: [
+    { x: 12.686, y: 8.325 }, { x: -12.686, y: 8.325 },
+    { x: 12.686, y: -8.325 }, { x: -12.686, y: -8.325 },
+  ],
+};
+
+// 一份几何正确、能过全部判据的 proof
+function goodParts() {
+  const W = PLAN.outerMm.w, L = PLAN.outerMm.h;
+  const innerW = W - 4, innerL = L - 4;
+  const outerV = W * L * PLAN.baseH;
+  const cavityV = innerW * innerL * PLAN.innerZMm;
+  const postV = 4 * Math.PI * 1.8 * 1.8 * 3.0;
+  const screwV = 4 * Math.PI * 1.4 * 1.4 * 3.0;
+  return {
+    base: {
+      watertight: true, non_manifold_edges: 0, boundary_edges: 0,
+      degenerate_faces: 0, components: 1,
+      volume: outerV - cavityV + postV - screwV,
+      size: [W, L, PLAN.baseH], bbox_min: [-W / 2, -L / 2, 0], bbox_max: [W / 2, L / 2, PLAN.baseH],
+    },
+    lid: {
+      watertight: true, non_manifold_edges: 0, boundary_edges: 0,
+      degenerate_faces: 0, components: 1,
+      volume: 2000, size: [W, L, PLAN.lidH],
+      bbox_min: [-W / 2, -L / 2, 0], bbox_max: [W / 2, L / 2, PLAN.lidH],
+    },
+  };
+}
+
+/**
+ * 在临时产物目录里造一个最小 Gerber.zip，只含 NPTH 钻孔成员。
+ *
+ * 为什么自测必须有这个：闸门里「螺柱与 PCB 安装孔同轴」那条现在会**真的**
+ * 读钻孔文件核对坐标（原先是个永真断言，已修）。没有 Gerber.zip 的话
+ * 所有好样本都会因为「读不到输入」而红 —— 那是闸门对，自测错。
+ *
+ * @param {string} dir      产物目录
+ * @param {Array}  holes    Ø3.2 安装孔坐标（PCB 坐标系，mm，Y 为负方向）
+ */
+function writeDrillZip(dir, holes) {
+  const zipPath = join(dir, 'Gerber.zip');
+  const spec = JSON.stringify(holes.map((h) => [h.x, h.y]));
+  const r = spawnSync('python', ['-c', `
+import sys, zipfile, json
+zp, spec = sys.argv[1], json.loads(sys.argv[2])
+lines = [';TYPE=NON_PLATED', ';Layer: NPTH_Through', 'M48', 'METRIC,LZ,0000.00000',
+         'T01C3.20000', '%', 'G05', 'G90', 'T01']
+for x, y in spec:
+    lines.append('X%.5fY%.5f' % (x, y))
+lines.append('M30')
+content = '\\n'.join(lines) + '\\n'
+with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
+    z.writestr('Drill_NPTH_Through.DRL', content)
+    z.writestr('Gerber_BoardOutlineLayer.GKO', 'GKO')
+print('OK')
+`, zipPath, spec], { encoding: 'utf8', timeout: 60000 });
+  if (r.status !== 0) throw new Error('造 Gerber.zip 失败: ' + (r.stderr || r.stdout));
+  return zipPath;
+}
+
+function makeOutDir(parts, opts = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'enc-selftest-'));
+  const encDir = join(dir, 'enclosure');
+  mkdirSync(encDir, { recursive: true });
+  // section 自查行：4 螺柱带自攻孔 ⇒ loops=10（外壁1 + 螺柱外圈4 + 螺孔4 + 定位唇1）
+  const sectionLine = opts.sectionOverride === null
+    ? ''
+    : (opts.sectionOverride || 'query: section(base, z=3.500): loops=10 area=234.0480 perim=297.6574');
+  const eff = { ...PLAN, ...(opts.planOverride || {}) };
+  writeFileSync(join(encDir, 'proof.json'), JSON.stringify({
+    generatedAt: new Date().toISOString(),
+    plan: eff,
+    cutouts: opts.cutouts || [],
+    formaProof: {
+      ok: !opts.formaFail,
+      parts,
+      text: 'OK parts=2\n' + sectionLine,
+    },
+  }, null, 2), 'utf8');
+  // 产物文件：按需造够大小
+  writeFileSync(join(encDir, 'enclosure.3mf'), 'x'.repeat(opts.smallFiles ? 10 : 6000));
+  writeFileSync(join(encDir, 'enclosure.png'), 'x'.repeat(opts.smallFiles ? 10 : 25000));
+  writeFileSync(join(encDir, 'enclosure.forma'), 'units("mm")\n'.repeat(20));
+  if (!opts.noStep) {
+    writeFileSync(join(encDir, 'enclosure.step'), 'x'.repeat(opts.smallFiles ? 10 : 6000));
+  }
+
+  // 钻孔文件：默认按螺柱坐标反算成「与 PCB 孔同轴」的正确样本；
+  // 坏样本可以用 drillHoles 传入故意错位的坐标。
+  if (!opts.noDrill) {
+    let holes = opts.drillHoles;
+    if (!holes) {
+      if (eff.postSource === 'fallback') {
+        holes = [];                                   // 支撑柱情形：板上确实没有孔
+      } else {
+        holes = (eff.posts || []).map((p) => ({
+          x: p.x + eff.boardMm.w / 2,
+          y: p.y - eff.boardMm.h / 2,
+        }));
+      }
+    }
+    writeDrillZip(dir, holes);
+  }
+
+  // PnP：闸门里「开口在正确的墙上」那条现在**用 PnP 真实坐标独立核对**
+  // （原来拿 plan 自己的 cx 比 outerMm/2，永远成立，等于没查 —— 那正是
+  // ±Y 墙名接反却 30/30 全绿的根因）。没有 PnP 闸门会判"无从核对"并红，
+  // 所以自测必须造出与 cutouts 自洽的 PnP 行。
+  if (!opts.noPnp) {
+    const rows = opts.pnpRows || (opts.cutouts || []).map((c) => {
+      // 从开口的**模型坐标**反推 PCB 坐标：
+      //   modelX = pcbX - W/2  ⇒ pcbX = modelX + W/2
+      //   modelY = pcbY + H/2  ⇒ pcbY = modelY - H/2
+      // 关键：沿墙滑动那个轴也要用 c.cx/c.cy 反推，不能置 0 ——
+      // 置 0 会让元件"跑到板中间"，闸门算出最近的墙是 +Y，测试自己把自己写红。
+      return {
+        des: c.des,
+        x: c.cx + eff.boardMm.w / 2,
+        y: c.cy - eff.boardMm.h / 2,
+      };
+    });
+    const header = 'Designator,Device,Footprint,Mid X,Mid Y,Ref X,Ref Y,Pad X,Pad Y,Pins,Layer,Rotation,SMD,Comment,Value,Type,Supplier,Datasheet';
+    const body = rows.map((r) => `${r.des},DEV,FP,${r.x.toFixed(3)},${r.y.toFixed(3)},0,0,0,0,4,T,0,Yes,,,LCSC,`);
+    writeFileSync(join(dir, 'PnP.csv'), '\uFEFF' + [header, ...body].join('\r\n') + '\r\n', 'utf8');
+  }
+  return dir;
+}
+
+function runGate(dir) {
+  const r = spawnSync(process.execPath, [GATE, dir, '--quiet'], {
+    encoding: 'utf8', timeout: 60000,
+  });
+  return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
+}
+
+// ── 1. 阳性对照：好几何 → 必须 exit 0 ──────────────────────────────
+{
+  const d = makeOutDir(goodParts());
+  const r = runGate(d);
+  check('好几何 → exit 0', r.code === 0, `exit=${r.code} ${r.out.trim().split('\n').pop()}`);
+  check('好几何 → 打印 PASS', /ENCLOSURE-VERIFY=PASS/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 2. 不水密 → 必须 exit 1 ────────────────────────────────────────
+{
+  const p = goodParts();
+  p.base.watertight = false;
+  const d = makeOutDir(p);
+  const r = runGate(d);
+  check('不水密 → exit 1', r.code === 1, `exit=${r.code}`);
+  check('不水密 → 指出 base 水密', /base 水密/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 3. 少一个螺柱 → 必须 exit 1 ───────────────────────────────────
+// 这是最有价值的一条：iso 渲染图上看不出螺柱少了，
+// 总体积也看不出（单螺柱仅占 0.62%，比倒角噪声还小 —— 这是实测结论，
+// 也正是第一版判据失效的原因）。只有截面环数能抓。
+// 所以这里伪造的是 section 输出：4 螺柱 loops=10，少一个 ⇒ loops=8。
+{
+  const p = goodParts();
+  const d = makeOutDir(p, { sectionOverride: 'section(base, z=3.500): loops=8 area=200.0 perim=250.0' });
+  const r = runGate(d);
+  check('少一个螺柱 → exit 1（截面环数抓到）', r.code === 1, `exit=${r.code}`);
+  check('少一个螺柱 → 指出螺柱数量', /螺柱数量/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 3b. 没有 section 输出 → 必须 exit 1（不许静默通过）─────────────
+{
+  const p = goodParts();
+  const d = makeOutDir(p, { sectionOverride: null });   // text 里没有 section
+  const r = runGate(d);
+  check('缺 section 输出 → exit 1（不静默通过）', r.code === 1, `exit=${r.code}`);
+  check('缺 section 输出 → 指出模板少自查', /截面环数可读|模板/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 3c. 体积量级明显错（内腔算成实心）→ 必须 exit 1 ───────────────
+{
+  const p = goodParts();
+  p.base.volume = 13766;   // = 外盒全实心，忘了掏腔
+  const d = makeOutDir(p);
+  const r = runGate(d);
+  check('内腔没掏（体积=实心）→ exit 1', r.code === 1, `exit=${r.code}`);
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 4. 尺寸与规划不符 → 必须 exit 1 ───────────────────────────────
+{
+  const p = goodParts();
+  p.base.size = [p.base.size[0] + 2, p.base.size[1], p.base.size[2]];  // 宽了 2mm
+  const d = makeOutDir(p);
+  const r = runGate(d);
+  check('尺寸不符 → exit 1', r.code === 1, `exit=${r.code}`);
+  check('尺寸不符 → 指出宽不符', /base 宽/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 5. 内腔不够高 → 必须 exit 1 ───────────────────────────────────
+{
+  const d = makeOutDir(goodParts(), { planOverride: { innerZMm: 1.0 } });
+  const r = runGate(d);
+  check('内腔太矮 → exit 1', r.code === 1, `exit=${r.code}`);
+  check('内腔太矮 → 指出容不下', /内腔高度/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 6. 用了回退高度 → 必须 exit 1（"不知道"不算通过）───────────────
+{
+  const d = makeOutDir(goodParts(), { planOverride: { usedFallback: true } });
+  const r = runGate(d);
+  check('高度是回退值 → exit 1', r.code === 1, `exit=${r.code}`);
+  check('高度是回退值 → 指出未实测', /回退/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 7. 产物文件太小 → 必须 exit 1 ─────────────────────────────────
+{
+  const d = makeOutDir(goodParts(), { smallFiles: true });
+  const r = runGate(d);
+  check('产物过小 → exit 1', r.code === 1, `exit=${r.code}`);
+  check('产物过小 → 指出非空判据', /非空/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 8. 缺 proof.json → exit 2（环境问题，不是"通过"）───────────────
+{
+  const dir = mkdtempSync(join(tmpdir(), 'enc-selftest-'));
+  const r = runGate(dir);
+  check('缺 proof.json → exit 2', r.code === 2, `exit=${r.code}`);
+  rmSync(dir, { recursive: true, force: true });
+}
+
+// ── 9. 缺 .step → 必须 exit 1（计划要求 3mf+step+png 三件套）────────
+{
+  const d = makeOutDir(goodParts(), { noStep: true });
+  const r = runGate(d);
+  check('缺 .step → exit 1', r.code === 1, `exit=${r.code}`);
+  check('缺 .step → 指出缺失', /enclosure\.step/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 10. ★ 开口没覆盖板厚 → 必须 exit 1 ─────────────────────────────
+// 这是功能性判据：开口若只切了半截，线插进去还是到不了接插件。
+// 伪造一个 z 跨度偏高的开口（只切上半段），断言闸门抓到。
+{
+  // PCB 在 z = 5.0 .. 6.6（BASE_T 2.0 + standoff 3.0，板厚 1.6）
+  const badCut = {
+    des: 'USB1', side: '-Y', distToEdge: 2.0,
+    cx: 0, cy: -PLAN.outerMm.h / 2, cz: 9.0,   // 中心 9.0，高 2.0 ⇒ z=[8,10]，完全在板面之上
+    sx: 9.5, sy: 8.0, sz: 2.0, width: 9.5, height: 2.0,
+  };
+  const d = makeOutDir(goodParts(), { cutouts: [badCut] });
+  const r = runGate(d);
+  check('开口不覆盖板厚 → exit 1', r.code === 1, `exit=${r.code}`);
+  check('开口不覆盖板厚 → 指出覆盖', /开口覆盖板厚/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 11. ★ 开口切深不够（没切穿侧壁）→ 必须 exit 1 ──────────────────
+{
+  const badCut = {
+    des: 'USB1', side: '-Y', distToEdge: 2.0,
+    cx: 0, cy: -PLAN.outerMm.h / 2, cz: 5.8,
+    sx: 9.5, sy: 1.0,   // 法向切深只有 1.0 < 壁厚 2.0 ⇒ 墙上还留一层
+    sz: 4.1, width: 9.5, height: 4.1,
+  };
+  const d = makeOutDir(goodParts(), { cutouts: [badCut] });
+  const r = runGate(d);
+  check('开口没切穿侧壁 → exit 1', r.code === 1, `exit=${r.code}`);
+  check('开口没切穿侧壁 → 指出切穿', /切穿侧壁/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 12. 开口位置不在墙上 → 必须 exit 1 ─────────────────────────────
+{
+  const badCut = {
+    des: 'USB1', side: '-Y', distToEdge: 2.0,
+    cx: 0, cy: -3,      // 不在墙上（墙在 ±outerH/2 ≈ ±11.925）
+    cz: 5.8, sx: 9.5, sy: 8.0, sz: 4.1, width: 9.5, height: 4.1,
+  };
+  const d = makeOutDir(goodParts(), { cutouts: [badCut] });
+  const r = runGate(d);
+  check('开口不在墙上 → exit 1', r.code === 1, `exit=${r.code}`);
+  // 判据名从「开口位置在墙上」改成了「开口在正确的墙上」（现在用 PnP 独立核对，
+  // 不再拿 plan 的 cx 比 outerMm/2 —— 那种自洽比较永远通过，抓不到错墙）。
+  check('开口不在墙上 → 指出位置', /开口在正确的墙上|开口位置在墙上/.test(r.out));
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 13. 正确的开口 → 必须 exit 0（阳性对照）────────────────────────
+{
+  const goodCut = {
+    des: 'USB1', side: '-Y', distToEdge: 2.0,
+    cx: 0, cy: -PLAN.outerMm.h / 2, cz: 5.8,
+    sx: 9.5, sy: 8.0, sz: 4.1, width: 9.5, height: 4.1,
+  };
+  const d = makeOutDir(goodParts(), { cutouts: [goodCut] });
+  const r = runGate(d);
+  check('正确开口 → exit 0', r.code === 0, `exit=${r.code} ${r.out.trim().split('\n').pop()}`);
+  rmSync(d, { recursive: true, force: true });
+}
+
+// ── 14. ★ 环数期望必须跟着孔数走（3 孔板 → 8 环）────────────────────
+// 真实缺陷：判据曾写死 `1+4+4+1=10`（4 螺柱）。安装孔过禁布判定后可能
+// 只剩 3 个（实测 USB-C 板 MH2 落在连接器体内被丢），于是 3 螺柱的板
+// 被误判成「少一个螺柱」——假红。
+// 这条测的是**公式本身**：postCount=3 时 loops=8 必须过、loops=10 必须红。
+{
+  const three = {
+    ...PLAN, postCount: 3,
+    posts: [{ x: 12.686, y: 8.325 }, { x: -12.686, y: 8.325 }, { x: 12.686, y: -8.325 }],
+  };
+  // 3 螺柱的正确环数 = 1 外壁 + 1 定位唇 + 3×2 = 8
+  const ok = makeOutDir(goodParts(), {
+    planOverride: three,
+    sectionOverride: 'query: section(base, z=3.500): loops=8 area=234.0480 perim=297.6574',
+  });
+  const r1 = runGate(ok);
+  check('3 螺柱 loops=8 → exit 0（公式跟着孔数走）', r1.code === 0,
+    `exit=${r1.code} ${r1.out.trim().split('\n').pop()}`);
+  rmSync(ok, { recursive: true, force: true });
+
+  // 同一个 3 孔 plan，但截面是 4 螺柱的 10 环 ⇒ 说明模板没跟着孔数走，必须红
+  const bad = makeOutDir(goodParts(), {
+    planOverride: three,
+    sectionOverride: 'query: section(base, z=3.500): loops=10 area=234.0480 perim=297.6574',
+  });
+  const r2 = runGate(bad);
+  check('3 螺柱却出现 10 环 → exit 1', r2.code === 1, `exit=${r2.code}`);
+  check('3 螺柱却出现 10 环 → 指出环数', /环数/.test(r2.out));
+  rmSync(bad, { recursive: true, force: true });
+}
+
+// ── 15. ★ 同轴判据必须真的会红（它曾经是个永真断言）────────────────
+// 原代码：`chk('螺柱与 PCB 安装孔同轴', true, ...)` —— 无条件通过。
+// 下面 4 个坏样本证明现在这条真的在看坐标。
+{
+  const bw = PLAN.boardMm.w, bh = PLAN.boardMm.h;
+  const co = PLAN.posts.map((p) => ({ x: p.x + bw / 2, y: p.y - bh / 2 }));
+
+  // 15a. 螺柱与孔整体偏移 1mm ⇒ 必须红
+  const shifted = makeOutDir(goodParts(), {
+    drillHoles: co.map((h) => ({ x: h.x + 1, y: h.y })),
+  });
+  const r1 = runGate(shifted);
+  check('★ 螺柱与孔错位 1mm → exit 1', r1.code === 1, `exit=${r1.code}`);
+  check('★ 错位 → 指出对不上的坐标', /对不上|同轴/.test(r1.out));
+  rmSync(shifted, { recursive: true, force: true });
+
+  // 15b. 钻孔只少一个孔 ⇒ 必须红（数量不一致）
+  const fewer = makeOutDir(goodParts(), { drillHoles: co.slice(0, 3) });
+  const r2 = runGate(fewer);
+  check('★ 钻孔少一个孔 → exit 1', r2.code === 1, `exit=${r2.code}`);
+  rmSync(fewer, { recursive: true, force: true });
+
+  // 15c. 外壳声明「支撑柱」但钻孔里真有 Ø3.2 孔 ⇒ 必须红（两边说法矛盾）
+  // ⚠ 必须显式传 drillHoles：不传的话默认逻辑看到 postSource==='fallback'
+  //   就会造一个空钻孔文件，于是这个坏样本根本没坏 —— 测试自己把自己写绿了。
+  const lying = makeOutDir(goodParts(), {
+    planOverride: { postSource: 'fallback' },
+    drillHoles: co,
+  });
+  const r3 = runGate(lying);
+  check('★ 声称无孔但钻孔里有孔 → exit 1', r3.code === 1, `exit=${r3.code}`);
+  check('★ 矛盾 → 指出两边不一致', /不一致|矛盾/.test(r3.out));
+  rmSync(lying, { recursive: true, force: true });
+
+  // 15d. 完全没有 Gerber.zip ⇒ 必须红（读不到 ≠ 通过）
+  const noDrill = makeOutDir(goodParts(), { noDrill: true });
+  const r4 = runGate(noDrill);
+  check('★ 没有钻孔文件 → exit 1（未验证不等于通过）', r4.code === 1, `exit=${r4.code}`);
+  check('★ 没有钻孔文件 → 说明读不到', /读不到|未验证/.test(r4.out));
+  rmSync(noDrill, { recursive: true, force: true });
+
+  // 15e. 阳性对照：支撑柱 + 钻孔确实没有 Ø3.2 孔 ⇒ 必须绿
+  const okFallback = makeOutDir(goodParts(), {
+    planOverride: { postSource: 'fallback', postCount: 4 },
+    sectionOverride: 'query: section(base, z=3.500): loops=10 area=234.0480 perim=297.6574',
+  });
+  const r5 = runGate(okFallback);
+  check('支撑柱 + 钻孔无 Ø3.2 孔 → exit 0', r5.code === 0,
+    `exit=${r5.code} ${r5.out.trim().split('\n').pop()}`);
+  rmSync(okFallback, { recursive: true, force: true });
+}
+
+// ── 16. ★★ 开口开在对面墙（±Y 镜像）→ 必须 exit 1 ───────────────────
+// 这是审计抓到的最高危缺陷：`planCutouts` 里 ±Y 墙名接反
+// （dT 是到 PCB 上边的距离，对应的是模型 **+Y** 墙，但代码配给了 -Y）。
+// 后果：洞开在对面墙上，线插不进去，外壳直接作废。
+// 而原来的闸门拿 plan 自己的 cx 去比 outerMm/2 —— 永远成立，30/30 全绿。
+// 实测命中 17/213 个产物目录。
+//
+// 这条样本构造方式：PnP 说 USB1 在 -Y 墙，但 proof 里开口开在 +Y 墙。
+{
+  const H = PLAN.boardMm.h;
+  // 换算（务必按这条来，别再拍脑袋）：
+  //   modelY = pcbY + H/2
+  //   要元件贴近 **-Y** 墙（modelY = -H/2）⇒ pcbY = -H（PCB 下边）
+  //   要元件贴近 **+Y** 墙（modelY = +H/2）⇒ pcbY = 0（PCB 上边）
+  // 元件离 -Y 墙 2mm ⇒ modelY = -H/2 + 2 ⇒ pcbY = -H + 2
+  const pnpRows = [{ des: 'USB1', x: PLAN.boardMm.w / 2, y: -H + 2 }];
+  // 开口却开在 +Y 墙 ⇒ 镜像错位
+  const mirrored = {
+    des: 'USB1', side: '+Y', distToEdge: 2.0,
+    cx: 0, cy: +PLAN.outerMm.h / 2, cz: 5.8,
+    sx: 9.5, sy: 8.0, sz: 4.1, width: 9.5, height: 4.1,
+  };
+  const d = makeOutDir(goodParts(), { cutouts: [mirrored], pnpRows });
+  const r = runGate(d);
+  check('★ 开口开在对面墙（±Y 镜像）→ exit 1', r.code === 1, `exit=${r.code}`);
+  check('★ 镜像 → 指出应为哪面墙', /开口在正确的墙上/.test(r.out) && /应为/.test(r.out),
+    r.out.split('\n').find((l) => /正确的墙上/.test(l)) || '(无相关输出)');
+  rmSync(d, { recursive: true, force: true });
+
+  // 阳性对照：同一个 PnP，开口开在正确的那面墙（-Y）⇒ 必须绿
+  const correct = {
+    des: 'USB1', side: '-Y', distToEdge: 2.0,
+    cx: 0, cy: -PLAN.outerMm.h / 2, cz: 5.8,
+    sx: 9.5, sy: 8.0, sz: 4.1, width: 9.5, height: 4.1,
+  };
+  const d2 = makeOutDir(goodParts(), { cutouts: [correct], pnpRows });
+  const r2 = runGate(d2);
+  check('同 PnP 开在正确墙 → exit 0', r2.code === 0,
+    `exit=${r2.code} ${r2.out.trim().split('\n').pop()}`);
+  rmSync(d2, { recursive: true, force: true });
+}
+
+console.log('');
+if (fails) {
+  console.error(`✗ 自证失败 ${fails} 项 —— 这个闸门分辨不出好坏`);
+  process.exit(1);
+}
+console.log('外壳自证闸门自测：全部符合预期（好样本通过，15 组坏样本全部被抓）');
+process.exit(0);

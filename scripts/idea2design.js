@@ -17,157 +17,44 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const CATALOG = JSON.parse(fs.readFileSync(path.join(ROOT, 'designs/_catalog.json'), 'utf8'));
+// ★ 目录走 catalog-index：v2 薄索引 + EDA 缓存回填成旧形状。
+//   本文件下面所有对 p.name / p.package / p.trusted 的引用因此一字不用改，
+//   而器件事实（封装、Basic/Extended）已经以 EDA 为准。
+const { loadCatalog: loadCatalogInflated } = require('./catalog-index.js');
+const CATALOG = loadCatalogInflated();
+// ---------- 需求规则：唯一真源在 scripts/requirements.js ----------
+// 这些表（KEYWORDS / FEATURES / UNSUPPORTED / 否定剥离 / 电压轨）原来只活在本文件里，
+// 于是交付期（audit-design / fabcheck）看不见「用户当初要过什么」。
+// 现在编译期与交付期 require 同一份，规则不再有第二处副本。
+// 依赖方向是单向的：idea2design → requirements，反过来不行（requirements 不 require 业务模块）。
+const REQ = require('./requirements');
+// 只解构本文件真正调用的。辅助函数（stripNegated / catalogOutputRails /
+// requestedOutputRails / unsupportedUnserved）已经搬到 requirements.js，
+// 由那边的 auditCoverage / auditUnsupported / matchedParts 内部调用 ——
+// 这里再解构一次就是「留着没用的名字」，下次改共享模块时会让人误以为编译期也依赖它。
+const {
+  KEYWORDS,
+  FEATURES,
+  UNSUPPORTED,
+  auditVoltageRails,
+  matchedParts,
+  auditCoverage,
+  auditUnsupported,
+} = REQ;
 
 // ---------- 关键词 -> 器件映射 ----------
 // 顺序敏感：先匹配更具体的词，避免 "10uF" 被 "电容" 抢先。
-const KEYWORDS = [
-  { re: /温湿度|sht30|温湿/i, lcsc: 'C86346' },
-  { re: /rp2040|树莓派|pico/i, lcsc: 'C2040' },
-  { re: /flash|w25q|存储|闪存/i, lcsc: 'C131025' },
-  { re: /ldo|稳压|3\.3\s*v|3v3/i, lcsc: 'C6186' },
-  { re: /led|指示灯|发光|状态灯|.*灯|跑马/i, lcsc: 'C2297' },
-  { re: /10\s*uf/i, lcsc: 'C440198' },
-  { re: /100\s*nf|0\.1\s*uf|去耦/i, lcsc: 'C14663' },
-  // 目录里**只有**两种电阻：C11702=1kΩ、C25905=5.1kΩ（都是已核实的真实料号）。
-  // 所以匹配规则必须按"电气上正确"来分，不能凭 `1k` 字样：
-  // 上拉/分压/PROG 这类用 5.1k——1k 会把 I2C 上拉电流推到 3.3mA（超标准模式 3mA），
-  // 用在 TP4056 的 PROG 上更是直接 1.2A，超过芯片 1A 额定。
-  { re: /5\.1\s*k|usb.?c|cc\s*下拉|上拉|分压|prog|4\.7\s*k/i, lcsc: 'C25905' },
-  // (?<![\d.]) 是必需的，不是保险：`5.1k` 里含有 `1k` 子串。
-  // 没有这个否定后行断言时，用户说"用 5.1k 上拉"会被判成"还点名了 1k 电阻"，
-  // 于是被"想法点名但配方装不上"那道闸误报成漏装器件（实测触发过：
-  // 想法"…用 5.1k 上拉，带 TVS…"报出 C11702(电阻 1k)，而用户从没要 1k）。
-  { re: /(?<![\d.])1\s*k|限流|电阻|阻值/i, lcsc: 'C11702' },
-  { re: /22\s*p|22\s*针/i, lcsc: 'C20610231' },
-  { re: /排针|排插|连接器|header|引出/i, lcsc: 'C9900192758' },
-  { re: /tvs|esd|防静电|保护/i, lcsc: 'C2827625' },
-  { re: /红外|ir\b/i, lcsc: 'C2843303' },
-  // 「充电」单独也要认：目录里 TP4056 的 tags 早就写了 太阳能/光伏/mppt，
-  // 而这里原来只认「充电管理」，于是「太阳能充电的温湿度记录仪」只命中二极管、
-  // 不命中充电 IC，配方把二极管串到不存在的充电入口上 → 网表出现悬空网络。
-  // 实测 2026-11-26 04:xx：该想法被 finish() 的单脚网络护栏拦住，报"5V 只连了 D1.1"。
-  { re: /充电|锂电|电池|charg|tp4056|lipo|li-ion/i, lcsc: 'C16581' },
-  { re: /oled|显示屏|屏幕|显示/i, lcsc: 'C5248080' },
-  { re: /太阳能|光伏|solar|防反接|肖特基|二极管/i, lcsc: 'C191023' },
-  { re: /电池座|电池接口|锂电接口|battery.?holder/i, lcsc: 'C131337' },
-];
 
 const byLcsc = new Map(CATALOG.parts.map((p) => [p.lcsc, p]));
 const part = (lcsc) => byLcsc.get(lcsc);
 const has = (idea, re) => re.test(idea);
 
-// ---------- 需求覆盖审计 ----------
-// 血的教训：想法里写"太阳能充电 + 锂电池充电管理 + OLED 显示"，但目录里
-// 没有这三类器件，编译器只认出"温湿度"就出了块只有 SHT30 的板子，
-// 还照样报「通过 True / DRC 0 违规」。**全绿但做的不是用户要的东西**，
-// 比直接失败危险得多——用户会拿着这块板去打样。
-// 所以：每个"功能词"必须有对应器件，认不出就明确报错并列出缺口。
-const FEATURES = [
-  { re: /太阳能|光伏|solar/i,                    need: '太阳能充电管理', why: '需 MPPT/充电管理 IC + 电感 + 二极管' },
-  { re: /锂电|电池|充电管理|charg|tp4056/i,      need: '锂电池充电管理', why: '需 TP4056 类充电 IC + 状态灯 + 保护电阻' },
-  { re: /oled|显示屏|屏幕|lcd|显示/i,            need: '显示屏',         why: '需 OLED/LCD 模组（I2C 或 SPI 接口）' },
-  { re: /蓝牙|ble|无线|wifi|wi-fi|2\.4g|射频/i,   need: '无线通信',       why: '需 ESP32/BLE 模组或射频前端' },
-  { re: /电机|马达|motor|舵机|驱动/i,            need: '电机驱动',       why: '需 H 桥/驱动 IC + 续流二极管' },
-  { re: /继电器|relay/i,                        need: '继电器',         why: '需继电器 + 驱动三极管 + 续流二极管' },
-  { re: /蜂鸣|buzzer|喇叭|扬声器|音频/i,          need: '发声器件',       why: '需蜂鸣器/功放 + 驱动管' },
-  { re: /按键|按钮|button|开关|拨码/i,            need: '按键输入',       why: '需轻触按键 + 上拉/去抖电容' },
-  { re: /存储卡|sd\s*卡|tf\s*卡|flash\s*卡/i,    need: '存储卡槽',       why: '需 microSD 卡座 + 上拉电阻' },
-  { re: /can\b|rs485|rs232|串口转|uart\s*转/i,    need: '工业总线收发',   why: '需 CAN/RS485 收发器 + 终端电阻' },
-  { re: /dc-?dc|升降压|boost|buck|电源模块/i,     need: 'DC-DC 变换',     why: '需 DC-DC IC + 电感 + 反馈电阻' },
-  { re: /eeprom|存储芯片|非易失/i,               need: 'EEPROM',        why: '需 EEPROM 芯片（I2C/SPI）' },
-  { re: /rtc|实时时钟|时钟芯片/i,                need: 'RTC',           why: '需 RTC 芯片 + 32.768kHz 晶振 + 备电' },
-  { re: /晶振|振荡器|crystal|时钟源/i,            need: '晶振',           why: '需晶体 + 匹配电容' },
-];
 
-// 想法点名了「目录里根本没有、配方也不可能做」的器件/功能。
-// 与 FEATURES 的分工：FEATURES 管的是「本系统能做、只是这次没装」；
-// 这里管的是「连器件都没有」—— 不拦就会被静默丢掉，做出一块完全不含该功能的板子，
-// 而 audit-design.js 仍会 exit 0（它只审计"板上已有的是否自洽"，不知道用户想要什么）。
-// 实测 2026-11-26 07:15：「热敏电阻温度采集板，用运放放大后经排针输出」编译成
-// R1 1k / R2 5.1k / H1 8P —— 既没有热敏电阻也没有运放，却 exit 0、审计 0 问题。
-// 用户要的是「从一个想法到一块 PCB」，不是「一块能通过的板子」。
-const UNSUPPORTED = [
-  { re: /热敏|ntc|thermistor/i,                          need: '热敏电阻/NTC' },
-  { re: /运放|op-?amp|lm358|lm324|lm393|比较器|comparator/i, need: '运放/比较器' },
-  { re: /热电偶|thermocouple/i,                          need: '热电偶' },
-  { re: /光敏|光耦|光电耦合|optocoupler|photodiode|\bldr\b/i, need: '光敏电阻/光耦' },
-  { re: /升压|step-?up/i,                                need: '升压变换' },
-  // LDO/AMS1117 本身就是降压（线性），不该拒；只有开关型才需要目录里没有的器件。
-  { re: /开关降压|\bbuck\b|开关电源|开关稳压|switching\s+(regulator|converter|step-?down)/i, need: '开关降压变换' },
-  { re: /电感|inductor/i,                                need: '电感' },
-  { re: /数码管|七段|seven-?seg/i,                        need: '数码管' },
-  { re: /霍尔|磁场传感|\bhall\b/i,                        need: '霍尔传感器' },
-  { re: /陀螺|加速度计|姿态传感|六轴|九轴|mpu-?6050|\bimu\b/i, need: 'IMU' },
-  { re: /麦克风|\bmic\b|话筒/i,                          need: '麦克风' },
-  { re: /场效应|\bmosfet\b|mos\s*管/i,                   need: 'MOSFET 开关管' },
-];
-
-// 已装器件若自报了同名能力（name/role/tags），就不算「目录里没有」。
 // 这样将来往 _catalog.json 补了料，这条拦截会自动失效，不必再改代码。
-function unsupportedUnserved(u, picked) {
-  const parts = [...picked].map((l) => byLcsc.get(l)).filter(Boolean);
-  return !parts.some((p) => u.re.test([p.name, p.role, ...(p.tags || [])].filter(Boolean).join(' ')));
-}
 
-// 「不要 X / 不用 X / 不需要 X / no X」是在**排除**该器件，不是在点名它。
-// 实测：不区分否定会把「不要 LDO，也不要电感」这种正确需求拒掉（10 例假拒绝里 9 例是这条）。
-// 做法：把「否定词 + 紧随的短语」整段挖掉，再拿剩下的文本去匹配功能词。
-// 只挖紧邻短语（≤10 字 / ≤16 英文字符），不整句删除，避免一个「不」把整句需求抹掉。
-const NEG_CN = /(不需要|不用|不要|无需|无须|不含|没有)\s*([^\s，,。；;、:：()（）]{1,10})/g;
-const NEG_EN = /\b(?:no|not|without|free-of)\s+([A-Za-z0-9\-+.]{2,16})/gi;
-function stripNegated(idea) {
-  return String(idea || '').replace(NEG_CN, ' ').replace(NEG_EN, ' ');
-}
 
-function auditUnsupported(idea, picked) {
-  const out = [];
-  const eff = stripNegated(idea);
-  for (const u of UNSUPPORTED) {
-    if (!u.re.test(eff)) continue;
-    if (!unsupportedUnserved(u, picked)) continue;
-    out.push({ feature: u.need });
-  }
-  return out;
-}
 
-// 该功能词是否已被目录里的某个器件覆盖
-function featureCovered(f, picked) {
-  const parts = [...picked].map((l) => byLcsc.get(l)).filter(Boolean);
-  return parts.some((p) => (p.tags || []).some((t) => f.re.test(t)));
-}
 
-function auditCoverage(idea, picked) {
-  const missing = [];
-  for (const f of FEATURES) {
-    if (!f.re.test(idea)) continue;
-    if (!featureCovered(f, picked)) missing.push({ feature: f.need, why: f.why });
-  }
-  return missing;
-}
-
-// 想法里"点名"到的器件（KEYWORDS 命中的料号集合）。
-// 单一真源：compile() 用它决定配方开关，main 用它核对"板上到底装了没"。
-// 两处各写一遍 KEYWORDS 循环就是两个缺陷点，改一处漏一处。
-function matchedParts(idea) {
-  const s = new Set();
-  for (const k of KEYWORDS) if (has(idea, k.re)) s.add(k.lcsc);
-  // 【别名归一】「22P 排针」同时命中 `/22\s*p/`(C20610231) 和 `/排针|引出/`(C9900192758)，
-  // 两个都进结果；配方只装 22P，于是命令行层「点名却没装」那道闸把 C9900192758 报成漏装，
-  // 任何写了"22P 排针"的想法都编不出来（实测 2026-11-26 04:05）。
-  // 22P 排针本身就是排针，装 22P 已经满足"要排针"，所以从需求集里去掉泛称那条。
-  // 归一必须放在这里而不是 compile() 里：那道闸自己又调了一遍 matchedParts，
-  // 在 compile() 里归一管不到它（实测第一次改完 #10 的报错一字未变）。
-  // 只对这一对归一，不推广：其它同义词对是两件不同器件，谁都不能顶替谁。
-  if (s.has('C20610231')) s.delete('C9900192758');
-  // 【纯电阻分压】想法明说"纯电阻/电阻分压/不要 LDO"时，把 C6186 从命中集里去掉。
-  // 关键词 `转 3.3V` 同时映射到 LDO，于是"做一个纯电阻分压电路，5V 转 3.3V"
-  // 会被要求装一颗 AMS1117 —— 与用户明确说的"纯电阻"相反，且命令行层那道闸
-  // 会因 C6186 未装而拒绝**所有**这类想法（实测 #11，改前改后都拒绝）。
-  // 归一只能放在这里：那道闸自己会重算一遍 matchedParts。
-  if (/纯电阻|电阻分压|不用\s*ldo|不要\s*ldo/i.test(idea)) s.delete('C6186');
-  return s;
-}
 
 // ---------- 充电 / 显示 装配块 ----------
 // 两个配方（传感器、RP2040）都要用，抽出来避免复制粘贴走样。
@@ -288,6 +175,29 @@ function compile(idea, opts) {
   // ---------- 决定配方级别 ----------
   const wanted = new Set(picked);
   const isMcu = wanted.has('C2040');
+  // ESP32-C3 模组最小系统。引脚映射全部来自 eda.lib_Symbol.getGeometry 实测
+  // （2026-12-06）：19 个符号引脚 / 27 个封装焊盘，
+  //   1=3V3 2=EN 3=IO4 4=IO5 5=IO6 6=IO7 7=IO8 8=IO9 9=GND
+  //   10=IO10 11=RXD 12=TXD 13=IO18 14=IO19 15=IO3 16=IO2 17=IO1 18=IO0 19=EP
+  // 不是按 datasheet 顺序猜的。
+  const isEsp32C3 = wanted.has('C2934560');
+  // ---- 2026-12-06 新增的四类分立/外设板 ----
+  // 它们的共同点：**不需要主控也能独立成板**（时钟源、按键板、IMU 模块、音频模块），
+  // 所以各自一个配方；需要主控时再由 ESP32-C3 分支挂载（见下方复合逻辑）。
+  const wantsXtal32k = wanted.has('C32346');   // 32.768kHz RTC 晶体
+  const wantsXtal12m = wanted.has('C9002');    // 12MHz 主晶体
+  const wantsXtalLoadCap = wanted.has('C1548'); // 15pF 负载电容
+  const wantsButton = wanted.has('C2832146');  // 轻触开关
+  const wantsImu = wanted.has('C2912107');     // MPU6050 六轴
+  const wantsMic = wanted.has('C2875567');     // I2S MEMS 麦克风
+  const wantsAmp = wanted.has('C910544');      // MAX98357A I2S 功放
+  const wantsUsbc = wanted.has('C165948');     // Type-C 16P
+  // 【点了 USB ESD 就等于要 USB 入口】实测：「带 USBLC6 ESD 保护的 ESP32 板」
+  // 只命中 C7519 不命中 C165948，于是落到最小系统分支，被「点名却没装」拒掉。
+  // 但 USBLC6 是串在 USB 数据线上的器件 —— 没有 USB 入口时它无处可放。
+  // 所以 wantsEsd 成立时把 USB-C 入口一并拉起来（并给警告说明这是推断）。
+  const wantsEsd = wanted.has('C7519');        // USBLC6 ESD 阵列
+  const wantsUsbPort = wantsUsbc || wantsEsd;
   const isSensor = wanted.has('C86346');
   const wantsLdo = wanted.has('C6186');
   const wantsLed = wanted.has('C2297');
@@ -297,6 +207,12 @@ function compile(idea, opts) {
   const wantsOled = wanted.has('C5248080');    // 0.96" I2C OLED
   const wantsDiode = wanted.has('C191023');    // 1N5819WS 肖特基（太阳能防反接/续流）
   const wantsBattConn = wanted.has('C131337'); // 2P 电池座
+  // 电机驱动板（TB6612FNG 双路 H 桥）。引脚号来自 eda.lib_Symbol.getGeometry
+  // 实测（2026-12-05），不是按 datasheet 顺序猜的 —— 它的 AO1/AO2 是**成对**的
+  // （1+2 / 5+6），漏掉一半会让 H 桥少一个半桥的电流通路，而网表仍然自洽。
+  const wantsMotor = wanted.has('C88224');
+  // 闭环步进驱动（TMC2209 + MT6701 + ESP32-S3 + CAN）
+  const wantsStepper = wanted.has('C2150710');
   // Flash 默认必带（RP2040 无内置 Flash，不挂 Flash 无法启动）；用户点名 W25Q 时也算
   const wantsFlash = true;
 
@@ -375,7 +291,7 @@ function compile(idea, opts) {
     // 状态 LED
     if (wantsLed) {
       const R = addPart('C11702', '1k');
-      const D = addPart('C2297', 'LED-Green');
+      const D = addPart('C2297', 'KT-0805G');
       connections.push([R, '1', '3V3'], [R, '2', 'LED_A'], [D, '1', 'LED_A'], [D, '2', 'GND']);
     }
     // RP2040 排针不是可选件：RUN/SWCLK/SWD 是烧录口、USB_DP/DM 是数据口，
@@ -395,6 +311,1034 @@ function compile(idea, opts) {
     }
     return finish(idea, components, connections, warnings,
       { boardWidthMil: 1600, boardHeightMil: 1200, complexity: 'RP2040 系统' }, noConnect);
+  }
+
+  const wantsOsc = wanted.has('C5346432');     // 有源晶振（振荡器）
+  // 频率选型：想法里明确写 20MHz 就用 20MHz 那颗，否则默认 60MHz。
+  // 【为什么在配方层选而不是加一条 KEYWORDS】试过加 `20m...` 的 KEYWORDS —— 实测
+  // 「20MHz 有源晶振」会同时命中两颗，而 first-match-wins 取到的仍是 60MHz，
+  // 等于写了一条不起作用的规则。频率是硬指标，读想法里的数字比猜关键词可靠。
+  const ideaText = String(idea || '');
+  const wantsOsc20m = wantsOsc && /(?<!\d)20\s*m(?:hz)?(?!\d)/i.test(ideaText)
+    && !/(?<!\d)60\s*m(?:hz)?(?!\d)/i.test(ideaText);
+  // ---------- 有源振荡器板配方（OSC + 去耦 + 输出引出）----------
+  // 场景：「做一个有源晶振的时钟源板」「做一颗 3.3V 时钟发生器」。
+  //
+  // 【与无源晶体板的本质区别 —— 这条必须写在配方里，不能靠注释带过】
+  //   无源晶体：2 电极 + 两侧负载电容，接到 MCU 的 XIN/XOUT（MCU 内部驱动）。
+  //   有源振荡器：自带起振电路，**只要 VDD/GND 就持续输出方波**，OUT 接 MCU 的 CLKIN。
+  //   所以它能独立成板、能直接驱动多个负载 —— 但也因此**必须有电源脚**，
+  //   一旦被当成晶体画（两端接排针），上电不振，且静态审计不会报错。
+  //
+  // 【引脚全部来自 lib_Symbol.getGeometry 实测，见 docs/pinmaps/pinmaps.json】
+  //   C5346432 SMD7050-4P：1=E/D 2=GND 3=OUT 4=VDD
+  //   C18240986 SMD7050-4P：同一套 4 脚约定（AKER 原厂同封装）
+  //
+  // 【供电电压是核实过的】60MHz 那颗描述字段写明「工作电压:3.3V;输出模式:CMOS」。
+  // 同一搜结果里的 C1994093(ASAK2-32.768kHz) 是 **1.8V** 件 —— 绝不能接 3V3，
+  // 所以它没进 KEYWORDS（凭"32.768k"就选它会做出过压烧片子的板）。
+  if (wantsOsc && !isMcu && !isEsp32C3 && !isSensor && !wantsStepper && !wantsMotor
+      && !wantsCharger && !wantsOled && !wantsImu && !wantsAmp && !wantsMic) {
+    // 【LDO 可挂】**只在想法同时点名 LDO 时**才加。
+    // 实测踩过：「做一个 3.3V 时钟发生器」里那个 `3.3V` 命中了 LDO 稳压配方的关键词，
+    // 于是 picked 里多出 C6186，而本分支没消费它 ⇒ 被「点名了但装不上去」拒掉。
+    // 但用户的真实意图是"给我一个 3.3V 的时钟源"，不是"给我做一个 5V→3.3V 稳压模块"。
+    // 处理：想法点名 LDO 就真的挂上（5V 进、3.3V 出、振荡器挂 3V3），这样两种意图都对。
+    const vcc = wantsLdo ? '3V3' : '3V3';
+    if (wantsLdo) {
+      const U = addPart('C6186', 'AMS1117-3.3');
+      const pl = part('C6186');
+      connections.push([U, pl.pins.VIN, '5V'], [U, pl.pins.GND, 'GND'],
+        [U, pl.pins.VOUT, '3V3'], [U, pl.pins.TAB, '3V3']);
+      const Ci = addPart('C440198', '10uF');
+      connections.push([Ci, '1', '5V'], [Ci, '2', 'GND']);
+      const Co = addPart('C440198', '10uF');
+      connections.push([Co, '1', '3V3'], [Co, '2', 'GND']);
+      warnings.push('已按想法加 AMS1117-3.3：5V 进、3.3V 出，振荡器从 3V3 取电。');
+    }
+    const X = addPart(wantsOsc20m ? 'C18240986' : 'C5346432',
+      wantsOsc20m ? 'OSC-20MHz' : 'OSC-60MHz');
+    const px = part(wantsOsc20m ? 'C18240986' : 'C5346432');
+    // 电源 + 地
+    connections.push([X, px.pins.VDD, vcc], [X, px.pins.GND, 'GND']);
+    // E/D 使能：拉高 = 输出使能。悬空虽多数件内部上拉，但**不依赖默认值**更稳。
+    connections.push([X, px.pins['E/D'], vcc]);
+    // 输出网
+    connections.push([X, px.pins.OUT, 'CLK_OUT']);
+    // 去耦：有源振荡器对电源噪声敏感（相位抖动直接恶化），10uF + 100nF 就近放
+    const Cb = addPart('C440198', '10uF');
+    connections.push([Cb, '1', vcc], [Cb, '2', 'GND']);
+    const Cd = addPart('C14663', '100nF');
+    connections.push([Cd, '1', vcc], [Cd, '2', 'GND']);
+    // 排针引出：电源 / GND / CLK_OUT（点名了 LDO 就把 5V 也引出来，方便级联）
+    const sigs = wantsLdo ? ['5V', vcc, 'GND', 'CLK_OUT'] : [vcc, 'GND', 'CLK_OUT'];
+    const hdrLcsc = headerLcsc || 'C9900192758';
+    const hdrPins = hdrLcsc === 'C20610231' ? 22 : (hdrLcsc === 'C5156617' ? 10 : 8);
+    const H = addPart(hdrLcsc, `${hdrPins}P`);
+    let pin = 1;
+    for (const s of sigs) { if (pin > hdrPins) break; connections.push([H, String(pin++), s]); }
+    while (pin <= hdrPins) connections.push([H, String(pin++), 'GND']);
+    warnings.push('有源振荡器板：自带起振，通 3.3V 即在 CLK_OUT 输出 60MHz CMOS 方波，'
+      + '可直接接 MCU 的 CLKIN（不是接 XIN/XOUT）。E/D 已拉高使能。'
+      + '输出为 3.3V CMOS 电平，驱动对端须接受 3.3V 输入。');
+    const bwo = Math.max(1000, hdrPins * 110 + 300);
+    return finish(idea, components, connections, warnings,
+      { boardWidthMil: bwo, boardHeightMil: 750, complexity: '有源振荡器板' }, noConnect);
+  }
+
+  // ---------- 时钟源板配方（晶体 + 负载电容，无主控）----------
+  // 场景：「做一个 12MHz 晶振板」「做一颗 32.768kHz 的 RTC 时钟源」这类——
+  // 用户要的就是一颗带负载电容、能插到别处用的时钟源板。
+  //
+  // 【为什么两个晶体不能共用一条通路】12MHz 是 MCU 主时钟（配 15~22pF），
+  // 32.768kHz 是 RTC 时钟（配 12~18pF）。频率和负载电容都不同，
+  // 若两者同时被点名就都装上（「双时钟」是真实需求），但各自配自己的电容。
+  //
+  // 【引脚全部来自 getGeometry 实测，见 docs/pinmaps/pinmaps.json】
+  //   C9002  12MHz SMD3225-4P：1=OSC1 3=OSC2 2=GND 4=GND（外壳两脚都要接地）
+  //   C32346 32.768k SMD3215-2P：1/2 是晶体两端，无外壳地
+  if ((wantsXtal12m || wantsXtal32k) && !isMcu && !isEsp32C3 && !isSensor
+      && !wantsStepper && !wantsMotor && !wantsCharger && !wantsOled) {
+    const xtals = [];
+    if (wantsXtal12m) xtals.push({ lcsc: 'C9002', label: '12MHz', netA: 'X1_OSC1', netB: 'X1_OSC2', twoGnd: true });
+    if (wantsXtal32k) xtals.push({ lcsc: 'C32346', label: '32.768kHz', netA: 'Y1_OSC1', netB: 'Y1_OSC2', twoGnd: false });
+    for (const x of xtals) {
+      const Y = addPart(x.lcsc, x.label);
+      const px = part(x.lcsc);
+      // 晶体两端
+      connections.push([Y, px.pins.OSC1, x.netA], [Y, px.pins.OSC2, x.netB]);
+      // 外壳地：4 脚晶振的两个 GND 都要接地（只接一个 = 外壳悬空，EMI 变差）
+      if (x.twoGnd) {
+        connections.push([Y, px.pins.GND1, 'GND'], [Y, px.pins.GND2, 'GND']);
+      }
+      // 两侧负载电容（每端一颗到地）—— 晶振没它频率会偏，这不是可选项
+      for (const net of [x.netA, x.netB]) {
+        const C = addPart('C1548', '15pF');
+        connections.push([C, '1', net], [C, '2', 'GND']);
+      }
+    }
+    // 把晶体两端引到排针，这样它能插到别的板上用
+    const sigs = [];
+    for (const x of xtals) sigs.push(x.netA, x.netB);
+    sigs.push('GND');
+    const hdrLcsc = headerLcsc || 'C9900192758';
+    const hdrPins = hdrLcsc === 'C20610231' ? 22 : (hdrLcsc === 'C5156617' ? 10 : 8);
+    const H = addPart(hdrLcsc, `${hdrPins}P`);
+    let pin = 1;
+    for (const s of sigs) { if (pin > hdrPins) break; connections.push([H, String(pin++), s]); }
+    while (pin <= hdrPins) connections.push([H, String(pin++), 'GND']);
+    warnings.push('时钟源板：负载电容按 15pF 给（C0G）。实际取值要看晶体规格书的 CL 与本板杂散电容，'
+      + '12MHz 常用 15~22pF、32.768kHz 常用 12~18pF，下单前请按晶体 datasheet 复核。');
+    const bw = Math.max(900, hdrPins * 110 + 300);
+    return finish(idea, components, connections, warnings,
+      { boardWidthMil: bw, boardHeightMil: 700, complexity: '时钟源板' }, noConnect);
+  }
+
+  // ---------- 按键板配方（轻触开关 + 上拉 + 可选指示灯）----------
+  // 场景：「做一个按键控制的小灯」「做一块单键输入板」。
+  // 不需要主控：开关 + 上拉电阻就能构成一个可插到别处的按键模块。
+  //
+  // 【开关只有 2 脚（getGeometry 实测），按下导通 1↔2】
+  // 接法：1 接信号网，2 接 GND；信号网再经 10k 上拉到 3V3。
+  // 按下时信号被拉到 GND，松开时被上拉到 3V3 —— 低有效，与常见 MCU 用法一致。
+  if (wantsButton && !isMcu && !isEsp32C3 && !isSensor && !wantsStepper
+      && !wantsMotor && !wantsCharger && !wantsOled && !wantsImu && !wantsAmp && !wantsMic) {
+    const SW = addPart('C2832146', '轻触开关');
+    const btnNet = 'BTN';
+    connections.push([SW, '1', btnNet], [SW, '2', 'GND']);
+    // 上拉 10k
+    const Rp = addPart('C25804', '10k');
+    connections.push([Rp, '1', '3V3'], [Rp, '2', btnNet]);
+    // 去抖电容：100nF 与开关并联。纯硬件去抖，不给固件加负担。
+    const Cd = addPart('C14663', '100nF');
+    connections.push([Cd, '1', btnNet], [Cd, '2', 'GND']);
+    const sigs = ['3V3', 'GND', btnNet];
+    // 可选指示灯
+    if (wantsLed) {
+      const R = addPart('C11702', '1k');
+      const Dp = addPart('C2297', 'KT-0805G');
+      connections.push([R, '1', '3V3'], [R, '2', 'LED_A'], [Dp, '1', 'LED_A'], [Dp, '2', 'GND']);
+      sigs.push('LED_A');
+    }
+    const hdrLcsc = headerLcsc || 'C9900192758';
+    const hdrPins = hdrLcsc === 'C20610231' ? 22 : (hdrLcsc === 'C5156617' ? 10 : 8);
+    const H = addPart(hdrLcsc, `${hdrPins}P`);
+    let pin = 1;
+    for (const s of sigs) { if (pin > hdrPins) break; connections.push([H, String(pin++), s]); }
+    while (pin <= hdrPins) connections.push([H, String(pin++), 'GND']);
+    warnings.push('按键板：开关为 2 脚轻触开关（1↔2 按下导通）。信号低有效，'
+      + '已配上拉 10k + 去抖 100nF；长按/双击等逻辑由上层固件处理。');
+    const bw2 = Math.max(800, hdrPins * 110 + 300);
+    return finish(idea, components, connections, warnings,
+      { boardWidthMil: bw2, boardHeightMil: 600, complexity: '按键板' }, noConnect);
+  }
+
+  // ---------- IMU 板配方（MPU6050 六轴，I2C 引出）----------
+  // 场景：「做一个姿态检测模块」「做一块跌倒检测的板子」（不带主控，作为 I2C 从机模块）。
+  //
+  // 【引脚全部来自 getGeometry 实测，见 docs/pinmaps/pinmaps.json】
+  //   C2912107 MPU6050 QFN-24-EP(4x4)，25 焊盘：
+  //     1=CLKIN 6=AUX_DA 7=AUX_CL 8=VLOGIC 9=AD0 10=REGOUT 11=FSYNC 12=INT
+  //     13=VDD 18=GND 20=CPOUT 23=SCL 24=SDA 25=EP
+  //     2/3/4/5/14/15/16/17=NC，19/21/22=RESV
+  //
+  // 【几个「漏了就废」的脚，抄 datasheet 不够、必须实测对上】
+  //   · VLOGIC(8) 是 IO 电平域，**必须接 3V3**，不是接 VDD 就完事；
+  //     漏接它 I2C 无输出、芯片也不响应 —— 这是最容易被漏掉的一脚。
+  //   · CPOUT(20) 必须挂 2.2nF 到地（电荷泵储能），目录里 C3850164 正好是 2.2nF。
+  //   · REGOUT(10) 必须挂 100nF 到地（内部稳压输出）。
+  //   · AD0(9) 接地 ⇒ 地址 0x68（接 VLOGIC 则 0x69）。
+  //   · CLKIN(1) 接地 = 用内部 8MHz 振荡器（不接地则悬空，可能不起振）。
+  //   · FSYNC(11) 接地 = 关闭帧同步（datasheet：不用时接 GND）。
+  //   · EP(25) 是散热焊盘，必须接地。
+  if (wantsImu && !isMcu && !isEsp32C3 && !isSensor && !wantsStepper && !wantsMotor
+      && !wantsCharger && !wantsOled && !wantsAmp && !wantsMic) {
+    const U = addPart('C2912107', 'MPU6050');
+    const p = part('C2912107');
+    // 电源
+    connections.push([U, p.pins.VDD, '3V3'], [U, p.pins.VLOGIC, '3V3']);
+    connections.push([U, p.pins.GND, 'GND'], [U, p.pins.EP, 'GND']);
+    // I2C 与地址/时钟配置
+    connections.push([U, p.pins.SCL, 'SCL'], [U, p.pins.SDA, 'SDA']);
+    connections.push([U, p.pins.AD0, 'GND']);      // 地址 0x68
+    connections.push([U, p.pins.CLKIN, 'GND']);    // 内部振荡器
+    connections.push([U, p.pins.FSYNC, 'GND']);    // 关闭帧同步
+    // 电荷泵与内部稳压的强制电容
+    const Ccp = addPart('C3850164', '2.2nF');
+    connections.push([Ccp, '1', 'CPOUT'], [Ccp, '2', 'GND']);
+    connections.push([U, p.pins.CPOUT, 'CPOUT']);
+    const Crg = addPart('C14663', '100nF');
+    connections.push([Crg, '1', 'REGOUT'], [Crg, '2', 'GND']);
+    connections.push([U, p.pins.REGOUT, 'REGOUT']);
+    // 电源去耦（VDD 与 VLOGIC 各一颗，就近）
+    for (const _ of [0, 1]) {
+      const C = addPart('C14663', '100nF');
+      connections.push([C, '1', '3V3'], [C, '2', 'GND']);
+    }
+    // I2C 上拉 4.7k × 2（3V3 侧）。目录里没有 4.7k，用 5.1k（C25905）——
+    // 3.3V/5.1k ≈ 0.65mA，在 I2C 标准模式 3mA 限内，比 1k 安全（1k 会到 3.3mA 超限）。
+    for (const net of ['SCL', 'SDA']) {
+      const Rp = addPart('C25905', '5.1k');
+      connections.push([Rp, '1', '3V3'], [Rp, '2', net]);
+    }
+    // 有意的 noConnect
+    // 【必须写引脚**名**，不是引脚号】audit-design.js 按 `${des}.${引脚名}` 匹配
+    // （见该文件 L192）。实测踩过：这里原写成 p.pins.INT，而 pins 映射的值是编号 "12"，
+    // 于是生成 "U1.12"，审计认不出 ⇒ 仍报「INT 未接且未声明不用」。
+    // 而 NC/RESV 这类**没有名字的脚**只能按编号声明（NC 在 pins 映射里根本没有键）。
+    noConnect.push(`${U}.INT`);       // 中断未启用
+    for (const n of ['2', '3', '4', '5', '14', '15', '16', '17']) noConnect.push(`${U}.${n}`);  // NC
+    for (const n of ['19', '21', '22']) noConnect.push(`${U}.${n}`);                            // RESV
+    noConnect.push(`${U}.AUX_DA`, `${U}.AUX_CL`);  // 辅助 I2C 不用（datasheet 允许悬空）
+
+    // 排针引出 I2C + 电源
+    const sigs = ['3V3', 'GND', 'SCL', 'SDA'];
+    const hdrLcsc = headerLcsc || 'C9900192758';
+    const hdrPins = hdrLcsc === 'C20610231' ? 22 : (hdrLcsc === 'C5156617' ? 10 : 8);
+    const H = addPart(hdrLcsc, `${hdrPins}P`);
+    let pin = 1;
+    for (const s of sigs) { if (pin > hdrPins) break; connections.push([H, String(pin++), s]); }
+    while (pin <= hdrPins) connections.push([H, String(pin++), 'GND']);
+    warnings.push('IMU 板：MPU6050 @ I2C 0x68（AD0 接地）。I2C 上拉用 5.1k（目录无 4.7k），'
+      + '3.3V 下约 0.65mA，在标准模式 3mA 限内。INT 未接出，需要中断请另行说明。');
+    const bw3 = Math.max(900, hdrPins * 110 + 300);
+    return finish(idea, components, connections, warnings,
+      { boardWidthMil: bw3, boardHeightMil: 800, complexity: 'IMU 板' }, noConnect);
+  }
+
+  // ---------- I2S 音频板配方（MEMS 麦克风 / MAX98357A 功放）----------
+  // 场景：「做一个录音小板」「做一块 I2S 音频输出板」——不带主控，作为外设模块。
+  // 带主控的「ESP32 音箱」由 ESP32-C3 分支挂载（bg），不在这里。
+  //
+  // 【引脚全部来自 getGeometry 实测，见 docs/pinmaps/pinmaps.json】
+  //   C2875567 DMM-4026-B-I2S-R（7 符号脚 / 8 焊盘）：
+  //     1=LR 2=CONFIG 3=VDD 4=GND 5=WS 6=SCK 7=SD
+  //     ⇒ LR(1) 接 GND = 左声道；CONFIG(2) 接 GND = I2S 模式（接 VDD 是其他模式）
+  //   C910544 MAX98357A（16 符号脚 + EP）：
+  //     1=DIN 2=GAIN_SLOT 4=SD_MODE# 7,8=VDD 9=OUTP 10=OUTN 14=LRCLK 16=BCLK 17=EP
+  //     3,11,15=GND；5,6,12,13=N.C.
+  //     ⇒ VDD **两个脚都要接**（7、8），只接一个带不动 3.2W；
+  //       GAIN_SLOT(2) 悬空 = 12dB 默认增益；SD_MODE#(4) 接 3V3 = 使能 + 左声道；
+  //       OUTP/OUTN 是 BTL 差分，不能接地、不能并接，直接到喇叭。
+  //
+  // 【麦克风与功放不同时装】两者都用 I2S，但一个收一个发，共用同一组 BCLK/LRCK
+  // 在原理上是可行的（I2S 是全双工），但本配方不假设用户要一块板同时录音与播放 ——
+  // 那是「音频开发板」的需求，应由带主控的配方承担。这里按「只装一个」处理并给出警告。
+  if ((wantsMic || wantsAmp) && !isMcu && !isEsp32C3 && !isSensor && !wantsStepper
+      && !wantsMotor && !wantsCharger && !wantsOled && !wantsImu) {
+    const sigs = [];
+    let usedCase = '';
+    if (wantsAmp) {
+      const U = addPart('C910544', 'MAX98357A');
+      const p = part('C910544');
+      // VDD 两脚都接（getGeometry 实测 7 与 8 都是 VDD）
+      connections.push([U, '7', '3V3'], [U, '8', '3V3']);
+      // 三个 GND + EP 全接地
+      for (const n of ['3', '11', '15']) connections.push([U, n, 'GND']);
+      connections.push([U, p.pins.EP, 'GND']);
+      // I2S 三线
+      connections.push([U, p.pins.DIN, 'I2S_DIN']);
+      connections.push([U, p.pins.BCLK, 'I2S_BCLK']);
+      connections.push([U, p.pins.LRCLK, 'I2S_LRCLK']);
+      // SD_MODE# 接 3V3 = 使能（低电平会关断，悬空是右声道）
+      connections.push([U, p.pins['SD_MODE#'], '3V3']);
+      // GAIN_SLOT 悬空 = 12dB 默认（不接任何网，登记为有意悬空）
+      noConnect.push(`${U}.GAIN_SLOT`);
+      // N.C. 四个
+      for (const n of ['5', '6', '12', '13']) noConnect.push(`${U}.${n}`);
+      // 去耦：功放对电源冲击大，10uF + 100nF
+      const Cb = addPart('C440198', '10uF');
+      connections.push([Cb, '1', '3V3'], [Cb, '2', 'GND']);
+      const Cd = addPart('C14663', '100nF');
+      connections.push([Cd, '1', '3V3'], [Cd, '2', 'GND']);
+      // 喇叭接线端子（2P 2.54），差分两线
+      connections.push([U, p.pins.OUTP, 'SPK_P'], [U, p.pins.OUTN, 'SPK_N']);
+      const J = addPart('C49023793', 'SPK-2P');
+      connections.push([J, '1', 'SPK_P'], [J, '2', 'SPK_N']);
+      sigs.push('3V3', 'GND', 'I2S_DIN', 'I2S_BCLK', 'I2S_LRCLK');
+      usedCase = 'amp';
+      warnings.push('I2S 功放板：MAX98357A 输出为 BTL 差分，喇叭两端**不许接地**（会短路一半桥臂）。'
+        + 'GAIN_SLOT 悬空 = 12dB；要别的增益按 datasheet 接 100k/VDD/GND。');
+    } else {
+      const U = addPart('C2875567', 'MEMS-MIC');
+      const p = part('C2875567');
+      connections.push([U, p.pins.VDD, '3V3'], [U, p.pins.GND, 'GND']);
+      // LR 接 GND = 左声道；CONFIG 接 GND = I2S 模式
+      connections.push([U, p.pins.LR, 'GND'], [U, p.pins.CONFIG, 'GND']);
+      connections.push([U, p.pins.WS, 'I2S_LRCLK']);
+      connections.push([U, p.pins.SCK, 'I2S_BCLK']);
+      connections.push([U, p.pins.SD, 'I2S_SD']);
+      // 麦克风对电源噪声敏感：100nF + 2.2uF
+      // 【不能用 1uF】目录里没有 1uF（实测查过：只有 100nF/2.2uF/10uF/100uF/220uF）。
+      // 用最近的 2.2uF（C1731）—— 比 1uF 更保守，对 PSRR 只会更好，不会更差。
+      const Cd = addPart('C14663', '100nF');
+      connections.push([Cd, '1', '3V3'], [Cd, '2', 'GND']);
+      const Cu = addPart('C1731', '2.2uF');
+      connections.push([Cu, '1', '3V3'], [Cu, '2', 'GND']);
+      sigs.push('3V3', 'GND', 'I2S_LRCLK', 'I2S_BCLK', 'I2S_SD');
+      usedCase = 'mic';
+      warnings.push('I2S 麦克风板：LR 接 GND 固定左声道、CONFIG 接 GND 为 I2S 模式。'
+        + '封装 8 焊盘里有 1 个无对应符号脚（机械脚），不参与电气连接。');
+    }
+    const hdrLcsc = headerLcsc || 'C9900192758';
+    const hdrPins = hdrLcsc === 'C20610231' ? 22 : (hdrLcsc === 'C5156617' ? 10 : 8);
+    const H = addPart(hdrLcsc, `${hdrPins}P`);
+    let pin = 1;
+    for (const s of sigs) { if (pin > hdrPins) break; connections.push([H, String(pin++), s]); }
+    while (pin <= hdrPins) connections.push([H, String(pin++), 'GND']);
+    const bw4 = Math.max(900, hdrPins * 110 + 300);
+    return finish(idea, components, connections, warnings,
+      { boardWidthMil: bw4, boardHeightMil: 750, complexity: usedCase === 'amp' ? 'I2S 功放板' : 'I2S 麦克风板' }, noConnect);
+  }
+
+  // ---------- USB-C 供电/数据入口板配方（无主控）----------
+  // 场景：「做一个 Type-C 供电口小板」「做一块带 ESD 的 USB 转接板」。
+  // 拓扑照抄 designs/d12-usbc-typec.json（已验证通过），不是凭 datasheet 想象。
+  if (wantsUsbPort && !isMcu && !isEsp32C3 && !isSensor && !wantsStepper && !wantsMotor
+      && !wantsCharger && !wantsOled && !wantsImu && !wantsAmp && !wantsMic) {
+    const J = addPart('C165948', 'TYPE-C-16P');
+    connections.push([J, 'A4B9', 'VBUS'], [J, 'B4A9', 'VBUS']);
+    connections.push([J, 'A1B12', 'GND'], [J, 'B1A12', 'GND']);
+    for (const n of ['1', '2', '3', '4']) connections.push([J, n, 'GND']);   // EH 外壳
+    for (const [pin, net] of [['A5', 'CC1'], ['B5', 'CC2']]) {
+      connections.push([J, pin, net]);
+      const R = addPart('C25905', '5.1k');
+      connections.push([R, '1', net], [R, '2', 'GND']);
+    }
+    connections.push([J, 'A6', 'USB_DP_CONN'], [J, 'B6', 'USB_DP_CONN']);
+    connections.push([J, 'A7', 'USB_DN_CONN'], [J, 'B7', 'USB_DN_CONN']);
+    noConnect.push(`${J}.SBU1`, `${J}.SBU2`);
+    // VBUS 去耦
+    const Cv = addPart('C440198', '10uF');
+    connections.push([Cv, '1', 'VBUS'], [Cv, '2', 'GND']);
+    const Cd = addPart('C14663', '100nF');
+    connections.push([Cd, '1', 'VBUS'], [Cd, '2', 'GND']);
+    // 数据线引到排针（这一块板的价值就是把 USB 数据/电源引出去）
+    const sigs = ['VBUS', 'GND', 'USB_DP_CONN', 'USB_DN_CONN'];
+    if (wantsEsd) {
+      const UE = addPart('C7519', 'USBLC6-2SC6');
+      connections.push([UE, '6', 'USB_DP_CONN'], [UE, '1', 'USB_DP']);
+      connections.push([UE, '4', 'USB_DN_CONN'], [UE, '3', 'USB_DN']);
+      connections.push([UE, '2', 'GND'], [UE, '5', 'VBUS']);
+      sigs[2] = 'USB_DP'; sigs[3] = 'USB_DN';
+      warnings.push('USB-C 入口板：数据线经 USBLC6 阵列保护后再引出。');
+    } else {
+      warnings.push('USB-C 入口板：**未装 ESD 阵列**（没点名 USBLC6）。裸接口过静电有风险，量产前建议加。');
+    }
+    const hdrLcsc = headerLcsc || 'C9900192758';
+    const hdrPins = hdrLcsc === 'C20610231' ? 22 : (hdrLcsc === 'C5156617' ? 10 : 8);
+    const H = addPart(hdrLcsc, `${hdrPins}P`);
+    let pin = 1;
+    for (const s of sigs) { if (pin > hdrPins) break; connections.push([H, String(pin++), s]); }
+    while (pin <= hdrPins) connections.push([H, String(pin++), 'GND']);
+    // 【板框要留出布线下限，不能只按排针长度算】
+    // 实测 2026-12-06：1180x800 时 4 档重试全失败（leaves 8/6/2/9），
+    // 因为 TYPE-C 连接器本体就占去约 350x280 mil，再放 8P 排针（800 mil 长）
+    // 与 USBLC6/TVS/电容后，通道宽度不足以走完 4 根 USB 差分线。
+    // 加高到 1100、宽按排针长度+余量，给布线留出通道。
+    const bw5 = Math.max(1500, hdrPins * 110 + 500);
+    return finish(idea, components, connections, warnings,
+      { boardWidthMil: bw5, boardHeightMil: 1100, complexity: 'USB-C 入口板' }, noConnect);
+  }
+
+  // ---------- ESP32-C3 最小系统配方 ----------
+  // 场景：拿 ESP32-C3-WROOM-02 做一块能直接上电跑的最小板 —— 5V 进、板载 LDO、
+  // 复位 RC + 按键、串口引出、几个 GPIO 引出到排针。
+  //
+  // 为什么单独一个配方而不是塞进 RP2040 那条：两者虽然都是「模组 + LDO + 排针」，
+  // 但 ESP32-C3 的电源域只有一个 3V3（没有 RP2040 的 DVDD/1V1 数字核压），
+  // 且**没有外挂 Flash 需求**（模组内部已含 4MB）。共用一条会引入一堆
+  // `if (isEsp32C3)` 分支，那比两条清晰的分支更容易写错。
+  //
+  // 【strapping 脚必须显式 noConnect，不许悄悄留着】
+  // ESP32-C3 的 IO2/IO8/IO9 是启动模式 strapping（IO9 拉低进下载模式）。
+  // 本配方不做下载电路，所以这三脚**有意不接**，必须登记；
+  // 否则静态审计分不清「忘了接」和「有意不接」。
+  // 同理 IO18/IO19 是 USB D-/D+，本配方不做 USB 入口（TYPE-C 需要额外 ESD 器件，
+  // 留给后续版本），也不接。其余 IO 不引出的一并登记，绝不靠"审计没要求"自动补。
+  if (isEsp32C3 && !isSensor && !isMcu) {
+    const U1 = addPart('C2934560', 'ESP32-C3-WROOM-02-N4');
+    const p = part('C2934560');
+    // 电源：模组只有一个 3V3 域；EP(19) 是散热焊盘，必须接地，否则散热与回流都不对
+    connections.push([U1, p.pins['3V3'], '3V3']);
+    connections.push([U1, p.pins.GND, 'GND']);
+    connections.push([U1, p.pins.EP, 'GND']);
+    // 复位：EN 上拉到 3V3，并联 100nF 形成上电延时，再并一个按键接地
+    // （这是乐鑫参考设计的标准 RC，10k + 100nF ≈ 1ms）
+    connections.push([U1, p.pins.EN, 'EN']);
+    const R_EN = addPart('C25804', '10k');
+    connections.push([R_EN, '1', '3V3'], [R_EN, '2', 'EN']);
+    const C_EN = addPart('C14663', '100nF');
+    connections.push([C_EN, '1', 'EN'], [C_EN, '2', 'GND']);
+    if (true) {
+      const SW_RST = addPart('C2832146', '轻触开关');
+      connections.push([SW_RST, '1', 'EN'], [SW_RST, '2', 'GND']);
+    }
+
+    // LDO：5V -> 3V3（AMS1117-3.3，引脚 1=GND 2=VOUT 3=VIN 4=TAB，已实测）
+    const U2 = addPart('C6186', 'AMS1117-3.3');
+    connections.push([U2, '1', 'GND'], [U2, '2', '3V3'], [U2, '3', '5V']);
+    // TAB(4) 是散热焊盘，内部与 VOUT 同电位。**不能悬空**：
+    // 静态审计对每块 AMS1117 板都会报这条 note（实测 12 个设计全报），
+    // 悬空时芯片只靠 SOT-223 本体散热，压差 5V→3.3V 下发热明显。
+    // 接到 VOUT 是 datasheet 推荐做法，不改变电气连接。
+    connections.push([U2, '4', '3V3']);
+    const C_IN = addPart('C440198', '10uF');
+    connections.push([C_IN, '1', '5V'], [C_IN, '2', 'GND']);
+    const C_OUT = addPart('C440198', '10uF');
+    connections.push([C_OUT, '1', '3V3'], [C_OUT, '2', 'GND']);
+    // 就近去耦：模组的 3V3 脚旁边一颗，LDO 输出一颗
+    for (const _ of [0, 1]) {
+      const C = addPart('C14663', '100nF');
+      connections.push([C, '1', '3V3'], [C, '2', 'GND']);
+    }
+
+    // 串口：ESP32-C3 的 TXD/RXD 是下载与日志口，必须引出，否则板子无法烧写
+    connections.push([U1, p.pins.TXD, 'TXD']);
+    connections.push([U1, p.pins.RXD, 'RXD']);
+
+    // 【排针脚数决定能引出几个 GPIO —— 必须先把脚数算清，再决定连哪些】
+    // 原来的写法有个真 bug：`addPart(headerLcsc || 'C5156617', `${headerPins}P`)`
+    // 里 headerPins 在未点名排针时恒为 8，于是 C5156617（实际 10P）被标成 "8P" ——
+    // 器件型号与标注值对不上，而 BOM 是按下单料号走的，人看标注值就会数错脚。
+    // 现在：型号、脚数、实际连了几个脚三者由同一个来源推出。
+    const hLcsc = headerLcsc || 'C5156617';
+    const hPins = hLcsc === 'C20610231' ? 22 : (hLcsc === 'C5156617' ? 10 : 8);
+    const BASE_SIGS = ['5V', 'GND', '3V3', 'TXD', 'RXD'];   // 供电与下载口，不可省
+    const IO_CANDS = ['IO0', 'IO1', 'IO3', 'IO4'];           // 引出优先级（都非 strapping）
+    const roomForIo = Math.max(0, hPins - BASE_SIGS.length);
+    const ioOut = IO_CANDS.slice(0, roomForIo);
+    const ioDrop = IO_CANDS.slice(roomForIo);
+    for (const k of ioOut) connections.push([U1, p.pins[k], k]);
+    {
+      const H = addPart(hLcsc, `${hPins}P`);
+      let pin = 1;
+      for (const s of BASE_SIGS.concat(ioOut)) {
+        if (pin > hPins) break;
+        connections.push([H, String(pin++), s]);
+      }
+      // 剩余脚位全部接地（不是留空）：悬空排针在装配时最容易被误认为"这两脚是信号"
+      while (pin <= hPins) connections.push([H, String(pin++), 'GND']);
+    }
+    // 有意的 noConnect：strapping(IO2/IO8/IO9) / USB(IO18/IO19) / 本配方不引出 / 排针装不下的
+    for (const k of ['IO2', 'IO8', 'IO9', 'IO18', 'IO19', 'IO5', 'IO6', 'IO7', 'IO10']) {
+      noConnect.push(`${U1}.${k}`);
+    }
+    for (const k of ioDrop) noConnect.push(`${U1}.${k}`);
+
+    warnings.push('ESP32-C3 最小系统：IO18/IO19(USB D-/D+) 未引出，需要 USB 入口请另行说明');
+
+    // ---- 外设挂载：主控板上按需追加 I2S 音频 / IMU / 按键 ----
+    // 【为什么挂在这里而不是各写一个「ESP32 + X」配方】
+    // 组合会爆炸：ESP32 + 音频、ESP32 + IMU、ESP32 + 音频 + IMU、ESP32 + 按键 + 音频……
+    // 每个组合一条配方等于把 N 个外设做成 2^N 条分支。挂载式只加 N 段代码。
+    //
+    // 【I2S 引脚必须避开 strapping 与 USB】
+    // ESP32-C3 可用作 I2S 的脚：BCLK=IO4、LRCLK/WS=IO5、DIN=IO6、DOUT=IO7。
+    // 这里选 IO4/IO5/IO6 —— 它们都不是 strapping 脚（strapping 是 IO2/IO8/IO9）。
+    // 但 IO5/IO6 在最小系统里是 noConnect 的，挂载时必须**从 noConnect 里移除**，
+    // 否则同一脚既被连接又被声明悬空，网表会矛盾（静态审计会抓，但不该让它有机会抓）。
+    const unNc = (des, net) => {
+      const key = `${des}.${net}`;
+      const i = noConnect.indexOf(key);
+      if (i >= 0) noConnect.splice(i, 1);
+    };
+    // 【删连接时不能把排针也删掉】实测踩过：为了把 IO4 从 net "IO4" 改成 I2S_BCLK，
+    // 按 net 名一刀切删掉了所有 c[2]==='IO4' 的连接 —— 连排针 H1 上那一脚也删了，
+    // 于是排针出现「引脚 9 未接且未声明不用」。
+    // 正确做法：只删 **MCU 那一侧**，然后把排针该脚重新连到新的网。
+    // 这个辅助函数做后者：把排针上原本接 oldNet 的脚改接到 newNet。
+    const repointHeader = (oldNet, newNet) => {
+      for (const c of connections) {
+        if (c[0] !== U1 && c[2] === oldNet) { c[2] = newNet; return true; }
+      }
+      return false;
+    };
+    if (wantsMic || wantsAmp) {
+      // IO4 要当 BCLK：删 MCU 侧的 "IO4" 连接，排针侧改接到 I2S_BCLK
+      for (let i = connections.length - 1; i >= 0; i--) {
+        const c = connections[i];
+        if (c[0] === U1 && c[2] === 'IO4') connections.splice(i, 1);
+      }
+      repointHeader('IO4', 'I2S_BCLK');
+      for (const k of ['IO5', 'IO6']) unNc(U1, k);
+      connections.push([U1, p.pins.IO4, 'I2S_BCLK']);
+      connections.push([U1, p.pins.IO5, 'I2S_LRCLK']);
+      // IO6 只在**有功放**（数据流 MCU → 功放）时接 I2S_DIN。
+      // 纯麦克风场景数据流相反（麦克风 → MCU），IO6 不需要接；
+      // 实测踩过：无条件把 IO6 接到 I2S_DIN，麦克风板下就变成「I2S_DIN 只连 U1.5」的单脚网。
+      if (wantsAmp) connections.push([U1, p.pins.IO6, 'I2S_DIN']);
+      else noConnect.push(`${U1}.IO6`);
+      noConnect.push(`${U1}.IO7`);   // DOUT 不用（功放只收，麦克风只发 SD 走 IO6）
+      if (wantsAmp && !wantsMic) {
+        const UA = addPart('C910544', 'MAX98357A');
+        const pa = part('C910544');
+        connections.push([UA, '7', '3V3'], [UA, '8', '3V3']);
+        for (const n of ['3', '11', '15']) connections.push([UA, n, 'GND']);
+        connections.push([UA, pa.pins.EP, 'GND']);
+        connections.push([UA, pa.pins.DIN, 'I2S_DIN']);
+        connections.push([UA, pa.pins.BCLK, 'I2S_BCLK']);
+        connections.push([UA, pa.pins.LRCLK, 'I2S_LRCLK']);
+        connections.push([UA, pa.pins['SD_MODE#'], '3V3']);
+        noConnect.push(`${UA}.GAIN_SLOT`);
+        for (const n of ['5', '6', '12', '13']) noConnect.push(`${UA}.${n}`);
+        const Cb = addPart('C440198', '10uF');
+        connections.push([Cb, '1', '3V3'], [Cb, '2', 'GND']);
+        connections.push([UA, pa.pins.OUTP, 'SPK_P'], [UA, pa.pins.OUTN, 'SPK_N']);
+        const J = addPart('C49023793', 'SPK-2P');
+        connections.push([J, '1', 'SPK_P'], [J, '2', 'SPK_N']);
+        warnings.push('ESP32 音箱：I2S 用 IO4=BCLK / IO5=LRCLK / IO6=DIN（均非 strapping 脚）。'
+          + 'MAX98357A 输出 BTL 差分，喇叭两端不许接地。GAIN_SLOT 悬空=12dB。');
+      } else if (wantsMic && !wantsAmp) {
+        const UM = addPart('C2875567', 'MEMS-MIC');
+        const pm = part('C2875567');
+        connections.push([UM, pm.pins.VDD, '3V3'], [UM, pm.pins.GND, 'GND']);
+        connections.push([UM, pm.pins.LR, 'GND'], [UM, pm.pins.CONFIG, 'GND']);
+        // 麦克风的 SD(7) 是**数据输出**，必须接到 MCU 的一个 GPIO 才能收数据。
+        // 实测踩过：只把 WS/SCK 接到 I2S_LRCLK/I2S_BCLK，SD 停在 'I2S_SD' 上没人接，
+        // 于是 I2S_DIN(U1.5) 和 I2S_SD(U3.7) 各成单脚网 —— 护栏抓到。
+        // 修法：SD 直接接 IO7（原 DOUT 位置，这里让给麦克风数据线）。
+        connections.push([UM, pm.pins.WS, 'I2S_LRCLK']);
+        connections.push([UM, pm.pins.SCK, 'I2S_BCLK']);
+        connections.push([UM, pm.pins.SD, 'I2S_SD']);
+        unNc(U1, 'IO7');
+        connections.push([U1, p.pins.IO7, 'I2S_SD']);
+        const Cd = addPart('C14663', '100nF');
+        connections.push([Cd, '1', '3V3'], [Cd, '2', 'GND']);
+        warnings.push('ESP32 录音板：I2S 用 IO4=BCLK / IO5=LRCLK / IO7=SD。麦克风 LR/CONFIG 均接地（左声道+I2S 模式）。');
+      } else {
+        warnings.push('同时点名了麦克风与功放：本配方暂只装其一（先功放），'
+          + '因为二者共用 I2S 但方向相反，同板共线需要固件侧全双工支持，尚未验证。');
+        const UA = addPart('C910544', 'MAX98357A');
+        const pa = part('C910544');
+        connections.push([UA, '7', '3V3'], [UA, '8', '3V3']);
+        for (const n of ['3', '11', '15']) connections.push([UA, n, 'GND']);
+        connections.push([UA, pa.pins.EP, 'GND']);
+        connections.push([UA, pa.pins.DIN, 'I2S_DIN']);
+        connections.push([UA, pa.pins.BCLK, 'I2S_BCLK']);
+        connections.push([UA, pa.pins.LRCLK, 'I2S_LRCLK']);
+        connections.push([UA, pa.pins['SD_MODE#'], '3V3']);
+        noConnect.push(`${UA}.GAIN_SLOT`);
+        for (const n of ['5', '6', '12', '13']) noConnect.push(`${UA}.${n}`);
+      }
+    }
+    if (wantsImu) {
+      for (const k of ['IO7', 'IO10']) unNc(U1, k);
+      // 同样只删 MCU 侧，排针那两脚改接到 I2C 网络上（不能留悬空）
+      for (let i = connections.length - 1; i >= 0; i--) {
+        const c = connections[i];
+        if (c[0] === U1 && (c[2] === 'IO7' || c[2] === 'IO10')) connections.splice(i, 1);
+      }
+      repointHeader('IO7', 'SDA');
+      repointHeader('IO10', 'SCL');
+      connections.push([U1, p.pins.IO7, 'SDA'], [U1, p.pins.IO10, 'SCL']);
+      const UI = addPart('C2912107', 'MPU6050');
+      const pi = part('C2912107');
+      connections.push([UI, pi.pins.VDD, '3V3'], [UI, pi.pins.VLOGIC, '3V3']);
+      connections.push([UI, pi.pins.GND, 'GND'], [UI, pi.pins.EP, 'GND']);
+      connections.push([UI, pi.pins.SCL, 'SCL'], [UI, pi.pins.SDA, 'SDA']);
+      connections.push([UI, pi.pins.AD0, 'GND'], [UI, pi.pins.CLKIN, 'GND'], [UI, pi.pins.FSYNC, 'GND']);
+      const Ccp = addPart('C3850164', '2.2nF');
+      connections.push([Ccp, '1', 'CPOUT'], [Ccp, '2', 'GND'], [UI, pi.pins.CPOUT, 'CPOUT']);
+      const Crg = addPart('C14663', '100nF');
+      connections.push([Crg, '1', 'REGOUT'], [Crg, '2', 'GND'], [UI, pi.pins.REGOUT, 'REGOUT']);
+      for (const net of ['SCL', 'SDA']) {
+        const Rp = addPart('C25905', '5.1k');
+        connections.push([Rp, '1', '3V3'], [Rp, '2', net]);
+      }
+      noConnect.push(`${UI}.INT`);
+      for (const n of ['2', '3', '4', '5', '14', '15', '16', '17']) noConnect.push(`${UI}.${n}`);
+      for (const n of ['19', '21', '22']) noConnect.push(`${UI}.${n}`);
+      noConnect.push(`${UI}.AUX_DA`, `${UI}.AUX_CL`);  // 辅助 I2C 不用
+      warnings.push('ESP32+IMU：I2C 用 IO7=SDA / IO10=SCL，地址 0x68（AD0 接地）。');
+    }
+    if (wantsButton) {
+      // 最小系统里已经有一颗复位键（EN），再点名按键说明要的是**用户输入键**。
+      const SW = addPart('C2832146', '轻触开关');
+      connections.push([SW, '1', 'BTN'], [SW, '2', 'GND']);
+      const Rp = addPart('C25804', '10k');
+      connections.push([Rp, '1', '3V3'], [Rp, '2', 'BTN']);
+      const Cd = addPart('C14663', '100nF');
+      connections.push([Cd, '1', 'BTN'], [Cd, '2', 'GND']);
+      for (const k of ['IO1']) unNc(U1, k);
+      for (let i = connections.length - 1; i >= 0; i--) {
+        const c = connections[i];
+        if (c[0] === U1 && c[2] === 'IO1') connections.splice(i, 1);
+      }
+      repointHeader('IO1', 'BTN');
+      connections.push([U1, p.pins.IO1, 'BTN']);
+    }
+
+    // ---- USB-C 供电/数据入口（挂载式）----
+    // 【拓扑照抄已验证的 designs/d12-usbc-typec.json，不是凭 datasheet 想象】
+    //   TYPE-C(C165948) 引脚名是**成对合并**的：A4B9/B4A9=VBUS、A1B12/B1A12=GND、
+    //   A5=CC1、B5=CC2、A6/B6=DP1/DP2、A7/B7=DN1/DN2、A8/B8=SBU1/SBU2、1-4=EH(外壳)
+    //   USBLC6(C7519) 六脚无名：按 d12 实测 1=MCU D+ / 2=GND / 3=MCU D- /
+    //                             4=连接器 D- / 5=VBUS / 6=连接器 D+
+    // ESP32-C3 的 USB 是 IO18(D-)/IO19(D+)，正好是 strapping 之外的两个专用脚。
+    //
+    // 【网名只能有一个】实测踩过：TYPE-C 的 VBUS 脚先接 '5V'、后来又接 'VBUS'，
+    // 审计立刻报「A4B9 同时接到 5V 和 VBUS（引脚短路）」。
+    // 5V 与 VBUS 在这块板上是同一个物理网 —— 统一用 '5V'（最小系统里 LDO 的输入网名），
+    // 这样 TYPE-C 的 VBUS 直接就是板子的 5V 轨，不需要额外桥接。
+    if (wantsUsbPort) {
+      if (wantsEsd && !wantsUsbc) warnings.push('推断：点名了 USB ESD 阵列，已一并装上 Type-C 入口（ESD 器件要串在 USB 数据线上才有意义）');
+      const J = addPart('C165948', 'TYPE-C-16P');
+      // VBUS 两脚、GND 两脚都必须接（正反插都要通）。VBUS 即板上 5V 轨。
+      connections.push([J, 'A4B9', '5V'], [J, 'B4A9', '5V']);
+      connections.push([J, 'A1B12', 'GND'], [J, 'B1A12', 'GND']);
+      // 外壳屏蔽脚接地（EMC + 机械强度）
+      for (const n of ['1', '2', '3', '4']) connections.push([J, n, 'GND']);
+      // CC1/CC2 各 5.1k 下拉 —— 缺了主机不供电，这是 Type-C sink 的硬要求
+      for (const [pin, net] of [['A5', 'CC1'], ['B5', 'CC2']]) {
+        connections.push([J, pin, net]);
+        const R = addPart('C25905', '5.1k');
+        connections.push([R, '1', net], [R, '2', 'GND']);
+      }
+      // D+/D- 正反插短接成一对网。
+      // 【顺序陷阱】先建 *_CONN 网；若挂了 ESD，连接器侧停在 *_CONN（由 ESD 转成 USB_DP/USB_DN），
+      // 若没挂 ESD，连接器侧再改接到 USB_DP/USB_DN。
+      // 实测踩过：两个分支都写了 A6→USB_DP，导致 A6 同时挂 USB_DP_CONN 与 USB_DP（引脚短路）。
+      // 所以「改接」必须先删掉旧的 *_CONN 连接，不能只是再 push 一条。
+      connections.push([J, 'A6', 'USB_DP_CONN'], [J, 'B6', 'USB_DP_CONN']);
+      connections.push([J, 'A7', 'USB_DN_CONN'], [J, 'B7', 'USB_DN_CONN']);
+      noConnect.push(`${J}.SBU1`, `${J}.SBU2`);   // 边带通道不用
+
+      // ESD 阵列：挂了它，连接器侧先过器件再到 MCU
+      if (wantsEsd) {
+        const UE = addPart('C7519', 'USBLC6-2SC6');
+        connections.push([UE, '6', 'USB_DP_CONN'], [UE, '1', 'USB_DP']);
+        connections.push([UE, '4', 'USB_DN_CONN'], [UE, '3', 'USB_DN']);
+        connections.push([UE, '2', 'GND'], [UE, '5', '5V']);
+        warnings.push('ESP32-C3 + Type-C + USBLC6：USB 走 IO18(D-)/IO19(D+)，经 ESD 阵列再进模组。');
+      } else {
+        warnings.push('ESP32-C3 + Type-C：**未装 ESD 阵列**（没点名 USBLC6）。'
+          + '裸接口过 USB 静电有损坏风险，量产前建议加。');
+        // 无 ESD：把连接器侧从 *_CONN 改接到直连网（先删旧的，避免一脚两网）
+        for (let i = connections.length - 1; i >= 0; i--) {
+          const c = connections[i];
+          if (c[0] === J && (c[2] === 'USB_DP_CONN' || c[2] === 'USB_DN_CONN')) connections.splice(i, 1);
+        }
+        connections.push([J, 'A6', 'USB_DP'], [J, 'B6', 'USB_DP']);
+        connections.push([J, 'A7', 'USB_DN'], [J, 'B7', 'USB_DN']);
+      }
+      // 把 USB 数据接到模组（IO18/IO19 原本在 noConnect 里）
+      unNc(U1, 'IO18'); unNc(U1, 'IO19');
+      connections.push([U1, p.pins.IO18, 'USB_DN']);
+      connections.push([U1, p.pins.IO19, 'USB_DP']);
+    }
+
+    // 板框宽度必须容得下排针：2.54mm 间距 ≈ 100 mil/脚，22 脚就是 ~2100 mil。
+    // 写死 1400 会让 22P 变体触发「排针接近板框宽度，靠 smart-fit 放大才放得下」——
+    // 那是系统在正确报警，但根因是我把板框定小了，该在配方里算对，不该让下游兜。
+    const bw = Math.max(1400, hPins * 110 + 300);
+    return finish(idea, components, connections, warnings,
+      { boardWidthMil: bw, boardHeightMil: 1100, complexity: 'ESP32-C3 最小系统' }, noConnect);
+  }
+
+  // ---------- 闭环步进电机驱动板配方（TMC2209 + MT6701 + ESP32-S3 + CAN）----------
+  // 场景：装在机器人关节上的两相步进闭环驱动器。一块板自带「驱动 + 编码器 + 主控 + 总线」。
+  //
+  // 电气口径全部来自原厂数据手册（已下载到 logs/d14b-datasheets/，逐条核对过）：
+  //   · TMC2209 VS = 4.75~29V 电机电源；VCC_IO = 3.3~5V 逻辑电平
+  //   · CPO↔CPI 之间 22nF 电荷泵电容；VCP↔VS 之间 100nF；5VOUT 对地 2.2uF
+  //   · BRA/BRB 各串一颗采样电阻到 GND（本配方 120mΩ ⇒ 满量程 ≈1.64A RMS，
+  //     见 datasheet §8 表：150mΩ=1.35A / 120mΩ=1.64A / 100mΩ=1.92A）
+  //   · VREF 悬空 = 73% 满量程（datasheet §9 表：Open: 73%），
+  //     故默认 ≈1.20A RMS。**故意不接分压电阻**：VREF 内阻低，加分压会引入偏差，
+  //     而 1/32~32/32 的细调本来就该走 UART 的 IHOLD_IRUN。
+  //   · CLK 接 GND = 用内部时钟；UNUSED(25) 接地改善布线；EP 接地散热
+  //   · STDBY 悬空（datasheet：may be left unconnected）
+  //   · MT6701 MODE 内部 200k 上拉，ABZ 与 I2C/SSI 共用 6/7/8 三脚 ——
+  //     **本板把这脚接到 MCU GPIO**，由固件选输出组，硬件两种都通
+  //   · LM2596S-3.3 固定版：OUT 是开关节点 → 33uH → 3.3V；FB 直连输出；ON/OFF 接地常开
+  //
+  // 模式设计（这是「多种模式」的落点，全部可以在**没有固件**的情况下用拨码开关选）：
+  //   SW1 bit1 → SPREAD   斩波模式：0=StealthChop 静音，1=SpreadCycle 高速
+  //   SW1 bit2 → MS1_AD0  细分/地址位 0：MS2,MS1 = 00:1/8 01:1/32 10:1/64 11:1/16
+  //   SW1 bit3 → MS2_AD1  细分/地址位 1（UART 模式下这两位变成从机地址 0~3）
+  //   SW1 bit4 → MODE_CL  0=开环按 STEP/DIR 跑，1=闭环用编码器校正（固件读这脚决定）
+  //   三种控制通路并存：外部 STEP/DIR 脉冲（J4）、单线 UART（TMCUART）、CAN 总线（J3）
+  // ★ 拨码不是「开关直接跨在 3V3 与 GPIO 之间」——那会把推挽输出短路到电源。
+  //   每根拨码线都有 10k 下拉，MCU 侧只当输入读，TMC 侧只当配置脚看，谁都不驱动。
+  if (!isSensor && !isMcu && wantsStepper) {
+    // ---- 24V 母线：TVS + 储能 ----
+    const Dtvs = addPart('C143126', 'SMAJ24A');
+    connections.push([Dtvs, '1', 'VM'], [Dtvs, '2', 'GND']);   // 1=K 2=A
+    // 储能电容必须 ≥50V：原来用 100uF/35V，而 TVS SMAJ24A 的钳位电压是 38.9V
+    // （手册值，Ipp=10.3A），浪涌时 35V 件会被超过耐压、50V 件才有余量。
+    // 同时这条也说明 24V 母线的真实上限：TMC2209 VS 绝对最大 32V / 推荐最大 29V
+    // （手册 p75），所以本板只接受 24V 标称电源，不要拿 28V 以上的电源去试。
+    const Cvm = addPart('C9900022454', '220uF/50V');
+    connections.push([Cvm, '1', 'VM'], [Cvm, '2', 'GND']);
+
+    // ---- 24V → 3.3V（LM2596 固定版）----
+    const U1 = addPart('C19631822', 'LM2596S-3.3');
+    const p1 = part('C19631822');
+    connections.push([U1, p1.pins.VIN, 'VM']);
+    for (const n of [].concat(p1.pins.GND)) connections.push([U1, n, 'GND']);
+    connections.push([U1, p1.pins.ON_OFF, 'GND']);   // 常开
+    connections.push([U1, p1.pins.FB, '3V3']);       // 固定版：反馈直连输出
+    connections.push([U1, p1.pins.OUT, 'SW_BUCK']);
+    const L1 = addPart('C9900013585', '33uH');
+    connections.push([L1, '1', 'SW_BUCK'], [L1, '2', '3V3']);
+    const Dfw = addPart('C9900023219', 'SS54');
+    connections.push([Dfw, '1', 'SW_BUCK'], [Dfw, '2', 'GND']);   // 1=K 接开关节点
+    const C33 = addPart('C9900014617', '220uF/10V');
+    connections.push([C33, '1', '3V3'], [C33, '2', 'GND']);
+    const C33b = addPart('C14663', '100nF');
+    connections.push([C33b, '1', '3V3'], [C33b, '2', 'GND']);
+
+    // ---- TMC2209 功率与模拟外围 ----
+    const U2 = addPart('C2150710', 'TMC2209');
+    const p2 = part('C2150710');
+    for (const n of [].concat(p2.pins.VS)) connections.push([U2, n, 'VM']);
+    for (const n of [].concat(p2.pins.GND)) connections.push([U2, n, 'GND']);
+    connections.push([U2, p2.pins.EP, 'GND']);           // 散热焊盘接地
+    connections.push([U2, p2.pins.VCC_IO, '3V3']);
+    connections.push([U2, p2.pins.CLK, 'GND']);          // 内部时钟
+    connections.push([U2, p2.pins.UNUSED, 'GND']);       // datasheet：可接地改善布线
+    for (const k of ['OA1', 'OA2', 'OB1', 'OB2']) connections.push([U2, p2.pins[k], k]);
+    // 电荷泵：CPO↔CPI 22nF；VCP↔VS 100nF
+    connections.push([U2, p2.pins.CPO, 'CPO'], [U2, p2.pins.CPI, 'CPI']);
+    const Ccp = addPart('C106222', '22nF/50V');
+    connections.push([Ccp, '1', 'CPO'], [Ccp, '2', 'CPI']);
+    connections.push([U2, p2.pins.VCP, 'VCP']);
+    const Cvcp = addPart('C14663', '100nF');
+    connections.push([Cvcp, '1', 'VCP'], [Cvcp, '2', 'VM']);
+    // 内部 5V 稳压输出
+    connections.push([U2, p2.pins['5VOUT'], '5VOUT']);
+    const C5v = addPart('C1731', '2.2uF');
+    connections.push([C5v, '1', '5VOUT'], [C5v, '2', 'GND']);
+    // 采样电阻：BRA/BRB 各一颗 120mΩ 到 GND
+    connections.push([U2, p2.pins.BRA, 'BRA'], [U2, p2.pins.BRB, 'BRB']);
+    const Rsa = addPart('C2932846', '120mR');
+    connections.push([Rsa, '1', 'BRA'], [Rsa, '2', 'GND']);
+    const Rsb = addPart('C2932846', '120mR');
+    connections.push([Rsb, '1', 'BRB'], [Rsb, '2', 'GND']);
+    // VS 就近去耦
+    const Cvs = addPart('C14663', '100nF');
+    connections.push([Cvs, '1', 'VM'], [Cvs, '2', 'GND']);
+    // 控制 / 状态
+    connections.push([U2, p2.pins.STEP, 'STEP']);
+    connections.push([U2, p2.pins.DIR, 'DIR']);
+    connections.push([U2, p2.pins.ENN, 'DRV_EN']);
+    connections.push([U2, p2.pins.PDN_UART, 'TMCUART']);
+    connections.push([U2, p2.pins.DIAG, 'DIAG']);
+    connections.push([U2, p2.pins.INDEX, 'INDEX']);
+    for (const k of ['SPREAD', 'MS1_AD0', 'MS2_AD1']) connections.push([U2, p2.pins[k], k]);
+    // VREF 悬空（73% 满量程）、STDBY 悬空 —— 都是 datasheet 允许的，必须显式登记
+    noConnect.push(`${U2}.VREF`, `${U2}.STDBY`);
+
+    // ---- MT6701 磁编码器（闭环反馈）----
+    // 【没有磁珠】原设计在 3V3 与编码器 VDD 之间串一颗 0805 磁珠做 LC 隔离，
+    // 但实测该料号在本机 EDA 库里加不进去：流水线报
+    //   DEVICE_NOT_FOUND: 来源库中不存在器件 磁珠 0805 600Ω@100MHz CBW201209U601T
+    // 搜索能搜到、lib_Device 也返回 symbol/footprint，但 add 到工程时失败。
+    // 于是改成直连 3V3 + 就地两颗去耦（100nF + 2.2uF）。MT6701 手册的参考电路
+    // 本身就不要求磁珠，欠的是「隔离噪声」这个余量，已写进交付说明的已知限制。
+    const U3 = addPart('C2856764', 'MT6701');
+    const p3 = part('C2856764');
+    connections.push([U3, p3.pins.VDD, '3V3']);
+    connections.push([U3, p3.pins.GND, 'GND']);
+    connections.push([U3, p3.pins.MODE, 'ENC_MOD']);
+    connections.push([U3, p3.pins.OUT, 'ENC_OUT']);
+    connections.push([U3, p3.pins.A, 'ENC_A']);
+    connections.push([U3, p3.pins.B, 'ENC_B']);
+    connections.push([U3, p3.pins.Z, 'ENC_Z']);
+    const Cenc = addPart('C14663', '100nF');
+    connections.push([Cenc, '1', '3V3'], [Cenc, '2', 'GND']);
+    const Cenc2 = addPart('C1731', '2.2uF');
+    connections.push([Cenc2, '1', '3V3'], [Cenc2, '2', 'GND']);
+    // I2C 模式需要上拉；SSI 模式下这两颗是无害的（由 MCU 推挽驱动）
+    const Rp1 = addPart('C2904521', '4.7k');
+    connections.push([Rp1, '1', '3V3'], [Rp1, '2', 'ENC_A']);
+    const Rp2 = addPart('C2904521', '4.7k');
+    connections.push([Rp2, '1', '3V3'], [Rp2, '2', 'ENC_B']);
+    noConnect.push(`${U3}.PUSH`);
+
+    // ---- ESP32-S3 主控 ----
+    const U4 = addPart('C2913199', 'ESP32-S3-WROOM-1-N16');
+    const p4 = part('C2913199');
+    connections.push([U4, p4.pins['3V3'], '3V3']);
+    for (const n of [].concat(p4.pins.GND)) connections.push([U4, n, 'GND']);
+    // 【引脚分配的三条硬约束，比"够用就行"重要得多】
+    //  1. 不用 IO0/IO3/IO45/IO46 —— 它们是 strapping 脚。IO0=BOOT 只接按键；
+    //     IO45 必须在上电时为低（给 flash 供 3.3V），IO46 上电电平决定启动日志，
+    //     IO3 影响 JTAG。把外部信号或排针接到 strapping 脚上，用户一插线就可能起不来，
+    //     而**这块板子自己测不出来**（DRC 不管上电时序）。
+    //  2. 不用 IO19/IO20 —— ESP32-S3 的 USB D-/D+。本板不引出 USB，这两脚必须留空，
+    //     否则以后想加 USB 就得割线。
+    //  3. IO43/IO44（模组 37/36 脚 TXD0/RXD0）留给调试串口，不再复用。
+    // 其余脚自由分配。16/17 是 TWAI(CAN) 控制器可路由的常用脚，8/18 成对便于走正交编码器。
+    const ioMap = [
+      ['IO4', 'STEP'], ['IO5', 'DIR'], ['IO6', 'DRV_EN'],
+      ['IO7', 'TMC_TX'],            // 经 1k 并入单线 UART
+      ['IO15', 'TMCUART'],         // UART 回读（TMC2209 的 PDN_UART 是双向的）
+      ['IO16', 'CAN_TX'], ['IO17', 'CAN_RX'],
+      ['IO8', 'ENC_A'], ['IO18', 'ENC_B'], ['IO9', 'ENC_Z'],
+      ['IO10', 'ENC_MOD'], ['IO11', 'ENC_OUT'],
+      ['IO12', 'DIAG'], ['IO13', 'INDEX'],
+      ['IO14', 'SPREAD'], ['IO21', 'MS1_AD0'], ['IO47', 'MS2_AD1'], ['IO48', 'MODE_CL'],
+      ['IO2', 'STAT'],
+      ['IO0', 'BOOT'],
+      ['RXD0', 'MCU_RXD'], ['TXD0', 'MCU_TXD'],
+    ];
+    for (const [k, net] of ioMap) connections.push([U4, p4.pins[k], net]);
+    // 有意不接的模组引脚必须逐个登记 —— 静态审计分不清「忘了接」和「有意不接」，
+    // 而这里每一个都有明确理由（都是 strapping / USB / 本版不引出的 IO）：
+    //   IO19/IO20 = USB D-/D+，本板不引出 USB，留空以便以后加；
+    //   IO3 = strapping（JTAG 选择），不接任何外部信号；
+    //   IO45 = strapping，上电必须为低（给 flash 供 3.3V），直接悬空即可；
+    //   IO46 = strapping，上电电平决定启动日志输出，悬空即可；
+    //   IO42 = 本版没分配（可留给下一版做第二个编码器或第二路 CAN）。
+    noConnect.push(
+      `${U4}.IO19`, `${U4}.IO20`, `${U4}.IO3`, `${U4}.IO45`, `${U4}.IO46`, `${U4}.IO42`,
+    );
+    // EN 复位：10k 上拉 + 2.2uF 延时
+    const Ren = addPart('C25804', '10k');
+    connections.push([Ren, '1', '3V3'], [Ren, '2', 'EN'], [U4, p4.pins.EN, 'EN']);
+    const Cen = addPart('C1731', '2.2uF');
+    connections.push([Cen, '1', 'EN'], [Cen, '2', 'GND']);
+    // BOOT 按键：IO0 上拉，按下接地
+    const Rbt = addPart('C25804', '10k');
+    connections.push([Rbt, '1', '3V3'], [Rbt, '2', 'BOOT']);
+    const SwBoot = addPart('C9900017573', '轻触按键3*4*H');
+    connections.push([SwBoot, '1', 'BOOT'], [SwBoot, '2', 'GND']);
+    // 主控去耦
+    const Cm1 = addPart('C440198', '10uF');
+    connections.push([Cm1, '1', '3V3'], [Cm1, '2', 'GND']);
+    for (let i = 0; i < 2; i++) {
+      const Cd = addPart('C14663', '100nF');
+      connections.push([Cd, '1', '3V3'], [Cd, '2', 'GND']);
+    }
+
+    // ---- 拨码开关（硬件模式选择）----
+    // DS-04 的开关对是**同一列的两脚**：1↔2 3↔4 5↔6 7↔8。
+    // 这是拿 lib_Footprint.getGeometry 实测焊盘坐标判出来的，不是按常见 DIP 的
+    // 「1↔8 2↔7」猜的 —— 实测 8 个焊盘是 4 列 × 2 行：x=-150/-50/50/150，y=±150，
+    // 即 (1,2)(3,4)(5,6)(7,8) 各占一列。猜错的后果不是烧板，但模式表会整体错位：
+    // 以为在拨 bit1，实际短的是另外两个网络，开关还完全不接 3V3/GND。
+    //
+    // 极性选**上拉 + 开关到地**（不是开关到 3V3 + 下拉）：
+    //   · 开关断开时靠 10k 上拉得到确定的高电平，TMC2209 的配置脚内部本来就是下拉，
+    //     10k 上拉对 ~100k 内部下拉仍能拉到 ~3.0V，稳；
+    //   · 开关到 3V3 的拓扑在 MCU 也驱动同一根网时会形成推挽顶推挽，
+    //     而开关到地即使 MCU 误配成输出，最坏也只是短路到地（有限流）而不是短路电源；
+    //   · 静态审计也会判「接了电源但没有地连接」——那正是它该报的形状。
+    // 所以：ON=低=0，OFF=高=1。
+    const Sw1 = addPart('C56142444', 'DS-04');
+    for (const n of ['1', '3', '5', '7']) connections.push([Sw1, n, 'GND']);
+    // 每根拨码线一个 10k 上拉：开关断开=1，闭合=0
+    // 【为什么还要串 1k】开关闭合时把这根网**硬短到地**。而这根网同时接着 MCU 的 GPIO
+    // （固件要读它才知道当前模式）。只要固件把这几个脚配成输出并输出高，
+    // 闭合的拨码就是一次 GPIO 对地硬短路。1k 串阻把这个最坏情况限到 3.3mA，
+    // 无论固件怎么写都不会烧 IO —— 这是独立复核 W6 的修法。
+    // 代价是多 4 根网：逻辑上是「拨码 → 串阻 → 配置网」，串阻两边必须是两个网。
+    for (const [net, swPin] of [['SPREAD', '2'], ['MS1_AD0', '4'], ['MS2_AD1', '6'], ['MODE_CL', '8']]) {
+      const Rser = addPart('C11702', '1k');
+      connections.push([Sw1, swPin, net + '_SW'], [Rser, '1', net + '_SW'], [Rser, '2', net]);
+      const Pu = addPart('C25804', '10k');
+      connections.push([Pu, '1', '3V3'], [Pu, '2', net]);
+    }
+    // 【ENN 极性：必须上电默认关断】TMC2209 的 ENN 是低有效使能（手册 p9：
+    // "power stage becomes switched off when this pin becomes driven to a high level"），
+    // 而手册 p52 的 Attention 专门警告：ENN 固定为使能时，上电瞬间会以 IRUN=31 的
+    // 满量程电流冲进电机，直到降流生效。原来这里接 GND = 上电即通电，
+    // 是独立复核查出的第一条（W1），也是上电时最可能伤电机的一条。
+    // 改成 10k 上拉到 3V3：上电默认关断，MCU 拉低才使能。
+    const Rde = addPart('C25804', '10k');
+    connections.push([Rde, '1', 'DRV_EN'], [Rde, '2', '3V3']);
+    // STEP 在 MCU 复位期间是高阻，悬空时电平不定；配合上面的默认关断不会动，
+    // 但一旦使能就可能走丢步。加 10k 下拉把空闲电平固定成 0。
+    const Rst = addPart('C25804', '10k');
+    connections.push([Rst, '1', 'STEP'], [Rst, '2', 'GND']);
+
+    // ---- CAN 收发（机器人总线）----
+    const U5 = addPart('C1544356', 'SN65HVD232D');
+    const p5 = part('C1544356');
+    connections.push([U5, p5.pins.D, 'CAN_TX'], [U5, p5.pins.R, 'CAN_RX']);
+    connections.push([U5, p5.pins.VCC, '3V3'], [U5, p5.pins.GND, 'GND']);
+    connections.push([U5, p5.pins.CANH, 'CANH'], [U5, p5.pins.CANL, 'CANL']);
+    const Ccan = addPart('C14663', '100nF');
+    connections.push([Ccan, '1', '3V3'], [Ccan, '2', 'GND']);
+    const Rterm = addPart('C365379', '120R');
+    connections.push([Rterm, '1', 'CANH'], [Rterm, '2', 'CANL']);
+    noConnect.push(`${U5}.NC1`, `${U5}.NC2`);
+
+    // ---- 连接器 ----
+    // 24V 输入
+    const J1 = addPart('C9900016950', 'KF301-2P接线端子');
+    connections.push([J1, '1', 'VM'], [J1, '2', 'GND']);
+    // 两相步进电机四线
+    const J2 = addPart('C441356', 'KF2EDGV-5.08-4P');
+    connections.push([J2, '1', 'OA1'], [J2, '2', 'OA2'], [J2, '3', 'OB1'], [J2, '4', 'OB2']);
+    // 外部 STEP/DIR/EN 脉冲输入。
+    // 【串阻 1k，不是 100Ω】TMC2209 的逻辑输入绝对最大是 VI ≤ VCC_IO+0.5 = 3.8V
+    // （手册 p75），而外部脉冲源经常是 5V 推挽甚至 24V PLC。100Ω 时 5V 输入会灌进
+    // (5-3.6)/100 ≈ 14mA 到 3.3V 域（TMC 数字脚绝对最大只有 ±10mA），24V 直接打穿。
+    // 1k 把 5V 情况压到 ~1.4mA，仍能在 3.3V 逻辑下正常翻转（TMC 输入是高阻 CMOS）。
+    // 【仍然做不到的事】本板**没有做电平隔离**：外部输入必须是 3.3V 逻辑；
+    // 5V/24V 控制器必须外加电平转换或光耦。24V 直连仍会烧，这是已知限制，
+    // 已写进交付说明。要做成真工业级输入，下一版应该上光耦。
+    const J4 = addPart('C9900017328', 'XH2.54-5P');
+    connections.push([J4, '4', '3V3'], [J4, '5', 'GND']);
+    for (const [pin, extNet, net] of [['1', 'EXT_STP', 'STEP'], ['2', 'EXT_DIR', 'DIR'], ['3', 'EXT_EN', 'DRV_EN']]) {
+      const Rs = addPart('C11702', '1k');
+      connections.push([J4, pin, extNet], [Rs, '1', extNet], [Rs, '2', net]);
+      // 【外部输入必须给确定电平】J3 悬空时 EXT_* 是高阻浮空，而它经 1k 直连 TMC2209 的
+      // STEP/DIR/ENN。STEP 悬空会让驱动器在噪声下乱走步。加 10k 下拉把这个电平钉死。
+      // 【副作用（这次是好的）】EXT_* 从「两脚网」变成「三脚网」，于是原理图布线器不再
+      // 给它画实线、改成两端各挂一个网络标签 —— 详见下面 2026-12-05 的实测记录：
+      // 两脚网的实线会与相邻 0402 的标签引出段共线，把串联电阻两端并成一根网。
+      const Rd = addPart('C25804', '10k');
+      connections.push([Rd, '1', extNet], [Rd, '2', 'GND']);
+    }
+    // 单线 UART：MCU_TX 经 1k 并入 TMCUART（TMC2209 的 PDN_UART 是双向单线），
+    // MCU_RX 直接挂同一根网读回。1k 是 TMC 手册推荐的串联电阻值区间下限，
+    // 作用是限流并允许主从同时存在时不被硬顶。
+    const Ruart = addPart('C11702', '1k');
+    connections.push([Ruart, '1', 'TMC_TX'], [Ruart, '2', 'TMCUART']);
+    // CAN 端子 + 调试串口
+    const J3 = addPart('C9900008616', 'XH2.54_4P_直插');
+    connections.push([J3, '1', 'CANH'], [J3, '2', 'CANL'], [J3, '3', 'GND'], [J3, '4', 'GND']);
+    const J5 = addPart('C9900008616', 'XH2.54_4P_直插');
+    connections.push([J5, '1', '3V3'], [J5, '2', 'MCU_TXD'], [J5, '3', 'MCU_RXD'], [J5, '4', 'GND']);
+    // 扩展 IO：一个 10P 排针 = 3V3 + GND + 8 个空闲 IO。
+    // 【为什么不是两个 8P】自动布局在 51 器件 / 59 网络上会超时（实测 layoutState=TIMEOUT），
+    // 而多一个排针就多 8 根必须布通的网。这里只保留能验证的最小扩展口，
+    // 且 8 个脚全是**非 strapping、非 USB** 的脚，随用户怎么拉都不会影响启动。
+    const expSigs = ['3V3', 'GND', 'IO1', 'IO35', 'IO36', 'IO37', 'IO38', 'IO39', 'IO40', 'IO41'];
+    const Hexp = addPart('C5156617', '10P');
+    for (let i = 0; i < expSigs.length; i++) {
+      const s = expSigs[i];
+      const net = (s === '3V3' || s === 'GND') ? s : `EXP_${s}`;
+      connections.push([Hexp, String(i + 1), net]);
+    }
+    // 扩展 IO 的另一端在主控上（上面 EXP_ 网已经在排针上，这里补 MCU 侧）
+    for (const k of ['IO1', 'IO35', 'IO36', 'IO37', 'IO38', 'IO39', 'IO40', 'IO41']) {
+      connections.push([U4, p4.pins[k], `EXP_${k}`]);
+    }
+
+    // ---- 指示灯 ----
+    const Rl1 = addPart('C11702', '1k');
+    const Led1 = addPart('C2297', 'KT-0805G');
+    connections.push([Rl1, '1', '3V3'], [Rl1, '2', 'LED_PWR'],
+      [Led1, '1', 'LED_PWR'], [Led1, '2', 'GND']);
+    const Rl2 = addPart('C11702', '1k');
+    const Led2 = addPart('C2297', 'KT-0805G');
+    connections.push([Rl2, '1', 'STAT'], [Rl2, '2', 'STAT_A'],
+      [Led2, '1', 'STAT_A'], [Led2, '2', 'GND']);
+
+    return finish(idea, components, connections, warnings,
+      { boardWidthMil: 3600, boardHeightMil: 2800, complexity: '闭环步进驱动板' }, noConnect);
+  }
+
+  // ---------- 电机驱动板配方（TB6612FNG 双路直流 H 桥）----------
+  // 为什么要独立配方：`FEATURES` 里「电机驱动」这一条**没有任何配方消费**，
+  // 于是任何含「电机/驱动」的想法都会被覆盖闸拒掉（实测 2026-12-05：
+  // 「做一个双路直流电机驱动控制板，TB6612FNG 驱动」→ exit 1「✗ 电机驱动」）。
+  //
+  // 电气口径（Toshiba TB6612FNG datasheet）：
+  //   · VM1/VM2/VM3 = 电机电源 4.5~13.5V；VCC = 逻辑电源 2.7~5.5V（本板 3V3）
+  //   · AO1/AO2（1+2 / 5+6）与 BO1/BO2（11+12 / 7+8）是**成对**的 H 桥输出，
+  //     每对内部并在一起，两脚都必须落同一个网 —— 漏一脚 = 半桥少一条通路，
+  //     静态审计看不出来（网表自洽、每个网 ≥2 引脚），只有上电才炸。
+  //   · PGND1(3+4)/PGND2(9+10)/GND(18) 全部下地（功率地与逻辑地单点共地）
+  //   · STBY 必须上拉才使能（悬空 = 芯片关断，电机纹丝不动）
+  //   · TB6612 内部已集成续流二极管，**不需要**外挂（L298N 才需要）。
+  //     这里刻意不装 1N5819：装了反而给 VM 串进一个不需要的压降。
+  if (!isSensor && !isMcu && wantsMotor) {
+    const U = addPart('C88224', 'TB6612FNG');
+    const p = part('C88224');
+    // 功率级：VM 三个脚并联（datasheet 要求全部接）
+    for (const k of ['VM1', 'VM2', 'VM3']) connections.push([U, p.pins[k], 'VM']);
+    // 功率地：PGND1/PGND2/GND 全部下地
+    for (const k of ['PGND1', 'PGND2', 'GND']) {
+      for (const n of [].concat(p.pins[k])) connections.push([U, n, 'GND']);
+    }
+    // 逻辑电源
+    connections.push([U, p.pins.VCC, '3V3']);
+    // H 桥输出：每对两个脚都落同一个网（成对，不是任选一脚）
+    for (const k of ['AO1', 'AO2', 'BO1', 'BO2']) {
+      for (const n of [].concat(p.pins[k])) connections.push([U, n, k]);
+    }
+    // 控制输入：AIN1/AIN2/PWMA 控 A 路，BIN1/BIN2/PWMB 控 B 路
+    for (const k of ['AIN1', 'AIN2', 'PWMA', 'BIN1', 'BIN2', 'PWMB', 'STBY']) {
+      connections.push([U, p.pins[k], k]);
+    }
+    // STBY 上拉：悬空即芯片关断（这是最容易漏、且静态审计查不出的一脚）
+    const Rs = addPart('C25804', '10k');
+    connections.push([Rs, '1', '3V3'], [Rs, '2', 'STBY']);
+    // VM 去耦：10uF 电解/陶瓷 + 100nF 高频，都靠近 VM 脚
+    const Cvm = addPart('C440198', '10uF');
+    connections.push([Cvm, '1', 'VM'], [Cvm, '2', 'GND']);
+    const Cvm2 = addPart('C14663', '100nF');
+    connections.push([Cvm2, '1', 'VM'], [Cvm2, '2', 'GND']);
+    // VCC 去耦
+    const Cvcc = addPart('C14663', '100nF');
+    connections.push([Cvcc, '1', '3V3'], [Cvcc, '2', 'GND']);
+    // 电源指示 LED（3V3 经 1k）
+    const Rl = addPart('C11702', '1k');
+    const Dl = addPart('C2297', 'KT-0805G');
+    connections.push([Rl, '1', '3V3'], [Rl, '2', 'LED_A'], [Dl, '1', 'LED_A'], [Dl, '2', 'GND']);
+    // 控制 / 电源入口：单排 10P 2.54 排针（C5156617 实测 10 脚）。
+    // 电源脚集中在 1–3 脚：1=VM、2=GND、3=3V3（VM 与 3V3 之间隔一个 GND，
+    // 比相邻更安全）；4–10 是信号。插拔时不会把 VM 直接短到 3V3。
+    {
+      const H = addPart('C5156617', '10P');
+      const sigs = ['VM', 'GND', '3V3', 'STBY', 'AIN1', 'AIN2', 'PWMA', 'BIN1', 'BIN2', 'PWMB'];
+      let pin = 1;
+      for (const s of sigs) connections.push([H, String(pin++), s]);
+    }
+    // 电机输出：两台电机各一个 2P 排针（H2=A 路 AO1/AO2，H3=B 路 BO1/BO2）。
+    // 电机是大电流回路，**不**与信号共用排针。
+    const Ha = addPart('C5116481', 'MOTOR-A-2P');
+    connections.push([Ha, '1', 'AO1'], [Ha, '2', 'AO2']);
+    const Hb = addPart('C5116481', 'MOTOR-B-2P');
+    connections.push([Hb, '1', 'BO1'], [Hb, '2', 'BO2']);
+    return finish(idea, components, connections, warnings,
+      { boardWidthMil: 1600, boardHeightMil: 1200, complexity: '电机驱动板' }, noConnect);
   }
 
   // ---------- 纯充电板配方（只有 TP4056 / 电池座，没有传感器和 MCU）----------
@@ -466,7 +1410,7 @@ function compile(idea, opts) {
     const sigs = ['5V', 'GND', '3V3'];
     if (wantsLed) {
       const R = addPart('C11702', '1k');
-      const Dp = addPart('C2297', 'LED-Green');
+      const Dp = addPart('C2297', 'KT-0805G');
       connections.push([R, '1', '3V3'], [R, '2', 'LED_A'], [Dp, '1', 'LED_A'], [Dp, '2', 'GND']);
       sigs.push('LED_A');
     }
@@ -511,7 +1455,7 @@ function compile(idea, opts) {
     const sigs = [...new Set(['5V', 'GND', vcc, 'SCL', 'SDA'])];
     if (wantsLed) {
       const R = addPart('C11702', '1k');
-      const Dp = addPart('C2297', 'LED-Green');
+      const Dp = addPart('C2297', 'KT-0805G');
       connections.push([R, '1', vcc], [R, '2', 'LED_A'], [Dp, '1', 'LED_A'], [Dp, '2', 'GND']);
       sigs.push('LED_A');
     }
@@ -562,7 +1506,7 @@ function compile(idea, opts) {
     }
     if (wantsLed) {
       const R = addPart('C11702', '1k');
-      const D = addPart('C2297', 'LED-Green');
+      const D = addPart('C2297', 'KT-0805G');
       connections.push([R, '1', supplyNet], [R, '2', 'LED_A'], [D, '1', 'LED_A'], [D, '2', 'GND']);
     }
     // 太阳能输入：肖特基防反接 —— 串在充电 IC 的 VCC 入口前，
@@ -647,7 +1591,7 @@ function compile(idea, opts) {
     for (let i = 0; i < ledCount; i++) {
       const net = ledNetName(i);
       const R = addPart('C11702', '1k');
-      const D = addPart('C2297', 'LED-Green');
+      const D = addPart('C2297', 'KT-0805G');
       connections.push([R, '1', '5V'], [R, '2', net], [D, '1', net], [D, '2', 'GND']);
     }
 
@@ -848,6 +1792,21 @@ function finish(idea, components, connections, warnings, board, noConnect) {
       _complexity: board.complexity,
       boardWidthMil: board.boardWidthMil,
       boardHeightMil: board.boardHeightMil,
+      // ── 安装孔与外壳（2026-12-06 新增）──────────────────────────
+      // 这两个字段是**给下游编排器读的意图声明**，不是几何数据：
+      //   mountingHoles: build-board 在流水线跑完后往 Gerber.zip 注入 NPTH 钻孔
+      //                  （器件库里没有可下单的真安装孔件 —— 实测过的结论，
+      //                   详见 scripts/mounting-holes.mjs 顶部注释）
+      //   enclosure:     build-board 跑完后调 scripts/enclosure.mjs 出 3D 外壳
+      //
+      // 为什么不在这里把它们做成元件：安装孔做成元件会进 BOM/PnP、
+      // 算扩展库上料费，而且器件库里那两个候选是贴片螺柱（无钻孔）。
+      //
+      // 默认 auto/true：让新板自动获得这两个能力。
+      // 若某块板几何特殊（例如板子太小放不下孔），mounting-holes 会自己降级跳过，
+      // 不需要在这里预判。
+      mountingHoles: board.mountingHoles || { mode: 'auto', thread: 'M3' },
+      enclosure: board.enclosure || { enabled: true, lid: true },
       components,
       connections,
       // 只在真有声明时才写字段，避免空数组噪声
@@ -891,10 +1850,23 @@ const placedLcsc = new Set(r.design.components.map((c) => c.lcsc));
 // 上一行那种"逐料号比对"会把 8P 报成漏装 —— 明明是同一族、同一间距的连接器，
 // 只是长度不同。实测触发：想法"…8 路 LED…用排针引出供电"需要 10 个信号脚，
 // 配方换 22P 后被假拒绝。所以对这两种长度做等价，只对这两个料号，不推广。
-const HEADER_EQUIV = new Set(['C9900192758', 'C20610231']);
+const HEADER_EQUIV = new Set(['C9900192758', 'C20610231', 'C5156617', 'C5116481']);
 const placedHeader = [...placedLcsc].some((x) => HEADER_EQUIV.has(x));
 const placedOk = (l) => placedLcsc.has(l) || (HEADER_EQUIV.has(l) && placedHeader);
-const droppedParts = [...matchedParts(idea)].filter((l) => !placedOk(l));
+
+// 【同族择一：频率/型号档位由配方按想法里的数字选，未选中的那些不算漏装】
+// 有源晶振有两个频率档（60MHz C5346432 / 20MHz C18240986），KEYWORDS 会把两条都 into
+// picked（"有源晶振"命中 60M 那条、"20MHz"命中 20M 那条），但一块板只该装**一颗**。
+// 若不做等价，「20MHz 有源晶振」永远被拒：它点名了两颗，而配方只能装 20M 那颗。
+//
+// 这不是把闸门开成漏斗 —— 与排针 HEADER_EQUIV 同一形状：**只对同封装同功能、
+// 仅频率档位不同的料**做等价，且必须真的装了其中一颗。不推广成"任意两颗都等价"。
+// 不写这条的后果是让用户改写想法，而用户写「20MHz 有源晶振」是**完全正确**的表达。
+const OSC_EQUIV = new Set(['C5346432', 'C18240986']);   // 同为 SMD7050-4P 有源振荡器
+const placedOsc = [...placedLcsc].some((x) => OSC_EQUIV.has(x));
+const isEquivOk = (l) => (OSC_EQUIV.has(l) && placedOsc);
+
+const droppedParts = [...matchedParts(idea)].filter((l) => !placedOk(l) && !isEquivOk(l));
 if (droppedParts.length > 0) {
   const nm = droppedParts
     .map((l) => {
@@ -935,3 +1907,8 @@ if (dry) {
   fs.writeFileSync(target, JSON.stringify(r.design, null, 2) + '\n', 'utf8');
   console.log(`\n已写入 : ${target}`);
 }
+
+
+
+
+

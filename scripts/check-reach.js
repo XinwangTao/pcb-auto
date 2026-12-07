@@ -27,7 +27,9 @@ const OFFBOARD_ROLE = /连接器|排针|排插|插针|header|connector|端子|�
 
 let catalog = { parts: [] };
 try {
-  catalog = JSON.parse(fs.readFileSync(path.join(dir, '_catalog.json'), 'utf8'));
+  // 走 catalog-index：v2 薄索引里的 name 折叠在 tags（alias:），不回填就只有空串
+  const { loadCatalog } = require('./catalog-index.js');
+  catalog = loadCatalog(path.join(dir, '_catalog.json'));
 } catch (e) {
   console.error('读不到 _catalog.json: ' + e.message);
   process.exit(2);
