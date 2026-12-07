@@ -927,7 +927,16 @@ async function reviewForAttach(dirArg, opt) {
 export async function census(args = {}, opt = {}) {
   const root = opt.root || ROOT
   const script = join(root, 'out', '_probe', 'fab-census.py')
-  const reportPath = join(root, 'out', '_probe', 'fab-census.json')
+  /*
+   * 两个角色必须分开，别混成一个路径（混过一次，代价是 census 永远报 snapshot）：
+   *
+   *   measurePath  本次测量落点。新鲜度与读数都看它。量具默认写这里。
+   *   evidencePath 入库证据（随仓库发布的冻结快照）。测量**不覆盖**它，
+   *                它只在「为什么没测到」的解释里被引用。
+   */
+  const measurePath = join(root, 'out', 'fab-census.last.json')
+  const evidencePath = join(root, 'out', '_probe', 'fab-census.json')
+  const reportPath = measurePath
 
   // 失败也用同一个形状返回：`source: 'none'`。
   // 不这么做的后果是调用方得先判断「这个对象里到底有没有 source 字段」才能分支，
@@ -951,7 +960,9 @@ export async function census(args = {}, opt = {}) {
   // 不做这个判断，就会把一份旧数据盖上「现在」的时间戳 —— 那是最难发现的一类错。
   const mtimeBefore = fileMtime(reportPath)
 
-  const argv = [script, '--quiet']
+  // 显式给 --out：不依赖量具默认值。默认值改了不该让读方静默失准 ——
+  // 这正是上一轮踩的坑（改了量具默认落点，读方还盯着旧路径）。
+  const argv = [script, '--quiet', '--out', 'out/fab-census.last.json']
   if (args.settle) argv.push('--settle', String(args.settle))
   const py = pythonBin()
 
@@ -1057,10 +1068,15 @@ export async function census(args = {}, opt = {}) {
       at: now(),
       source: 'live',          // 那 0 个目录是当场数出来的
       refreshed: false,        // 但报告文件没被重写（量具拒绝销毁证据）
-      corpusNote: '你的克隆里 out/ 没有产物目录，所以这次没有可测的样本。'
-        + `随仓库发布的那份快照（${reportDirs} 个目录，测于 ${j.measured_at || '未知时刻'}）`
-        + '描述的是作者机器，不是你的 —— 先跑出产物再来。'
-        + '为了不销毁证据，这次没有覆盖 out/_probe/fab-census.json。',
+      corpusNote: '本机 out/ 没有产物目录，所以这次没有可测的样本。'
+        // 措辞必须准确：测量路径（out/fab-census.last.json）是 gitignore 的**本地**文件，
+        // 不可能是「随仓库发布的快照」—— 它只可能是这台机器上一份测量。
+        // 说成「随仓库发布」会让读者以为那是作者的机器，而它其实是这里一小时前的自己。
+        + `磁盘上那份上一次测量（${reportDirs} 个目录，测于 ${j.measured_at || '未知时刻'}）`
+        + '不是这次的，也不是你的 —— 先跑出产物再来。'
+        // 措辞必须精确：现在不是「量具拒绝销毁证据」那种机制，而是
+        // 「测量与证据本来就写在不同路径」。说错了会让人以为量具在自我审查。
+        + `测量写在 ${'out/fab-census.last.json'}，入库证据 ${'out/_probe/fab-census.json'} 未被触碰。`,
       emptyNote: '没有可测量的产物目录（out/ 下没有带 _run.json 的目录）。这不是「全部可下单」，是没有样本。',
       localDirs: 0,
       snapshotDirs: reportDirs,
@@ -1072,7 +1088,8 @@ export async function census(args = {}, opt = {}) {
     }
   }
 
-  // 本机有语料，但报告没被重写 —— 报告相对本机是旧的，headline 只能标 snapshot。
+  // 本机有语料，但**本次测量**没写出来 —— 那么读到的可能是更早的一份测量，
+  // 甚至是从仓库带出来的证据。headline 只能标 snapshot。
   const headlineFromStaleFile = localDirs > 0 && !refreshed
 
   return {
@@ -1086,7 +1103,7 @@ export async function census(args = {}, opt = {}) {
     // Q2 单独可见：报告文件到底有没有被这次运行重写。
     refreshed,
     ...(headlineFromStaleFile ? {
-      sourceNote: '量具没有写出新报告，这份数据来自已有的 out/_probe/fab-census.json（可能是随仓库发布的快照）。要一次真实测量，请在有产物目录的仓库里跑。',
+      sourceNote: '量具没有写出新的测量（out/fab-census.last.json 未更新），这份数据来自已有文件，可能是更早的一次测量。要一次真实测量，请在有产物目录的仓库里跑。',
     } : {}),
     // 0 个目录不是「全部通过」。不加这一句，`dirs:0 / blocked:0 / ok:true`
     // 会被读成一份完美的成绩单 —— 而它其实一分数据都没有。

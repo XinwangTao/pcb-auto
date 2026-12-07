@@ -32,6 +32,7 @@ import { fileURLToPath } from 'node:url'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..')
 const SNAPSHOT = join(ROOT, 'out', '_probe', 'fab-census.json')
+const NODE = process.execPath
 const CENSUS = join(ROOT, 'out', '_probe', 'fab-census.py')
 
 let fails = 0
@@ -120,6 +121,59 @@ check('★ 显式 --out 真的写到指定路径（发布通道可用）', wrote
 check('★ 且那次显式写也没有动证据快照', sha(SNAPSHOT) === before, '证据快照在一次 --out 之后又变了')
 
 if (existsSync(probeOut)) { try { unlinkSync(probeOut) } catch { /* 尽力清理 */ } }
+
+// ── 读方断言：census op 必须把「一次新测量」认成新测量 ─────────────────
+/*
+ * 这一层守的是**读方**，不是量具。
+ *
+ * 实测事故（2026-12-08T01:48）：量具的默认落点改成 out/fab-census.last.json 之后，
+ * core/ops.mjs 还盯着 out/_probe/fab-census.json 的 mtime 判 `refreshed`，
+ * 于是它**永远**报 source:"snapshot" + 「量具没有写出新报告」。
+ * 量具没错，读方在指控它 —— 而读日志的人会去查量具。
+ *
+ * 原有断言只守「别覆盖证据」，所以完全没发现这件事。两件事必须分开守。
+ */
+{
+  const { execFileSync } = await import('node:child_process')
+  const evidenceBefore = readFileSync(SNAPSHOT)
+  let res = null
+  let err = ''
+  try {
+    // 走真实 CLI（不是直接调量具）：要守的正是「ops.mjs 怎么读」这一段。
+    const out = execFileSync(NODE, [join(ROOT, 'cli', 'pcb.mjs'), 'census', '--settle', '180'], {
+      cwd: ROOT, encoding: 'utf8', timeout: 600000, maxBuffer: 64 * 1024 * 1024,
+    })
+    const line = out.trim().split('\n').filter((l) => l.trim().startsWith('{')).pop()
+    res = JSON.parse(line)
+  } catch (e) {
+    err = String(e && (e.stdout || e.message || e))
+  }
+  if (!res) {
+    // 跑不起来 = 环境问题（2），不是判据没过。但也不能算通过。
+    bad('★ census op 能跑起来（这一层要看它的读数）', err.slice(0, 200))
+  } else {
+    check('★ 量具写出的新测量被认成 live（不是 snapshot）', res.source === 'live',
+      `source=${res.source}` + (res.sourceNote ? `；sourceNote=${res.sourceNote}` : '')
+      + ' —— 若为 snapshot，说明读方还在盯旧路径，量具被无辜指控')
+    check('★ refreshed=true（这次运行确实写出了新测量）', res.refreshed === true,
+      'refreshed=' + String(res.refreshed) + ' —— 量具写了但读方没看见')
+    /*
+     * 三态，别把「没量到」混进「通过」：
+     *   dirs > 0    → 真断言 localDirs === dirs
+     *   dirs === 0  → SKIP 并点名（**不计入通过**）
+     * 若写成 `dirs === 0 || localDirs === dirs`，这条就永远绿 —— 那是把没检写进通过。
+     */
+    if (res.dirs > 0) {
+      check('★ headline 描述的就是本机语料（localDirs === dirs）', res.localDirs === res.dirs,
+        `localDirs=${res.localDirs} dirs=${res.dirs}`)
+    } else {
+      console.log('  SKIP ★ headline 是否本机语料 —— 本次样本为 0（dirs=0），这条没量成，不算通过')
+    }
+    check('★ 而证据快照仍然逐字节未变（测量 ≠ 证据）',
+      readFileSync(SNAPSHOT).equals(evidenceBefore),
+      '跑一次 census 改动了入库证据 —— 测量与证据又混在一起了')
+  }
+}
 
 // ── 发布戳记：证据必须能自证「这份内容就是当初发布的那份」────────────
 /*

@@ -17,7 +17,7 @@
 | 流水线本体 | `scripts/` | CommonJS | 真正跟 EDA 打交道的步骤；只被 `build` / `fabcheck` / `census` 以子进程调用 |
 | 数据 | `designs/`、`out/` | JSON | 输入设计与产物目录；`out/_probe/` 是量具 |
 
-`core/ops.mjs` 里导出的表 `OPS` 是全部操作的自描述源（`core/ops.mjs:1403 "export const OPS = {"`；条数以 `node cli/pcb.mjs list` 为准，不在此记数）。CLI 的 `--help` / `list` / `describe` 与 MCP 的 `tools/list` 都从这张表生成，所以不存在「文档说有、接口里没有」。
+`core/ops.mjs` 里导出的表 `OPS` 是全部操作的自描述源（`core/ops.mjs:1420 "export const OPS = {"`；条数以 `node cli/pcb.mjs list` 为准，不在此记数）。CLI 的 `--help` / `list` / `describe` 与 MCP 的 `tools/list` 都从这张表生成，所以不存在「文档说有、接口里没有」。
 
 ## 2. 为什么这么分
 
@@ -40,8 +40,8 @@
 | `build-board` | `core/ops.mjs:594 "export async function buildBoard("` | `node scripts/build-board.mjs <design>` → 流水线 → 安装孔 → 外壳 | CLI、MCP、插件 |
 | `fabcheck` | `core/ops.mjs:832 "export async function fabcheck("` | `node scripts/fabcheck.js <dir>` | CLI、MCP、插件 |
 | `census` | `core/ops.mjs:927 "export async function census("` | `python out/_probe/fab-census.py --quiet [--settle N]` | CLI、MCP、插件 |
-| `verify` | `core/ops.mjs:1122 "export async function verify("` | `pwsh -File verify-delivery.ps1 [-SkipCensus]` | CLI、MCP、插件 |
-| `doctor` | `core/ops.mjs:1183 "export async function doctor("` | `node scripts/preflight.mjs` | CLI、MCP、插件 |
+| `verify` | `core/ops.mjs:1139 "export async function verify("` | `pwsh -File verify-delivery.ps1 [-SkipCensus]` | CLI、MCP、插件 |
+| `doctor` | `core/ops.mjs:1200 "export async function doctor("` | `node scripts/preflight.mjs` | CLI、MCP、插件 |
 
 > 行号后面跟的那对双引号是**内容锚点**：`doc-refs` 闸门会核对「这一行现在还含这段文字」。
 > 没有锚点的行号只能挡住「指针落进空行」，一旦整体位移落到**另一个有意义的行**上，

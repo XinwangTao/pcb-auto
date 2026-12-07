@@ -699,14 +699,21 @@ check('census 跑完之后报告文件原样还原（测试不销毁证据）', 
 })
 
 /** 造一个最小仓库结构：只有 out/_probe/，可以把任意量具脚本塞进去。 */
-const fakeRoot = (scriptBody, staleReport) => {
+const fakeRoot = (scriptBody, staleReport, staleAtMeasurementPath = false) => {
   const tmp = mkdtempSync(join(tmpdir(), 'pcb-auto-probe-'))
   mkdirSync(join(tmp, 'out', '_probe'), { recursive: true })
   if (scriptBody !== null) {
     writeFileSync(join(tmp, 'out', '_probe', 'fab-census.py'), scriptBody, 'utf8')
   }
   if (staleReport !== undefined) {
-    writeFileSync(join(tmp, 'out', '_probe', 'fab-census.json'), JSON.stringify(staleReport), 'utf8')
+    if (staleAtMeasurementPath) {
+      // 读方的落点是**测量**路径（out/fab-census.last.json，gitignore），
+      // 不是入库证据。要模拟「量具没写出新测量、但磁盘上有旧文件」，
+      // 那份旧文件必须放在这里 —— 否则读方读不到任何东西，走的是「没有测量」分支。
+      writeFileSync(join(tmp, 'out', 'fab-census.last.json'), JSON.stringify(staleReport), 'utf8')
+    } else {
+      writeFileSync(join(tmp, 'out', '_probe', 'fab-census.json'), JSON.stringify(staleReport), 'utf8')
+    }
   }
   return tmp
 }
@@ -758,13 +765,17 @@ check('量具跑失败 + 磁盘有旧报告 → 不许拿旧报告当结果', ()
 // 以为自己有 999 个目录。
 //
 // 现在 `source` 只回答 Q1，`refreshed` 单独回答 Q2，两条都钉住。
-check('量具没写出新报告 + 本机无产物 → 报 0，快照数字单列，且不冒充本机数据', () => {
-  const tmp = fakeRoot('import sys\nsys.exit(0)\n', STALE)
+check('量具没写出新测量 + 本机无产物 → 报 0，旧测量数字单列，且不冒充本机数据', () => {
+  const tmp = fakeRoot('import sys\nsys.exit(0)\n', STALE, true)
   try {
-    const before = statSync(join(tmp, 'out', '_probe', 'fab-census.json')).mtimeMs
+    const measPath = join(tmp, 'out', 'fab-census.last.json')
+    const evPath = join(tmp, 'out', '_probe', 'fab-census.json')
+    const before = statSync(measPath).mtimeMs
     const j = censusAt(tmp)
-    const after = statSync(join(tmp, 'out', '_probe', 'fab-census.json')).mtimeMs
-    assert(before === after, '文件竟然被改了，这个用例前提不成立')
+    const after = statSync(measPath).mtimeMs
+    assert(before === after, '测量文件竟然被改了，这个用例前提不成立')
+    // 证据文件更不该被动 —— 它根本不该出现在这条路径上
+    assert(!existsSync(evPath), '夹具不该有证据文件：这条用例测的是「上一次测量」不是「发布的证据」')
     // Q1：headline 是本机的 0，不是旧报告里的 999。
     assert(j.source === 'live', `source=${j.source}，期望 live（0 个目录是当场数的）`)
     assert(j.dirs === 0, `dirs=${j.dirs} —— 把旧报告里的 999 当成「你有多少目录」报了出来`)
@@ -781,13 +792,13 @@ check('量具没写出新报告 + 本机无产物 → 报 0，快照数字单列
 
 // 本机**有**产物，但量具没写出新报告 —— 这时 headline 只能来自那份旧文件，
 // 必须标成 snapshot，也不能把时间戳写成「现在」。
-check('本机有产物但量具没写新报告 → 标 snapshot，at 用文件时间不冒充现在', () => {
-  const tmp = fakeRoot('import sys\nsys.exit(0)\n', STALE)
+check('本机有产物但量具没写新测量 → 标 snapshot，at 用文件时间不冒充现在', () => {
+  const tmp = fakeRoot('import sys\nsys.exit(0)\n', STALE, true)
   // 造一个真的产物目录：`out/<name>/_run.json` 就是 census 认的样本单位。
   mkdirSync(join(tmp, 'out', 'FAKE-20260101-000000'), { recursive: true })
   writeFileSync(join(tmp, 'out', 'FAKE-20260101-000000', '_run.json'), '{"ok":true}', 'utf8')
   try {
-    const before = statSync(join(tmp, 'out', '_probe', 'fab-census.json')).mtimeMs
+    const before = statSync(join(tmp, 'out', 'fab-census.last.json')).mtimeMs
     const j = censusAt(tmp)
     assert(j.source === 'snapshot', `source=${j.source}，期望 snapshot（headline 来自旧文件）`)
     assert(j.localDirs === 1, `localDirs=${j.localDirs}，期望 1`)
