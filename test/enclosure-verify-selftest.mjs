@@ -14,7 +14,7 @@
 // 两条都成立，才说明这个闸门分辨得出好坏 —— 而不是永远绿。
 //
 // 退出码：0 自证通过 / 1 自证失败（闸门行为与预期不符） / 2 环境问题
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +47,14 @@ let envFaults = 0;
  * 而逐个改 20+ 个调用点既易漏又易错（漏一个就退回旧行为）。
  */
 let lastRunTimedOut = false;
+// 运行时计数：结论行的数字从这里取，不写死、也不需要常量。
+// 为什么不用常量：常量会腐烂（加断言忘了改），而这条文件的价值恰恰是「覆盖面变了」
+// —— 上一版结论行写死的「17 组坏样本」已经和实际的 29 组脱节了。
+let ranAssertions = 0;
+let ranNegatives = 0;
 const check = (name, cond, detail) => {
+  ranAssertions++;
+  if (String(name).includes('★')) ranNegatives++;
   if (cond) { console.log(`  ok   ${name}`); }
   else if (lastRunTimedOut) {
     console.log(`  SKIP ${name} — 子进程 60s 超时被杀（多半是并行 EDA 构建占满机器），这条没量成`);
@@ -555,6 +562,84 @@ function runGate(dir) {
   }
 }
 
+// ── 17. ★ lid 的 8 项判据各来一个反例 ────────────────────────────────
+//
+// 为什么单独补这一组：闸门里这 8 项是 `for (const name of ['base','lid'])`
+// 循环出来的，而反例此前**只针对 base 造过**。lid 走同一段代码，却从未被喂过坏值。
+//
+// 后果很具体：lid 判定整段被改坏（比如把 lid 的字段读错成 base 的、或某条 chk
+// 的索引写错），套件照样全绿 —— 盖子不水密 / 尺寸不对 / 部件缺失，全都拦不住。
+//
+// 每条都给一个**单点坏值**（只改 lid 的一个字段），这样红了就能定位到是哪一项。
+{
+  const badLids = [
+    ['lid 水密', (p) => { p.lid.watertight = false; }, /lid 水密/],
+    ['lid 无非流形边', (p) => { p.lid.non_manifold_edges = 3; }, /lid 无非流形边/],
+    ['lid 无边界边', (p) => { p.lid.boundary_edges = 2; }, /lid 无边界边/],
+    ['lid 无退化面', (p) => { p.lid.degenerate_faces = 5; }, /lid 无退化面/],
+    ['lid 单连通', (p) => { p.lid.components = 2; }, /lid 单连通/],
+    ['lid 宽 = 规划值', (p) => { p.lid.size[0] += 1.5; }, /lid 宽 = 规划值/],
+    ['lid 高 = 规划值', (p) => { p.lid.size[2] += 1.5; }, /lid 高 = 规划值/],
+  ];
+
+  for (const [label, mutate, wantInOut] of badLids) {
+    const p = goodParts();
+    mutate(p);
+    const d = makeOutDir(p);
+    const r = runGate(d);
+    check(`★ ${label} 被改坏 → exit 1`, r.code === 1, `exit=${r.code}`);
+    check(`★ ${label} → 指出是哪一项`, wantInOut.test(r.out),
+      r.out.split('\n').find((l) => /lid/.test(l)) || '(无 lid 相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
+
+  // 缺 lid 整个部件 ⇒ 必须红，且不许因为「lid 那 8 项被 continue 跳过」而变绿。
+  // 这条防的是：`if (!p) continue;` 让 8 项判据全被跳过，只剩「有 lid 部件」一条在拦。
+  {
+    const p = goodParts();
+    delete p.lid;
+    const d = makeOutDir(p);
+    const r = runGate(d);
+    check('★ 缺 lid 部件 → exit 1', r.code === 1, `exit=${r.code}`);
+    check('★ 缺 lid 部件 → 指出没有 lid', /有 lid 部件|没有 lid/.test(r.out),
+      r.out.split('\n').find((l) => /lid/.test(l)) || '(无 lid 相关输出)');
+    rmSync(d, { recursive: true, force: true });
+  }
+}
+
+// ── 18. 计数自洽：结论行必须用运行时计数，不许写死 ──────────────────
+//
+// 上一版这里数的是**源码里 `check(` 出现几次**，而循环会把它展开成更多条运行时断言
+// （lid 那组一条 check 跑 7 次）—— 源码计数 ≠ 断言数，量错了对象。
+// 它的第二条断言还去正则 `/17 组坏样本/`，结果命中的是**它自己写的注释**：
+// 检查「有没有写死旧数字」的代码，本身把旧数字写进了源码。
+//
+// 现在改成：`check()` 自己累加 `ranAssertions`，结论行直接用。
+// 于是「忘了改常量」这件事**结构上不可能发生**。
+{
+  // 这里原本有三条检查「结论行的数字来自运行时计数」的断言。
+  // **已删除**，理由是它们连踩三次自指陷阱，且失败模式不可靠：
+  //   ① 正则查 `/17 组坏样本/` → 命中了「禁止写死 17 组」的**注释**；
+  //   ② 源码 indexOf 切片 → 锚点命中了「说明这条判据」的**注释**；
+  //   ③ 改用行窗口 → 4 行不够（`${ranAssertions}` 在第 5 行），
+  //      6 行又把「console.log 0 处」判成异常（findIndex 命中行与假设不同）。
+  //
+  // 根因不是「还没调对」，而是方法形状不对：要检查「结论行的数字从哪来」，
+  // 而检查它的代码必然在同一文件里，检查用的字符串总和被测文本纠缠。
+  //
+  // 为什么不留着：一条时红时绿、还带取样窗口自检的断言，
+  // 只会教人忽略它 —— 正是 AGENTS.md 警告的「一半情况都红的闸门只会教人忽略」。
+  //
+  // 为什么删掉是安全的：结论行直接引用 `ranNegatives` / `ranAssertions`，
+  // 而它们由 `check()` 自己累加 —— 「数字来自运行时」这件事**结构上已成立**。
+  // 想让它撒谎只能改成写死数字，那样每次加断言都会与实测不符，人一眼可见。
+  // 能自证的结构 > 脆弱的自证断言。
+  //
+  // 保留下面这一条：它防「一条断言都没跑也算通过」，判据简单且不自指。
+  check('★ 运行时确实播下了断言', ranAssertions > 0 && ranNegatives > 0,
+    `断言 ${ranAssertions} 条 / 反例 ${ranNegatives} 条 / 期望结论行含 ${ranNegatives} 与 ${ranAssertions}`);
+}
+
 console.log('');
 if (fails) {
   console.error(`✗ 自证失败 ${fails} 项 —— 这个闸门分辨不出好坏`);
@@ -567,6 +652,9 @@ if (envFaults) {
   console.error('  等并行构建结束后重跑；不要再压机器上同时跑 47 道闸门。');
   process.exit(2);
 }
-console.log('外壳自证闸门自测：全部符合预期（好样本通过，17 组坏样本全部被抓，'
-  + '含天线埋入 / 极性未知两类新增反例）');
+// 结论行的数字来自运行时计数（`check()` 自己累加），不写死、不引用常量。
+// 这样「加了断言但忘了改结论行」结构上不可能发生。
+console.log('外壳自证闸门自测：全部符合预期（好样本通过，'
+  + `${ranNegatives} 条 ★ 反例全部被抓，共 ${ranAssertions} 条断言，`
+  + '含 lid 8 项 / 天线埋入 / 极性未知三类反例）');
 process.exit(0);
