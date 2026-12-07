@@ -7656,7 +7656,35 @@ for (let round = 0; round < MAX_CLEAR_ROUNDS; round++) {
       const padKind = String(obs.padKind || obs.kind).toUpperCase();
       const [bx0, by0, bx1, by1] = obsBox;
 
-      const HALF = 3.25;              // 本走线线宽一半（上面已缩到 6.5mil）
+      // ★★ HALF 必须是**实际线宽的一半**，不能写死 3.25。
+      //
+      //   旧代码写 `const HALF = 3.25;  // 上面已缩到 6.5mil` —— 但「缩窄」分支是：
+      //     if (curW > 6.5 && thinHopeless) { log(...) }        ← 只记录，**不缩窄**
+      //     else if (curW > 6.5) { modify(...6.5); fixed++; continue }  ← 成功才 continue
+      //   所以走到这里时 curW 有两种情况：
+      //     (a) 6.5  ⇒ HALF=3.25 正确
+      //     (b) **10**（thinHopeless 跳过缩窄）⇒ 真实半宽是 5，不是 3.25
+      //
+      //   算术签名（needDist=5.98）：
+      //     错误：NEED = 5.98 + 3.25 + 1 = 10.23   ← 遥测里 clearanceCorridorNone.need 实测值
+      //     正确：NEED = 5.98 + 5    + 1 = 11.98
+      //     差 (10−6.5)/2 = 1.75
+      //   实测确证：315/315 条 curW=10 的 corridorNone 全部按 3.25 算过（100%）。
+      //
+      //   后果是**假安全**：NEED 偏小 ⇒ `dMid >= NEED` 更易通过 ⇒ 走廊被误判安全。
+      //   按 10.23 建走廊，10mil 线的边缘距障碍物只有 10.23−5 = 5.23 < 5.98 ⇒ 仍违规。
+      //   dogleg 分支（L7815 中段 / L7875 短腿）同样用 >= NEED，偏差相同。
+      const halfKnowable = Number.isFinite(curW) && curW > 0;
+      const HALF = halfKnowable ? curW / 2 : 3.25;
+      if (!halfKnowable) {
+        // 「按乐观值兜底」与「知道线宽是 6.5」是两件事，必须分开记账：
+        // 混在一起，离线统计就再也分不出哪些走廊是在「不知道线宽」下规划的。
+        log('clearanceHalfUnknown', {
+          line: trackId, net: String(tl.getState_Net?.() || ''),
+          curW: String(curW), halfUsed: HALF,
+          why: 'curW 不可读，HALF 退回 6.5/2=3.25 —— 按最细线乐观估计，可能低估净距',
+        });
+      }
       // 需求净距不能再写死 6：Track-Track 常是 6mil，而 Slot Region 实测要到 11.81mil
       // （errData.clearance=1.1811 → ×10）。写死会把"要求 11.8mil"的走廊放在只留
       // 10.25mil 的位置 —— 修完仍违规，下一轮换个方向再来一次，越修越多。

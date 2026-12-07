@@ -378,6 +378,11 @@ const GATES = [
   // 实测（分母 372 条去重违规点 / 61 个产物）：短路 186 = 50.0%，
   // 含至少一条短路的产物 48/61 = 78.7%。
   ['test/short-circuit-severity.mjs'],
+  // 净距规划的线宽：走廊/dogleg 的 NEED 必须用**实际线宽**的半宽。
+  // 旧代码写死 HALF=3.25（=6.5mil/2），但 thinHopeless 分支跳过了缩窄，
+  // 走线仍是 10/12mil ⇒ NEED 少算 1.75~2.75 mil ⇒ 走廊「通过检查」但实际仍违规（假安全）。
+  // 实测语料 410/411 = 99.8% 的配对都按旧值算过。
+  ['test/need-halfwidth.mjs'],
 ];
 
 const argv = process.argv.slice(2);
