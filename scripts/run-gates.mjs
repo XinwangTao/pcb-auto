@@ -339,6 +339,10 @@ const GATES = [
   // 但「布线器把某处报成 Slot Region 障碍」是当场行为，有坐标可核对。
   // 实测 Mic_V5 @1300x3700：有盒 0/52 次撞上、无盒 6/6 次撞上（坐标匹配声明盒子）。
   ['test/void-blocked-router.mjs'],
+  // DRC 叶子按类型分解：总叶子里含**恒定**成分（如 SMD Pad to Track 恒为 7），
+  // 它把处理组和对照组的下界都抬高，永远拉不开差距 —— 按总数判会得出「重叠」的错结论。
+  // 实测（Mic_V3/Mic_V5/Mic_V6a_V4）：波动成分归零率 3/3 组有盒更高，按总数只有 1/3 组能分开。
+  ['test/leaf-type-breakdown.mjs'],
 ];
 
 const argv = process.argv.slice(2);
