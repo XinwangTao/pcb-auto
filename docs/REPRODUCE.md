@@ -221,3 +221,30 @@ Windows 上的 CPython 里，`os.kill(pid, 0)` 不是「发信号 0」，它走 
 | 8 | `node cli/pcb.mjs fabcheck out\<新目录>` | 退出 **0** 才算能下单 |
 
 第 5 步会写盘一次：`census` 的 live 扫描会重写 `out/_probe/fab-census.json`，测试会在跑前存下、跑后原样写回，并断言字节完全相同。所以对外净变化为零。
+
+### 怎么验证「净空引脚自动修复」真的会触发
+
+这套修复只在 `mismatches > 0` 时跑，而该故障是**随机的**（实测同一份代码连跑四次：0/0/0/2）。
+靠等自然变红来验证，可能等好几轮都等不到 —— 于是「修好了」这句话永远没有证据。
+所以有一个**默认关闭**的自检钩子，把偶发故障确定性复现一次：
+
+```powershell
+# 夹具与真实设计逐字段相同，只多一个键：_repairSelfTest = "U4#8"
+pwsh -NoProfile -File .\run-all.ps1 -Design designs\_d14b-repair-selftest.json
+py -X utf8 -c "import json,io;L=json.load(io.open(r'out\<新目录>\_log.json',encoding='utf-8'))['entries'];print([e['v'] for e in L if e['s']=='netlistRepair'])"
+```
+
+期望：`netlistRepair` 里 `candidates ≥ 1`、`rewired` 等于 `candidates`、
+随后 `netlistRepairRecheck` 的 `after` 为 **0**、进程退出码 **0**。
+
+读的时候注意两点，否则会得出错误结论：
+- `candidates` **不等于 1** 是正常的 —— 除了注入的那一脚，还常有自然净空脚；
+  真正该看的是 `after == 0`。
+- 只有 `got === ""` 才修。`got` 是**别的网**（短路）**不修**（那是接错了，
+  自动改写会掩盖问题）。所以这个机制不覆盖 0.4pt 并网那类缺陷，见
+  [FAILURES #34](FAILURES.md)。
+
+决策部分的回归保护是 `node test/sch-pin-repair-gate.mjs`（已在 `npm test` 的清单里）：
+它把纯函数 `planPinRepair` 按花括号配对抽出来跑 22 条断言。
+改坏这段决策**必须**让它变红 —— 该闸门已用三个变异验证过会失败
+（短路当净空 / 无条件补标志 / 不校验网名）。
