@@ -1327,6 +1327,37 @@ foreach ($plan in $healPlans) {
         scope = 'diagnostic-only：调用异常' }
       Log ("    下单资格（诊断用）调用异常：" + $_.Exception.Message) 'DarkYellow'
     }
+    # ★★ 产物格式规范化必须在**这里**（失败分支的 continue 之前）执行，
+    #    不能放在「自述通过」之后。
+    #
+    #    实测（分母 = 有 _run.json + PnP.csv 的 269 个产物，2026-12-08T06:4x）：
+    #      ok=false  99 个，其中 97 个 PnP 是原始格式 = 98.0%
+    #      ok=true  170 个，其中 13 个原始格式       =  7.6%
+    #    差异不是抽样噪声，是控制流决定的：fix-artifacts 原来在 L1343，
+    #    而这里 continue 在 L1330 —— 失败轮次永远到不了。
+    #
+    #    后果不只是「反正失败了不该下单」：
+    #      · fabcheck 的 pnp.sep / pnp.encoding 警告其实是「规范化没跑」，
+    #        不是「产物真有缺陷」—— 一条读数承载两种含义会让人去修错的地方；
+    #      · 失败轮次的产物是唯一可得的诊断证据，看不懂就没法诊断
+    #        （Mic_V3 至今每轮 ok=false，正是靠它的产物查问题）。
+    #
+    #    规范化与「这轮算不算通过」无关，只决定产物以什么格式落盘。
+    #    fix-artifacts 幂等，成功分支再跑一次也无害。
+    $script:LastFmtBad = $false
+    try {
+      $fxRaw0 = (& $nodeVerify (Join-Path $Root 'scripts\fix-artifacts.js') $OutDir 2>&1 | Out-String)
+      $fxCode0 = $LASTEXITCODE
+      ($fxRaw0 -split "`n" | Where-Object { $_ -match '\[修正\]' }) | ForEach-Object { Log ("    格式：" + $_.Trim()) 'DarkGray' }
+      if ($fxCode0 -ne 0) {
+        $script:LastFmtBad = $true
+        Log ("[$($plan.tag)] 产物格式有问题（exit $fxCode0）") 'DarkRed'
+        ($fxRaw0 -split "`n" | Where-Object { $_ -match '\[问题\]' } | Select-Object -First 6) | ForEach-Object { Log ("    " + $_.Trim()) 'DarkRed' }
+      }
+    } catch {
+      $script:LastFmtBad = $true
+      Log ("[$($plan.tag)] 产物规范化异常：" + $_.Exception.Message) 'DarkRed'
+    }
     continue
   }
 
@@ -1334,20 +1365,9 @@ foreach ($plan in $healPlans) {
   # 实测踩坑：板框 200x200 时流水线报 ok/DRC=0，但器件跨度 511x498 溢出板框、底层近乎零铜。
   # 只有产物级校验能发现这类"自述成功、实体失败"，所以让校验结果参与自愈判定。
   Log ("[$($plan.tag)] 流水线自述通过，开始独立校验") 'Green'
-  # 产物格式规范化（放在独立校验之前，让校验针对**最终要交出去的文件**）。
-  # 实测 EDA 自带导出有两处直接阻碍下单：
-  #   TestPoints.csv 其实是 xlsx（文件头 50 4B 03 04），名字骗人，CSV 解析器和打样厂上传都会崩；
-  #   PnP.csv 是 UTF-16LE + 制表符 + 坐标带 "mm" 后缀（21.935mm），贴片机解析不了。
-  # 这两项不是"设计对不对"的问题，而是"能不能拿去生产"的问题，必须修。
-  $fmtBad = $false
-  $fxRaw = (& $nodeVerify (Join-Path $Root 'scripts\fix-artifacts.js') $OutDir 2>&1 | Out-String)
-  $fxCode = $LASTEXITCODE
-  ($fxRaw -split "`n" | Where-Object { $_ -match '\[修正\]' }) | ForEach-Object { Log ("    " + $_.Trim()) 'DarkGray' }
-  if ($fxCode -ne 0) {
-    $fmtBad = $true
-    Log ("[$($plan.tag)] 产物格式有问题（exit $fxCode）") 'Red'
-    ($fxRaw -split "`n" | Where-Object { $_ -match '\[问题\]' } | Select-Object -First 8) | ForEach-Object { Log ("    " + $_.Trim()) 'DarkRed' }
-  }
+  # 【规范化已在上面（失败分支之前）执行过】这里只读它的结果，不再重复调用。
+  # 原因见那段代码的注释：把规范化放在这里会让失败轮次的产物永远不被规范化。
+  $fmtBad = $script:LastFmtBad
 
   $vfRaw = (& $nodeVerify (Join-Path $Root 'scripts\verify-artifacts.js') $OutDir $verifyDesignPath 2>&1 | Out-String)
   $vfCode = $LASTEXITCODE
