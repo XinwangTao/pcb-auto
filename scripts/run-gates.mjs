@@ -150,7 +150,8 @@ const GATES = [
   // 同时驱动 EDA。这条只在进程层面成立才有意义。
   // 同时验证崩溃接管（强杀持锁者 → 能接管且留痕 took_over_from）
   // 与「活锁存在时第二个必须明确失败」。带 --selftest-red 自证会红。
-  ['test/eda-lock-singleton-gate.mjs'],
+  ['test/eda-lock-singleton-gate.mjs'],
+
   // 普查不许覆盖「已发布的证据快照」。
   //
   // `out/_probe/fab-census.json` 是入库文件：随仓库发布的冻结测量，也是
@@ -309,6 +310,11 @@ const GATES = [
   // 贴上边的设计会被算出 -608 mil 判成「埋入」——一个假失败（实测 esp32-usbc-esd）。
   // 这条闸门不看代码，只从遥测记录的数字按贴边方向独立重算，看能不能自洽。
   ['test/antenna-overhang-consistency.mjs'],
+  // 孤儿产物：设计文件已不存在的产物，不许算进「失败」的分母。
+  // 实测 2026-12-07T19:16:39Z：out/ 有设计名的产物 288 个，其中 27 个是孤儿
+  // （涉及 18 个已不存在的设计名，含 3 个测试产物）—— 它们的失败**不可修**，
+  // 混进分母会让通过率永远有一个够不到的天花板，而读的人不知道。
+  ['test/orphan-artifacts.mjs'],
 ];
 
 const argv = process.argv.slice(2);
@@ -348,7 +354,8 @@ const GATE_WATCH = {
   // 它们的输入就是那个模块。刻意**不**监视仓库根 .pipeline.lock：
   // 别的会话正常持锁会让它们被误判成「输入变没量成」，而它们根本不碰那把锁。
   'test/eda-lock-format-gate.mjs': ['core/eda-lock.mjs'],
-  'test/eda-lock-singleton-gate.mjs': ['core/eda-lock.mjs'],
+  'test/eda-lock-singleton-gate.mjs': ['core/eda-lock.mjs'],
+
 };
 
 function watchedFor(gatePath) {

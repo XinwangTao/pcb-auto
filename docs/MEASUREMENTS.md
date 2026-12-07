@@ -20,7 +20,7 @@
 | 阻断实例分类 | `drc.leaves.open` 62 · `gerber.coord.outside` 38 · `file.missing` 18 · `pnp.outside` 8 · `drill.outside` 6 · `netlist.parse` 3 · `gerber.copper.thin` 3 · `antenna.keepout.copper` 2 · `gerber.layer.missing` 1 · `antenna.keepout.unmeasured` 1 · `gerber.copper.empty` 1 · `bom.empty` 1 · `gerber.mask.top.empty` 1 · `gerber.silk.top.empty` 1 | 实例数（一个目录可有多条；合计 146 > 63 个目录，同一目录可有多条阻断） | 180 s | 2026-12-07T18:50:05+08:00（产出这组数的是本版提交里的 `fabcheck` 脚本，sha12 `FA5D001397BD`） | 快照的 `blocker_ids` |
 | `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-07T09:53:49.208Z | `node cli/pcb.mjs fabcheck examples/d1` |
 | `doctor` | 退出 0 · 8 通过 / 2 提醒 / 0 阻塞（**前提：仓库根已 `npm install`**；干净 clone 里会多一条 acorn/eslint-scope 缺失，正确地报成阻塞，退出 1） | 10 项前置检查 | 不设窗口 | 2026-12-07T09:51:55.173Z | `node cli/pcb.mjs doctor` |
-| `npm test` 串起来的闸门数 | 76 | `scripts/run-gates.mjs` 的 `GATES` 清单 | 不设窗口 | 2026-12-08（读源码 + 全跑） | 见下面「闸门数口径」 |
+| `npm test` 串起来的闸门数 | 77 | `scripts/run-gates.mjs` 的 `GATES` 清单 | 不设窗口 | 2026-12-08（读源码 + 全跑） | 见下面「闸门数口径」 |
 | CLI 契约测试 | 25 项全过 | 25 个 `check()` | 不设窗口 | 2026-12-07T17:52:28+08:00 | `node test/cli-contract.mjs` |
 | 插件装载测试 | 10 项全过 | 10 项 | 不设窗口 | 2026-12-07T17:52:40+08:00 | `node test/plugin-harness.mjs` |
 | `fabcheck` 判据突变测试 | 16 / 16 命中 · 覆盖 15 / 72 = 20.8 % | 16 个突变 / 72 个注册判据 | 不设窗口 | 2026-12-07T17:53:13+08:00 | `node test/mutants.mjs` |
@@ -36,7 +36,7 @@
 
 **读这行 as-of 的口径**：`census` 的 `measured_at` 是**扫描开始**的时刻（量具在扫描开头打戳），
 不是命令返回的时刻。同一份快照被 `node cli/pcb.mjs census` 或 `verify-delivery.ps1`（它内部也会跑一次
-`out/_probe/fab-census.py`，加 `-SkipCensus` 才跳过）任意一次运行时**重写**。所以「复算：读快照」这句话，
+`out/_probe/fab-census.py`；`verify-delivery.ps1` 只在带 `-WriteCensus` 时写本次测量，且写的是 `out/fab-census.last.json`，**不碰**入库证据）任意一次运行时**重写**。所以「复算：读快照」这句话，
 必须同时说清**哪一版快照** —— 本页锚的就是上面那行 as-of 的那一版。
 
 **闸门数口径**：v1.4.0 起 `package.json` 的 `scripts.test` 只有一条命令（`node scripts/run-gates.mjs`），
