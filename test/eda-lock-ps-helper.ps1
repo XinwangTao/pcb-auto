@@ -14,6 +14,7 @@ $helper = Join-Path $repo 'scripts' 'eda-lock.ps1'
 if (-not (Test-Path $helper)) { Write-Output 'MISSING scripts/eda-lock.ps1'; exit 2 }
 
 $fails = 0
+$skipped = 0
 function Ok($n) { Write-Output "  ok   $n" }
 function Bad($n, $d) { Write-Output "  FAIL $n -- $d"; $script:fails++ }
 function Assert($n, $cond, $d) { if ($cond) { Ok $n } else { Bad $n $d } }
@@ -143,17 +144,42 @@ finally {
   try { Get-Job | Remove-Job -Force -ErrorAction SilentlyContinue } catch { }
   [Environment]::SetEnvironmentVariable('PCB_AUTO_EDA_LOCK_TOKEN', $null)
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
-  # 断言：真实仓库的锁没被这个测试动过
+  # ── 断言：**本测试**没有写真实仓库的 .pipeline.lock ──────────────
+  #
+  # 原来判据是「内容有没有变」。那是错的：别的会话正常取锁/放锁也会让它变。
+  # 实测（2026-12-08T05:5x）并行会话持锁跑 run-all 时，这条恒红 —— 而本测试
+  # 全程只操作 $tmp 下的锁，从未碰过真实那把。
+  #
+  # 恒红的断言和恒绿的断言一样有害：它会把一个必须守的性质（测试不许污染真实锁）
+  # 淹进噪声，最后被当成已知抖动忽略。
+  #
+  # 正确判据是「这次变化是不是**本测试**造成的」。可判的证据只有 pid 归属：
+  #   未变                        ⇒ PASS
+  #   变了，新 pid 是别的活进程    ⇒ SKIP（环境在动，判不了 —— 不算通过）
+  #   变了，新 pid 不是别的活进程  ⇒ FAIL（这才是本测试污染了真实锁）
   $realLockAfter = if (Test-Path $realLock) { (Get-Content $realLock -Raw) } else { '' }
-  if ($realLockAfter -ne $realLockBefore) {
-    Write-Output '  FAIL ★ 测试动了真实仓库的 .pipeline.lock（必须只操作临时锁）'
-    $script:fails++
-  } else {
+  if ($realLockAfter -eq $realLockBefore) {
     Write-Output '  ok   ★ 测试没有动真实仓库的 .pipeline.lock'
+  } else {
+    # 变化了 —— 看那个新持有者是不是「别的活进程」
+    $afterPid = 0
+    if ($realLockAfter -match '(?m)^pid=(\d+)') { $afterPid = [int]$Matches[1] }
+    $isOtherLive = $false
+    if ($afterPid -gt 0 -and $afterPid -ne $PID) {
+      try { $null = Get-Process -Id $afterPid -ErrorAction Stop; $isOtherLive = $true } catch { $isOtherLive = $false }
+    }
+    if ($isOtherLive) {
+      Write-Output "  SKIP ★ 真实锁在测试期间被**别的会话**换过（pid=$afterPid）—— 环境在动，这条没量成，不算通过"
+      $script:skipped++
+    } else {
+      Write-Output "  FAIL ★ 测试动了真实仓库的 .pipeline.lock（新 pid=$afterPid 不是别的活进程）—— 必须只操作临时锁"
+      $script:fails++
+    }
   }
 }
 
 Write-Output ''
+if ($skipped -gt 0) { Write-Output ("  另有 " + $skipped + " 条因为环境在动没量成（SKIP，不算通过）") }
 if ($fails -gt 0) {
   Write-Output ("✗ 行为验证失败 " + $fails + " 项 —— 13 个入口用它会以为在锁内、实际没有")
   exit 1
