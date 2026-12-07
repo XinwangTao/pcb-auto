@@ -26,6 +26,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { moduleGeom } from './enclosure.mjs';
 import { readPnp } from './pnp-io.mjs';
+import { netsFromConnections, mstByNet, compareMst } from './place-mst.mjs';
 
 const MM_PER_MIL = 0.0254;
 const toMil = (mm) => Math.round(mm / MM_PER_MIL);
@@ -138,6 +139,25 @@ function main() {
       + unknown.map((u) => `${u.des}(${u.footprint})`).join(' '));
   }
 
+  // ── 布线代价的基线 ────────────────────────────────────────────────
+  //
+  // 挪模组会改变布线难度，而本工具此前只报「位移了多少 mm」，完全不报布线代价 ——
+  // 「天线修好了」这句话里藏着一个没被量过的副作用。
+  //
+  // 口径与 core/place-audit.mjs 一致（每网器件中心 MST、排除电源/地网），
+  // 并且已被证明**精确复现** place-audit 的读数：三个真实产物
+  // （238.686 / 202.599 / 205.255 mm）逐个差 0.0000 mm。
+  // 见 out/_probe/verify-mst-reproduce.mjs。
+  //
+  // ⚠ 这是代理，不是布线长度，也**不能预测 DRC 成败**。
+  //   实测反例：交叉数 2 的那块板 DRC 0 违规（可下单），交叉数 2 的另一块 DRC 4 违规。
+  const nets = netsFromConnections(D.connections || []);
+  const posBefore = new Map(pnp.map((p) => [p.des, { x: p.x, y: p.y }]));
+  const fanout = Math.max(8, Math.ceil(0.3 * pnp.length));
+  const mstBefore = mstByNet({ nets, pos: posBefore, fanoutAtLeast: fanout });
+  console.log(`  MST 基线 ${mstBefore.total.toFixed(2)}mm（${mstBefore.netsAnalyzed} 个可分析信号网，`
+    + `排除 ${mstBefore.excluded.join(',')}；口径同 place-audit）`);
+
   // 四个墙各算一次，选「挡路件最少、位移最小」的
   const cands = SIDES.map((def) => {
     const rot = ROT_FOR_SIDE[def.side];
@@ -156,12 +176,20 @@ function main() {
     const inBoard = p.r.x0 >= lim.x0 && p.r.x1 <= lim.x1 && p.r.y0 >= lim.y0 && p.r.y1 <= lim.y1;
     const hits = others.filter((o) => overlap(p.r, o.r));
     const shift = Math.hypot(p.nx - mod.x, p.ny - mod.y);
-    return { ...p, inBoard, hits, shift };
+
+    // 只挪模组、其余不动时的 MST（挡路件先不计，用于候选之间横向比较）
+    const posCand = new Map(posBefore);
+    posCand.set(mod.des, { x: p.nx, y: p.ny });
+    const mstCand = mstByNet({ nets, pos: posCand, fanoutAtLeast: fanout });
+    const cost = compareMst(mstBefore.total, mstCand.total);
+
+    return { ...p, inBoard, hits, shift, mstCand: mstCand.total, cost };
   });
   for (const c of cands) {
     console.log(`    rot=${String(c.rot).padEnd(3)} 天线朝 ${c.side.padEnd(2)} → (${c.nx.toFixed(3)}, ${c.ny.toFixed(3)}) `
       + `本体 x[${c.r.x0.toFixed(1)},${c.r.x1.toFixed(1)}] y[${c.r.y0.toFixed(1)},${c.r.y1.toFixed(1)}] `
       + `板内=${c.inBoard ? 'Y' : 'N'} 位移 ${c.shift.toFixed(2)}mm `
+      + `MST ${c.mstCand.toFixed(2)}(${c.cost.deltaPct >= 0 ? '+' : ''}${c.cost.deltaPct}%) `
       + (c.hits.length ? `撞 ${c.hits.map((h) => h.des).join(',')}` : '无碰撞'));
   }
   cands.sort((a, b) => (a.hits.length - b.hits.length) || (a.shift - b.shift));

@@ -126,6 +126,11 @@ const GATES = [
   // **有外壳产物**的目录上跑，于是「还没 build 的新设计」它一个字都不说。
   // 实测 2026-12-07T21:53+08:00：18 个带模组设计里 9 个没有 _placement。
   ['test/antenna-coverage.mjs'],
+  // 布线难度代理量具（scripts/place-mst.mjs）。antenna-placement 现在用它报
+  // 「这次挪动让布线变难了多少」，那个数是**决策依据** —— 量具错了结论就错，
+  // 而错的量具不报错，只给出一个看起来合理的数字。
+  // 含实测复现层：能精确复现 core/place-audit.mjs 的 mstLengthMm（差 0.0000mm）。
+  ['test/place-mst.test.mjs'],
 ];
 
 const argv = process.argv.slice(2);
