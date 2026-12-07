@@ -133,6 +133,21 @@ function human(opName, r) {
       return `${r.ok ? 'PASS' : 'FAIL'}  ${r.designName || '?'}  ${r.elapsedSec ?? '?'}s` +
         `\n  DRC ${r.drcPassed ? '通过' : '未通过'}（${r.drcViolations} 条）  导出 ${r.exportsOk}/${r.exportsTotal}` +
         `\n  → ${r.runDir || '(未找到产物目录)'}` + (r.ok ? '' : `\n\n${r.detail || ''}`)
+    case 'build-board': {
+      // 阶段表是这个 op 的主要信息：哪个阶段红了比「整体 FAIL」有用得多。
+      const st = Array.isArray(r.stages) ? r.stages : null
+      const failed = Array.isArray(r.failedStages) ? r.failedStages : []
+      return `${r.ok ? 'PASS' : 'FAIL'}  ${r.designName || '?'}  ${r.elapsedSec ?? '?'}s` +
+        (st
+          ? `\n  阶段 ${st.filter((s) => s.ok).length}/${st.length} 通过` +
+            (failed.length ? `（红：${failed.join(', ')}）` : '')
+          : `\n  ⚠ ${r.stagesNote || '阶段结果未知'}`) +
+        `\n  安装孔注入 ${r.mountingHolesInjected ? '是' : '否'}   外壳 ${r.enclosureBuilt ? '已出' : '未出'}` +
+        (r.fabcheck ? `\n  fabcheck 读数 ${JSON.stringify(r.fabcheck.readings)}（最差 ${r.fabcheck.worst}，` +
+          '以退出码为权威）' : '') +
+        `\n  → ${r.runDir || '(未找到产物目录)'}` +
+        (r.ok ? '' : `\n\n${r.detail || ''}`)
+    }
     case 'fabcheck':
       return r.orderable
         ? `可下单  ${r.dir}（0 阻断 / ${r.warn ?? r.warningCount} 警告）`

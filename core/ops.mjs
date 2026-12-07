@@ -568,6 +568,132 @@ export async function build(args, opt = {}) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 操作 2b：完整构建链（流水线 → 安装孔 → 外壳 → 外壳闸门）
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * `build` 只跑 stage 1（pipeline3.js）。这**不是**一份完整交付物：
+ * 没有 3.2mm NPTH 安装孔，也没有 3D 外壳。
+ *
+ * 实测证据（2026-12-07，同日同机）：
+ *   走 `build`      → NPTH 只有 0.6mm 孔，没有 `;Hole size (mounting) = 3.20000`，
+ *                     目录里没有 _mounting-holes.json / enclosure/
+ *   走 build-board  → NPTH 41 行，含 T02C3.20000 与 4 个 3.2mm 坐标
+ *
+ * 而 `enclosure.mjs` 是按「安装孔」规划螺柱的。于是 `build` 产出的目录拿去跑
+ * 外壳闸门，会红在「螺柱 4 个 / 钻孔 0 个」—— 一边说有孔、一边说没孔，
+ * 因为那个孔从来没被注入。
+ *
+ * 所以把完整链单独暴露成一个 op，而不是改 `build` 的语义：
+ * 已有调用方（批处理、CI、别的会话）依赖 `build` = 「只跑流水线」这件事，
+ * 悄悄让它多跑十几分钟并改写产物，是不可接受的破坏性变更。
+ *
+ * @param {{design: string, noEnclosure?: boolean, skipPipeline?: boolean, out?: string}} args
+ * @param {{signal?: AbortSignal, root?: string, timeoutMs?: number}} [opt]
+ */
+export async function buildBoard(args, opt = {}) {
+  const root = opt.root || ROOT
+  if (!args || typeof args.design !== 'string' || !args.design.trim()) {
+    return {
+      ...invocationError('BAD_ARGS', '必须给 design（设计 JSON 路径）', { arg: 'design' },
+        '传一个设计 JSON 的路径，例如：pcb build-board designs/gen-sht30.json'),
+      runDir: '',
+      detail: '必须给 design（设计 JSON 路径）',
+    }
+  }
+  const design = resolve(root, args.design)
+  if (!existsSync(design)) {
+    return {
+      ...invocationError('MISSING_INPUT', `设计文件不存在：${design}`, { design, root },
+        '先跑 pcb idea-to-design "<中文想法>" 生成设计 JSON，或检查路径拼写'),
+      runDir: '',
+      detail: `设计文件不存在：${design}`,
+    }
+  }
+
+  const queueT0 = Date.now()
+  let release
+  try {
+    release = await buildLimiter.acquire({ signal: opt.signal })
+  } catch {
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      runDir: '',
+      detail: '调用在等待并发构建名额时被取消 —— 没有拉起任何子进程（这是期望行为，不是失败）',
+      queueMs: Date.now() - queueT0,
+      concurrency: buildLimiter.stats(),
+    }
+  }
+  const queueMs = Date.now() - queueT0
+
+  const argv = [join(root, 'scripts', 'build-board.mjs'), design]
+  if (args.skipPipeline) argv.push('--skip-pipeline')
+  if (args.noEnclosure) argv.push('--no-enclosure')
+  if (typeof args.out === 'string' && args.out.trim()) argv.push('--out', resolve(root, args.out))
+
+  let r
+  try {
+    // 直接 spawn node（不用 pwsh）：build-board 自己是 node 脚本，
+    // 它内部再 `node cli...`/`pwsh run-all.ps1`。多套一层 pwsh 只会多一次
+    // 运行时加载，并且让退出码多一层转述。
+    r = await run(process.execPath, argv,
+      { cwd: root, signal: opt.signal, timeoutMs: opt.timeoutMs || DEFAULT_TIMEOUT })
+  } finally {
+    release()
+  }
+
+  const all = r.out + '\n' + r.err
+  let runDir = extractRunDir(all)
+  if (!runDir || !existsSync(runDir)) {
+    const m = all.match(/^产物:\s*(.+)$/m)
+    if (m && existsSync(m[1].trim())) runDir = m[1].trim()
+  }
+  if (!runDir || !existsSync(runDir)) {
+    const name = (all.match(/设计\s*:\s*(\S+)/) || [])[1]
+    runDir = name ? newestRunDir(root, name) : ''
+  }
+
+  // build-board 把每个阶段的 ok/detail 写进 build-report.json。
+  // 读不到就必须说读不到 —— 用「阶段全绿」冒充它是本仓库反复踩的坑。
+  const rep = runDir ? readJson(join(runDir, 'build-report.json')) : null
+  const stages = (rep && Array.isArray(rep.stages)) ? rep.stages : null
+  const failedStages = stages ? stages.filter((s) => !s.ok) : []
+  const fc = (rep && rep.fabcheck) || null
+
+  const notStarted = explainNotStarted(r, /* 这里用的不是 pwsh */ 'node')
+  const stopNote = r.timedOut
+    ? `构建超时（>${Math.round((opt.timeoutMs || DEFAULT_TIMEOUT) / 1000)}s），已杀整棵进程树`
+    : (r.aborted ? '调用被取消，已杀整棵进程树' : '')
+
+  return {
+    // ok 的意思是「全部阶段都成功」。不看任何自述字段。
+    ok: Boolean(stages && stages.length && failedStages.length === 0 && r.code === 0),
+    exitCode: (r.timedOut || r.aborted) ? 2 : (typeof r.code === 'number' ? r.code : 2),
+    at: now(),
+    runDir: runDir || '',
+    designName: (rep && rep.design) || '',
+    stages: stages || null,
+    stagesNote: stages ? '' : '读不到 build-report.json —— 阶段结果未知（未验证不等于通过）',
+    failedStages: failedStages.map((s) => s.name),
+    // fabcheck 的权威是**退出码**，不是 worst 字段。worst 只用来解释为什么最差。
+    fabcheck: fc ? { readings: fc.readings, worst: fc.worst, note: fc.note } : null,
+    // 是否真的做了安装孔与外壳：这两个目录/文件的存在是可观测的，不靠自述
+    mountingHolesInjected: runDir ? existsSync(join(runDir, '_mounting-holes.json')) : false,
+    enclosureBuilt: runDir ? existsSync(join(runDir, 'enclosure', 'proof.json')) : false,
+    elapsedSec: (rep && rep.elapsedSec != null) ? rep.elapsedSec : null,
+    queueMs,
+    timedOut: Boolean(r.timedOut),
+    aborted: Boolean(r.aborted),
+    concurrency: buildLimiter.stats(),
+    detail: [stopNote, notStarted || tail(all.trim(), 2000)].filter(Boolean).join('\n\n'),
+    logPath: runDir ? join(runDir, '_run.json') : '',
+    reportPath: runDir ? join(runDir, 'build-report.json') : '',
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 操作 3：静态评审（vendored kicad-happy；只读）
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1315,6 +1441,29 @@ export const OPS = {
         0: '流水线跑完且产物齐（_run.json.ok=true）—— 这仍**不是**可下单',
         1: '流水线跑完但有闸门没过（DRC / 导出）—— 这是结果，不是错误',
         2: '没能运行：缺 pwsh / 设计文件不存在 / 超时或取消',
+      },
+    },
+  },
+  'build-board': {
+    fn: buildBoard,
+    summary: '完整构建链：流水线 → 3.2mm 安装孔注入 → 3D 外壳 → 外壳自证闸门（比 build 多这两段）',
+    summaryEn: 'Full build chain: pipeline → mounting-hole injection → 3D enclosure → enclosure self-proof gate.',
+    example: 'node cli/pcb.mjs build-board designs/gen-sht30.json',
+    args: {
+      design: { type: 'string', required: true, description: '设计 JSON 路径（相对仓库根或绝对路径）' },
+      skipPipeline: { type: 'boolean', description: '跳过流水线，只对已有产物做安装孔+外壳（需要 --out 指向已有目录）' },
+      noEnclosure: { type: 'boolean', description: '只做到安装孔，不出外壳' },
+      out: { type: 'string', description: '配合 --skip-pipeline：已有产物目录' },
+    },
+    access: {
+      effect: 'spawn',
+      needsEda: true,
+      needs: ['node', 'pwsh', 'eda'],
+      idempotent: false,
+      exitCodes: {
+        0: '全部阶段成功（流水线 / fabcheck / 安装孔 / 外壳 / 外壳闸门）—— 仍**不是**「可下单」，那看 fabcheck 退出码',
+        1: '某阶段结论为否（DRC / fabcheck 阻断 / 外壳闸门红）—— 这是结果，不是错误',
+        2: '没能运行：缺 pwsh / 设计文件不存在 / 超时或取消 / fabcheck 自己返回 2（环境问题）',
       },
     },
   },

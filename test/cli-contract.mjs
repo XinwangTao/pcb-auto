@@ -126,7 +126,13 @@ const assertEnvelope = (r, code, label) => {
 }
 
 // 对外承诺的操作集合。**硬编码**，不从 core.OPS 推导（否则删掉一个操作也是绿的）。
-const CONTRACT_OPS = ['idea-to-design', 'build', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor']
+//
+// build-board 是 2026-12-07 新增的：`build` 只跑 pipeline3.js，产出的目录
+// 没有 3.2mm NPTH 安装孔、也没有 3D 外壳 —— 而 enclosure.mjs 按安装孔规划螺柱，
+// 于是拿 build 的产物跑外壳闸门会红在「螺柱 4 个 / 钻孔 0 个」。
+// 完整链（流水线 → 安装孔 → 外壳 → 外壳闸门）本来就存在于 scripts/build-board.mjs，
+// 只是没暴露成 op，所以主入口给的是半份交付物。
+const CONTRACT_OPS = ['idea-to-design', 'build', 'build-board', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor']
 const EFFECTS = ['read', 'write', 'spawn']
 
 // ── 1 · 操作目录：typed action 元数据 ────────────────────────────────
@@ -175,17 +181,26 @@ check('每个操作都有 effect / needsEda / needs / exitCodes / idempotent', (
 
 check('effect / needsEda / needs 与「会不会写盘、要不要 EDA」一致', () => {
   const by = Object.fromEntries(list().json.ops.map((o) => [o.name, o.access]))
-  // 只有 build 拉 EDA；只有 idea-to-design 写盘；其余只读。
+  // build 与 build-board 都拉 EDA（后者内部先跑同一条流水线）；
+  // 只有 idea-to-design 写盘；其余只读。
   assert(by.build.needsEda === true, 'build.needsEda 应该是 true')
   assert(by.build.effect === 'spawn', `build.effect 应该是 spawn，得到 ${by.build.effect}`)
+  // build-board 是 build 的超集：它必须先跑流水线（要 EDA），再注入安装孔、出外壳。
+  assert(by['build-board'].needsEda === true, 'build-board.needsEda 应该是 true（内部先跑 pipeline3.js）')
+  assert(by['build-board'].effect === 'spawn', `build-board.effect 应该是 spawn，得到 ${by['build-board'].effect}`)
   assert(by['idea-to-design'].effect === 'write', `idea-to-design.effect 应该是 write，得到 ${by['idea-to-design'].effect}`)
   for (const n of ['fabcheck', 'review', 'census', 'verify', 'doctor']) {
     assert(by[n].needsEda === false, `${n}.needsEda 应该是 false`)
     assert(by[n].effect === 'read', `${n}.effect 应该是 read，得到 ${by[n].effect}`)
   }
-  assert(by.build.needs.includes('eda'), 'build.needs 里应该有 eda')
+  // 声明了 eda 的必须真的会拉 EDA —— 这个集合是**硬编码**的，
+  // 新增一个会拉 EDA 的操作而不改这里，就是没把契约当回事。
+  const EDA_OPS = new Set(['build', 'build-board'])
+  for (const n of EDA_OPS) {
+    assert(by[n].needs.includes('eda'), `${n}.needs 里应该有 eda`)
+  }
   for (const n of CONTRACT_OPS) {
-    if (n !== 'build') assert(!by[n].needs.includes('eda'), `${n}.needs 不该有 eda`)
+    if (!EDA_OPS.has(n)) assert(!by[n].needs.includes('eda'), `${n}.needs 不该有 eda`)
   }
   assert(by.census.needs.includes('python'), 'census.needs 里应该有 python')
   // review 的 Python 是**版本敏感**依赖（>=3.10）：只写 'python' 会把「装了 3.9」读成可用。

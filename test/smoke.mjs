@@ -134,7 +134,12 @@ console.log('\n\x1b[1m4 · CLI 契约\x1b[0m')
 
 // 【别在这里记数】操作条数会随版本变（AGENTS.md「文件数别记：它会变」同一道理）。
 // 这里断言的是「集合至少覆盖这些名字」+「条数 = 契约清单的长度」，两个都从常量读。
-const SMOKE_OPS = ['idea-to-design', 'build', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor']
+//
+// build-board 与 build 是**两个不同的问题**，不是同一个的别名：
+//   build       = 只跑 pipeline3.js（快，但没有安装孔与外壳）
+//   build-board = 流水线 → 3.2mm NPTH 安装孔 → 3D 外壳 → 外壳自证闸门
+// 主入口若只有 build，交付物就是半份的（实测：NPTH 里没有 3.2mm 孔）。
+const SMOKE_OPS = ['idea-to-design', 'build', 'build-board', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor']
 
 check('pcb list 退出 0 且列出契约里的操作', () => {
   const r = run([join(ROOT, 'cli', 'pcb.mjs'), 'list'])
