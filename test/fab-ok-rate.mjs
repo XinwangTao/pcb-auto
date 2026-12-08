@@ -48,7 +48,7 @@
  *
  * 用法: node test/fab-ok-rate.mjs
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -188,6 +188,92 @@ if (existsSync(PUBLISHED)) {
   } catch { /* 发布证据坏了不影响本闸门 */ }
 }
 
+// ── ⑥ 三层口径（按产物 / 按设计 / 按代码新旧）────────────────────
+//   三个数字都成立、都要报 —— 它们回答三个不同问题。
+//   只报一个，就是「挑对自己有利的口径」。
+console.log('');
+console.log('  ⑥ 三层口径（同一个语料，三个不同问题）');
+
+const OUTD = join(ROOT, 'out');
+const PIPE = join(ROOT, 'scripts', 'pipeline3.js');
+let FIX_MS = null;
+try { FIX_MS = statSync(PIPE).mtimeMs; } catch { /* 取不到就不分层 */ }
+
+const byDesign = new Map();
+let artsWithRun = 0;
+for (const d of readdirSync(OUTD)) {
+  if (d.startsWith('_') || d === 'latest') continue;
+  const full = join(OUTD, d);
+  try { if (!statSync(full).isDirectory()) continue; } catch { continue; }
+  const rp = join(full, '_run.json');
+  if (!existsSync(rp)) continue;
+  let j;
+  try { j = JSON.parse(readFileSync(rp, 'utf8')); } catch { continue; }
+  artsWithRun++;
+  const des = String(j.designName || '').trim() || `(无 designName) ${d}`;
+  if (!byDesign.has(des)) byDesign.set(des, []);
+  const t = Date.parse(String(j.generatedAt || ''));
+  byDesign.get(des).push({ dir: d, at: Number.isFinite(t) ? t : 0, iso: String(j.generatedAt || '') });
+}
+
+// 用 census 的 fab_exit 判每个产物（不重跑 fabcheck）
+const fabById = new Map();
+for (const r of (rep.rows || [])) fabById.set(r.dir, r.fab_exit === 0);
+
+let dOk = 0, dBlocked = 0, dUnknown = 0;
+let blockedOld = 0, blockedNew = 0;
+const blockedList = [];
+for (const [des, list] of byDesign) {
+  const latest = list.slice().sort((a, b) => b.at - a.at)[0];
+  const ok = fabById.get(latest.dir);
+  if (ok === undefined) { dUnknown++; continue; }
+  if (ok) { dOk++; continue; }
+  dBlocked++;
+  // 这份最新产物是旧代码还是新代码构建的
+  const isOld = FIX_MS !== null && latest.at > 0 && latest.at < FIX_MS;
+  if (isOld) blockedOld++; else blockedNew++;
+  blockedList.push({ des, dir: latest.dir, isOld, iso: latest.iso });
+}
+const dJudged = dOk + dBlocked;
+
+// 过期快照：被阻断但同一设计有更新的可下单产物
+let superseded = 0;
+for (const [, list] of byDesign) {
+  const sorted = list.slice().sort((a, b) => b.at - a.at);
+  const latestOk = fabById.get(sorted[0].dir) === true;
+  if (!latestOk) continue;
+  for (const a of sorted.slice(1)) if (fabById.get(a.dir) === false) superseded++;
+}
+
+console.log(`       ① 按产物目录（census 口径，${n} 个）      : ${ok} = ${rate.toFixed(1)}% 可下单`
+  + `  ← 「历史上有多少份产物不能下单」`);
+if (dJudged > 0) {
+  const dRate = (100 * dOk) / dJudged;
+  console.log(`       ② 按设计取最新（${dJudged} 个设计）      : ${dOk} = ${dRate.toFixed(1)}% 可下单`
+    + `  ← 「现在有多少个设计不能做」`);
+  console.log(`          阻断设计 ${dBlocked} 个，其中：`);
+  console.log(`            用**旧代码**构建的（未用当前代码重跑）: ${blockedOld}`
+    + `  ← 「未测」，不是「已失败」`);
+  console.log(`            用**当前代码**构建且仍阻断            : ${blockedNew}`
+    + `  ← 这些才是真要修的`);
+  console.log('');
+  console.log(`       ⚠ 过期快照：${superseded} 个阻断产物已被同一设计的更新版本取代`);
+  console.log(`         —— 它们留在 out/ 里，会把口径①拉低 ${(dRate - rate).toFixed(1)} 个百分点`);
+  if (blockedList.length) {
+    console.log('');
+    console.log('       阻断设计明细:');
+    for (const b of blockedList.slice(0, 12)) {
+      console.log(`         ${b.isOld ? '[旧代码·未测]' : '[新代码·真阻断]'} ${b.des.slice(0, 40)}`);
+    }
+  }
+}
+
+// ⑥ 三层都必须在报告里出现，不许只报一个
+check('⑥ 三层口径都必须报出（按产物 / 按设计 / 按代码新旧）',
+  Number.isFinite(ok) && dJudged > 0 && (blockedOld + blockedNew) === dBlocked,
+  `产物 ${ok}/${n} · 设计 ${dOk}/${dJudged} · 阻断 ${blockedOld} 旧代码 + ${blockedNew} 新代码`
+  + (dJudged === 0 ? '（按设计的口径缺失 —— 只报对自己有利的？）' : ''));
+
 console.log('');
 console.log('  为什么这条闸门重要：');
 console.log('    没有这个数字，所有优化的价值都无法判断方向。');
@@ -198,6 +284,16 @@ if (fails) {
   console.error(`✗ ${fails} 项不过`);
   process.exit(1);
 }
-console.log(`FAB-OK-RATE=PASS  ${ok}/${n} = ${rate.toFixed(1)}% 可下单`
+// ★ 摘要行必须同时给三层口径。只给「按产物」会被读成
+//   「现在 70.7% 的设计不能做」—— 那是把历史失败快照当现状。
+//   只给「按设计」又会掩盖 out/ 里确实躺着 81 个不能下单的产物。
+//   两个都要给，并标明各回答什么问题。
+const summaryDesign = dJudged > 0
+  ? `；按设计取最新 ${dOk}/${dJudged} = ${((100 * dOk) / dJudged).toFixed(1)}%`
+    + `（阻断 ${dBlocked} 个设计：${blockedOld} 个是用旧代码构建的未重跑，`
+    + `${blockedNew} 个是当前代码下的真阻断）`
+  : '；按设计的口径缺失';
+console.log(`FAB-OK-RATE=PASS  按产物 ${ok}/${n} = ${rate.toFixed(1)}% 可下单`
+  + summaryDesign
   + `（settle ${settle}s，${measuredAt}）；危险方向分歧 0`);
 process.exit(0);
