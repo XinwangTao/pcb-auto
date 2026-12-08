@@ -125,6 +125,7 @@ check('apply() 能跑完（不需要任何配置）', () => {
 const CONTRACT_TOOLS = [
   'pcb_build',
   'pcb_build_board',
+  'pcb_board_verdict',
   'pcb_census',
   'pcb_doctor',
   'pcb_design_lint',

@@ -139,7 +139,7 @@ console.log('\n\x1b[1m4 · CLI 契约\x1b[0m')
 //   build       = 只跑 pipeline3.js（快，但没有安装孔与外壳）
 //   build-board = 流水线 → 3.2mm NPTH 安装孔 → 3D 外壳 → 外壳自证闸门
 // 主入口若只有 build，交付物就是半份的（实测：NPTH 里没有 3.2mm 孔）。
-const SMOKE_OPS = ['idea-to-design', 'build', 'build-board', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor', 'design-lint', 'resolve-parts']
+const SMOKE_OPS = ['idea-to-design', 'build', 'build-board', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor', 'design-lint', 'resolve-parts', 'board-verdict']
 
 check('pcb list 退出 0 且列出契约里的操作', () => {
   const r = run([join(ROOT, 'cli', 'pcb.mjs'), 'list'])

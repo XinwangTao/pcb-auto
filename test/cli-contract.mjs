@@ -132,7 +132,7 @@ const assertEnvelope = (r, code, label) => {
 // 于是拿 build 的产物跑外壳闸门会红在「螺柱 4 个 / 钻孔 0 个」。
 // 完整链（流水线 → 安装孔 → 外壳 → 外壳闸门）本来就存在于 scripts/build-board.mjs，
 // 只是没暴露成 op，所以主入口给的是半份交付物。
-const CONTRACT_OPS = ['idea-to-design', 'build', 'build-board', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor', 'design-lint', 'resolve-parts']
+const CONTRACT_OPS = ['idea-to-design', 'build', 'build-board', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor', 'design-lint', 'resolve-parts', 'board-verdict']
 const EFFECTS = ['read', 'write', 'spawn']
 
 // ── 1 · 操作目录：typed action 元数据 ────────────────────────────────

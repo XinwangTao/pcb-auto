@@ -43,6 +43,7 @@ protocol-level coverage for any MCP or shell client).
 | `census` | run `fabcheck` over every settled product directory | 0 |
 | `verify` | re-run all delivery consistency assertions | 0 / 1 |
 | `doctor` | read-only preflight: can this machine run pcb-auto right now (10 checks) | 0 ready / 1 a blocker exists / 2 could not test |
+| `board-verdict` | **board-level verdict**: aggregate all evidence for one board into an auditable six-state decision (optionally write an evidence pack with a SHA-256 manifest). Never upgrades abcheck; aggregates only downward. Rule A: an unimplemented required layer caps the verdict at `CONDITIONAL` — pcb-auto has no electrical simulation / derating / creepage, so **no board can currently reach VERIFIED** | 0 no hard defect (CONDITIONAL/VERIFIED) / 1 verdict is no / 2 could not test |
 | `resolve-parts` | resolve pin tables for arbitrary LCSC part numbers via EDA, writing them into the `designs/_catalog.auto.json` overlay — this is how a part outside the curated catalogue gets its pins verified | 0 resolved / 1 not found or no pins / 2 could not test |
 | `design-lint` | **pre-build** check of any design JSON (ms): schema, designators, pin names, net closure, pin-table availability. `build` runs it before spawning, so a bad design costs 0 ms instead of 2–20 min | 0 buildable / 1 problems found (incl. unverified pins) / 2 could not test |
 

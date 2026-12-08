@@ -222,6 +222,27 @@ const GATES = [
   // （OPS 表 ∪ 维护性子命令，且后者要**真的执行一次**验证，不能凭名单放过）；
   // ② 说「未验证」的地方必须给出可执行下一步；③ 反向证明扫描逻辑能认出假命令。
   ['test/remediation-command-gate.mjs'],
+  // 板级放行结论闸门。
+  //
+  // 守的是六条不变式，每一条单独删掉都**不会**让任何程序报错，只会让结论悄悄变好：
+  //   ① 六态优先级顺序（BLOCKED 压过 HOLD_FOR_HUMAN_ECO）
+  //   ② **只能降级、永不升级**（穷举 72 种证据组合 + 加法顺序无关）—— 这是与
+  //      「fabcheck 是唯一可下单权威」共存的前提
+  //   ③ 规则 A：必需层未执行 ⇒ 最高 CONDITIONAL。**pcb-auto 至今没有电气仿真/降额/
+  //      爬电/板级自证**，这条让它在结论上不可见地消失变得不可能
+  //   ④ 失败闭合：没显式说 fabcheck 可下单 ⇒ 当不可下单
+  //   ⑤ 自证未产出（击杀率 null/NaN）⇒ UNVERIFIED_CHECKER，不是通过
+  //   ⑥ 四通道不合并：reasons 只装确定性阻断原因；模型意见不能升成也不能推翻 BLOCKED
+  // 另钉住证据包：原子写（失败不留半成品）/ 拒绝覆盖 / 篡改与多加文件都能被发现 / 证书写明未覆盖范围。
+  // 带 --selftest-red 自证会红。
+  ['test/board-verdict-gate.mjs'],
+  // 检查器变异击杀率。
+  //
+  // 比 --selftest-red 更强：后者只证明「某一条判据没写死」，前者回答「N 个已知缺陷里抓到几个」。
+  // 每个变异必须声明「应当被哪条判据抓到」——退 1 但理由不符记为「理由不符」（比漏杀更隐蔽，
+  // 因为它看起来杀掉了，而真正该抓它的那条判据可能已经坏了）。
+  // 下限硬编码、无关闭开关；另断言语料条数下限（否则「100% 击杀」可能来自一条语料）。
+  ['test/mutation-kill-gate.mjs'],
   // fabcheck-matrix-decide 是纯函数单测（毫秒级、不碰 out/），先跑它：
   // 退出码语义（0/1/2 三态）错了的话，下面那张矩阵的结论根本不可信。
   ['test/fabcheck-matrix-decide.mjs'],
@@ -488,6 +509,8 @@ const GATE_WATCH = {
   'test/pin-derive-gate.mjs': ['scripts/pin-derive.js', 'scripts/audit-design.js', 'designs/_catalog.json'],
   'test/design-lint-gate.mjs': ['scripts/design-lint.js', 'scripts/pin-derive.js', 'designs/_catalog.json', 'core/ops.mjs'],
   'test/remediation-command-gate.mjs': ['core/ops.mjs', 'cli/pcb.mjs', 'scripts/design-lint.js', 'scripts/audit-design.js'],
+  'test/board-verdict-gate.mjs': ['core/board-verdict.mjs', 'core/board-layers.mjs', 'core/evidence-pack.mjs'],
+  'test/mutation-kill-gate.mjs': ['scripts/design-lint.js', 'scripts/pin-derive.js', 'designs/_catalog.json'],
 };
 
 function watchedFor(gatePath) {

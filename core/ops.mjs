@@ -1545,6 +1545,206 @@ export async function designLint(args = {}, opt = {}) {
 }
 
 /**
+ * 板级放行结论：把一块板的所有证据汇总成一个**可审计的**裁定，并可选写出证据包。
+ *
+ * ── 它回答的问题和 fabcheck 不同 ──────────────────────────────────
+ *
+ *   · `fabcheck` 回答「这批制造文件能不能直接下单」——那是**唯一权威**。
+ *   · 本 op 回答「关于这块板，我们到底敢声称什么」——它把 fabcheck 的结论当作
+ *     **必须满足的下界**吃进来，**只能降级、永不升级**（见 board-verdict.mjs）。
+ *
+ * 所以两者不是竞争关系。本 op 存在的价值是让「我们没做过电气仿真 / 降额 / 爬电」
+ * 这件事在结论上**不可见地消失**变得不可能 —— 那些层进 notRun ⇒ 最高只能 CONDITIONAL。
+ *
+ * ── 证据来源 ──────────────────────────────────────────────────────
+ *
+ *   fabcheck 退出码（必需）、run 目录里的 _run.json / _gates.independent.json、
+ *   变异击杀率（测试闸门自身自证，见 test/mutation-kill-gate.mjs）、
+ *   环境前置（doctor）。
+ *
+ * @param {{board?: string, pack?: string, inputs?: string[]}} args
+ * @param {{signal?: AbortSignal, root?: string, timeoutMs?: number}} [opt]
+ */
+export async function boardVerdict(args = {}, opt = {}) {
+  const root = opt.root || ROOT
+  const board = args && args.board ? String(args.board) : ''
+  if (!board) {
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      detail: '必须给 board（一块板的产物目录，例如 out/AI_xxx-20261206-122419）',
+    }
+  }
+  const dir = resolve(root, board)
+  if (!existsSync(dir)) {
+    return { ok: false, exitCode: 2, at: now(), detail: `目录不存在：${dir}` }
+  }
+
+  const { arbitrate, VERDICT } = await import('./board-verdict.mjs')
+  const { requiredNotRun, optionalNotRun } = await import('./board-layers.mjs')
+
+  const blockers = []
+  const envErrors = []
+  const layerErrors = []
+  const conditionals = []
+  const inputs = []
+
+  // ── ① fabcheck：唯一权威的可下单性，作为下界 ─────────────────
+  let fabOrderable = false
+  try {
+    const r = await run(nodeBin(), [join(root, 'cli', 'pcb.mjs'), 'fabcheck', dir], {
+      cwd: root, signal: opt.signal, timeoutMs: opt.timeoutMs || 600000,
+    })
+    const txt = String(r.out || '').replace(/^\uFEFF/, '').trim()
+    let j = null
+    try { j = JSON.parse(txt) } catch { /* 下面按失败闭合处理 */ }
+    if (!j) {
+      // fabcheck 输出不是 JSON ⇒ 这是「没量成」，不是「不可下单」
+      layerErrors.push(`fabcheck 输出不是 JSON（没量成）：${txt.slice(0, 160) || '(空)'}`)
+    } else {
+      fabOrderable = j.orderable === true && j.exitCode === 0
+      if (!fabOrderable) {
+        const list = Array.isArray(j.blockers) ? j.blockers : []
+        for (const b of list.slice(0, 20)) blockers.push(`[fabcheck] ${typeof b === 'string' ? b : JSON.stringify(b)}`)
+        if (!list.length) blockers.push(`[fabcheck] 退出码 ${j.exitCode} 但未给出阻断原因（本身就是一个缺陷）`)
+        conditionals.push(`[fabcheck] 警告 ${j.warningCount ?? '?'} 条`)
+      }
+    }
+  } catch (e) {
+    envErrors.push(`跑不动 fabcheck（环境问题）：${(e && e.message) || e}`)
+  }
+
+  // ── ② run 目录里的证据（只读，不改）─────────────────────────
+  const runJson = join(dir, '_run.json')
+  if (existsSync(runJson)) {
+    inputs.push({ path: runJson })
+    try {
+      const j = JSON.parse(readFileSync(runJson, 'utf8').replace(/^\uFEFF/, ''))
+      /*
+       * **不要把 _run.json.ok 当成可下单性**（AGENTS.md §三条不许）。
+       * 它只回答「流水线自己跑完了没有」。这里仅作为「有没有跑完」的记录进灰区。
+       */
+      conditionals.push(`[_run.json] 流水线自述 ok=${j.ok}（回答的是「跑完了吗」，不是「能下单吗」）`)
+      if (j.gates && typeof j.gates === 'object') {
+        const keys = Object.keys(j.gates)
+        if (keys.length) conditionals.push(`[_run.json] 流水线自报 ${keys.length} 组闸门结果（未独立复核）`)
+      }
+    } catch (e) {
+      layerErrors.push(`_run.json 读不了：${(e && e.message) || e}`)
+    }
+  } else {
+    conditionals.push('没有 _run.json —— 这个目录可能不是一次完整流水线的产物')
+  }
+
+  // ── ③ 变异击杀率：检查器有没有能力发现问题 ──────────────────
+  /*
+   * 这是 BoardProof L6 的思路在 pcb-auto 的落点：**先证明检查器会抓**，再说它通过了。
+   * 没有这个数，一个对所有输入都返回 PASS 的检查器与一个真的检查器无法区分。
+   *
+   * 注意区分两种自证：
+   *   · 这里拿到的是 `test/mutation-kill-gate.mjs` 对 **design-lint** 的击杀率
+   *   · 它是**闸门自身**的敏感度，不是「这块板的检查」的敏感度
+   * 板级的变异自证（L6）仍未实现 ⇒ 在 board-layers.mjs 里如实记为 required=false→true？
+   * 现在按 required:true 计（未实现 ⇒ 进 notRun），因为把闸门自证当成板级自证是偷换。
+   */
+  let killRate = null
+  try {
+    const r = await run(nodeBin(), [join(root, 'test', 'mutation-kill-gate.mjs')], {
+      cwd: root, signal: opt.signal, timeoutMs: opt.timeoutMs || 300000,
+    })
+    const txt = String(r.out || '') + String(r.err || '')
+    const m = /击杀率\s+(\d+)\/(\d+)/.exec(txt)
+    if (m) killRate = Number(m[1]) / Number(m[2])
+    inputs.push({ path: join(root, 'test', 'mutation-kill-gate.mjs') })
+  } catch {
+    // 杀手闸门自己跑不起来：killRate 保持 null ⇒ 按「自证未产出」处理（不许当通过）
+    layerErrors.push('变异击杀闸门未能运行 —— 检查器敏感度未知，按自证未达标记')
+  }
+  conditionals.push(
+    `[自证范围] 击杀率 ${killRate === null ? '未产出' : killRate.toFixed(3)} 是**闸门对 design-lint** 的敏感度，`
+    + '不是「这块板的检查」的敏感度。板级变异自证（L6）尚未实现。',
+  )
+
+  // ── ④ 必需但未实现 / 非必需未执行 ───────────────────────────
+  const notRun = [...requiredNotRun(), ...optionalNotRun()]
+
+  // ── ⑤ 裁定 ─────────────────────────────────────────────────
+  const decision = arbitrate({
+    envErrors,
+    // 要求自证：击杀率必须真的产出且过线。这是「先证明会抓」的顺序。
+    minKillRate: 0.9,
+    killRate,
+    blockers,
+    ecoItems: [],
+    conditionals,
+    notRun,
+    fabcheckOrderable: fabOrderable,
+    layerErrors,
+  })
+
+  const evidence = {
+    board: dir,
+    fabcheckOrderable: fabOrderable,
+    killRate,
+    counts: {
+      blockers: blockers.length,
+      envErrors: envErrors.length,
+      layerErrors: layerErrors.length,
+      conditionals: conditionals.length,
+      notRun: notRun.length,
+    },
+    layers: (await import('./board-layers.mjs')).LAYERS.map((l) => ({
+      id: l.id, implemented: l.implemented, required: l.required,
+    })),
+  }
+
+  const out = {
+    ok: decision.verdict === VERDICT.VERIFIED || decision.verdict === VERDICT.CONDITIONAL,
+    // 退出码语义（与全仓库一致的三态）：
+    //   0 = 结论是「无硬伤」（CONDITIONAL / VERIFIED）
+    //   1 = 结论为否（BLOCKED / HOLD_FOR_HUMAN_ECO / UNVERIFIED_CHECKER）
+    //   2 = 没能测（ENV_NOT_READY）
+    exitCode: decision.verdict === VERDICT.ENV_NOT_READY ? 2
+      : (decision.verdict === VERDICT.BLOCKED
+        || decision.verdict === VERDICT.HOLD_FOR_HUMAN_ECO
+        || decision.verdict === VERDICT.UNVERIFIED_CHECKER) ? 1 : 0,
+    at: now(),
+    board: dir,
+    verdict: decision.verdict,
+    explanation: decision.explanation,
+    reasons: decision.reasons,
+    humanEco: decision.humanEco,
+    conditionals: decision.conditionals,
+    notRun: decision.notRun,
+    evidence,
+  }
+
+  // ── ⑥ 证据包（可选）─────────────────────────────────────────
+  if (args.pack) {
+    const { writeEvidencePack } = await import('./evidence-pack.mjs')
+    const packDir = resolve(root, String(args.pack))
+    const packInputs = inputs.slice()
+    // 设计快照也进清单（如果流水线留下了）
+    const snap = join(dir, '_design.snapshot.json')
+    if (existsSync(snap)) packInputs.push({ path: snap })
+    const w = writeEvidencePack({ dir: packDir, decision, evidence, inputs: packInputs, now: new Date() })
+    out.pack = w
+    /*
+     * 证据包写失败 ⇒ 结论不能当成已交付。退 2（没完成），
+     * 因为读者拿到的是一个「结论算了但没固化」的半成品状态。
+     */
+    if (!w.ok) {
+      out.ok = false
+      out.exitCode = 2
+      out.detail = `裁定已算出，但证据包没写成：${w.error}`
+    }
+  }
+
+  return out
+}
+
+/**
  * 只读自检：这台机器现在能不能跑 pcb-auto。
  * @param {Record<string, unknown>} args
  * @param {{signal?: AbortSignal, root?: string}} [opt]
@@ -2024,6 +2224,32 @@ export const OPS = {
         0: '全部解析成功并写入叠加层',
         1: '有料号在立创库里查不到、或拿到但无引脚表（这是**结论**，不是错误）',
         2: '没能测：没有 EDA / 没有会话 / invoke 失败 / 输出不是 JSON',
+      },
+    },
+  },
+  'board-verdict': {
+    fn: boardVerdict,
+    summary: '板级放行结论：把一块板的全部证据汇总成可审计的六态裁定（可选写证据包）',
+    summaryEn: 'Board-level verdict: aggregate all evidence for one board into an auditable six-state decision (optionally write an evidence pack).',
+    example: 'node cli/pcb.mjs board-verdict out/AI_xxx-20261206-122419 --pack out/packs/xxx',
+    args: {
+      board: { type: 'string', required: true, description: '一块板的产物目录（相对仓库根或绝对路径）' },
+      pack: {
+        type: 'string',
+        required: false,
+        description: '把结论写成证据包到该目录（原子写入：失败不留半成品）。'
+          + '目录已存在时拒绝覆盖 —— 证据包是「一次裁定的快照」。',
+      },
+    },
+    access: {
+      effect: 'write',
+      needsEda: false,
+      needs: ['node'],
+      idempotent: false,
+      exitCodes: {
+        0: '结论是「无硬伤」：CONDITIONAL 或 VERIFIED（**不等于可下单**，可下单看 fabcheck）',
+        1: '结论为否：BLOCKED / HOLD_FOR_HUMAN_ECO / UNVERIFIED_CHECKER（这是**结论**，不是错误）',
+        2: '没能测：目录不存在 / 环境未就绪 / 证据包没写成',
       },
     },
   },
