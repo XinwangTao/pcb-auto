@@ -213,7 +213,16 @@ for (const d of readdirSync(OUTD)) {
   const des = String(j.designName || '').trim() || `(无 designName) ${d}`;
   if (!byDesign.has(des)) byDesign.set(des, []);
   const t = Date.parse(String(j.generatedAt || ''));
-  byDesign.get(des).push({ dir: d, at: Number.isFinite(t) ? t : 0, iso: String(j.generatedAt || '') });
+  // 器件集合签名：用来验证「同一 designName = 同一设计」这个假设。
+  // 不验证就等于让口径建在一个没被检查的前提上。
+  const compsSig = Array.isArray(j.components)
+    ? j.components.map((c) => String((c && (c.des || c.designator)) || '')).filter(Boolean).sort().join(',')
+    : '';
+  const sizeSig = `${Number(j.boardWidthMil)}x${Number(j.boardHeightMil)}`;
+  byDesign.get(des).push({
+    dir: d, at: Number.isFinite(t) ? t : 0, iso: String(j.generatedAt || ''),
+    compsSig, sizeSig,
+  });
 }
 
 // 用 census 的 fab_exit 判每个产物（不重跑 fabcheck）
@@ -266,6 +275,34 @@ if (dJudged > 0) {
       console.log(`         ${b.isOld ? '[旧代码·未测]' : '[新代码·真阻断]'} ${b.des.slice(0, 40)}`);
     }
   }
+
+  // ★ 同名分组有效性：口径② 建在「同一 designName = 同一设计」这个假设上。
+  //   必须每次都验，不许让它留在文档脚注里 —— 假设不被检查，
+  //   就会在数据变化时悄悄失效，而读的人不会知道。
+  let multi = 0;
+  let compsSame = 0;
+  let sizeDiff = 0;
+  for (const [, list] of byDesign) {
+    if (list.length < 2) continue;
+    multi++;
+    const compsSig = new Set(list.map((x) => x.compsSig));
+    const sizeSig = new Set(list.map((x) => x.sizeSig));
+    if (compsSig.size === 1) compsSame++;
+    if (sizeSig.size > 1) sizeDiff++;
+  }
+  console.log('');
+  console.log(`       同名分组有效性（${multi} 个有 >=2 个产物的 designName）:`);
+  console.log(`         器件集合一致: ${compsSame} / ${multi} = ${multi ? ((100 * compsSame) / multi).toFixed(1) : '—'}%`
+    + `  ← 「同一 designName = 同一设计」的**依据**`);
+  console.log(`         板尺寸不一致: ${sizeDiff} / ${multi} = ${multi ? ((100 * sizeDiff) / multi).toFixed(1) : '—'}%`
+    + `  ← 重试阶梯（smart-fit → expand-1.25x → retry → retry2）会改板尺寸`);
+  if (multi && compsSame < multi) {
+    console.log(`         ${C.yellow}⚠${C.reset} 有 ${multi - compsSame} 个同名分组的器件集合不同`
+      + ` —— 那些是**不同设计被起了同名**，口径② 对它们不成立`);
+  }
+  check('⑦ 同名分组的器件集合必须一致（口径② 的前提）',
+    !multi || compsSame === multi,
+    !multi ? '没有 >=2 个产物的 designName，无法验证' : `${compsSame} / ${multi} 一致`);
 }
 
 // ⑥ 三层都必须在报告里出现，不许只报一个

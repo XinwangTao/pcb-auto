@@ -1365,8 +1365,36 @@ foreach ($plan in $healPlans) {
   # 实测踩坑：板框 200x200 时流水线报 ok/DRC=0，但器件跨度 511x498 溢出板框、底层近乎零铜。
   # 只有产物级校验能发现这类"自述成功、实体失败"，所以让校验结果参与自愈判定。
   Log ("[$($plan.tag)] 流水线自述通过，开始独立校验") 'Green'
-  # 【规范化已在上面（失败分支之前）执行过】这里只读它的结果，不再重复调用。
-  # 原因见那段代码的注释：把规范化放在这里会让失败轮次的产物永远不被规范化。
+  # ★★ 成功分支必须**自己**跑一次规范化并初始化 $script:LastFmtBad。
+  #
+  #   实测缺陷（2026-12-08T09:05，Crystal_RTC_Clock 重跑）：
+  #     产物完美（ok=true / drcLeafCount=0 / fabcheck exit=0 / 14 个 Gerber 文件 8 层齐全），
+  #     但终判报「产物格式有硬伤或未检查」、退出码 2「没能测量（这些闸门没有读数：产物格式）」。
+  #     _gates.independent.json 里其余五个闸门全是 true，只有 artifactsFormat = null。
+  #
+  #   根因：$script:LastFmtBad 的**唯一**初始化点（L1347）与唯一调用点（L1349）
+  #   都在**失败分支**（ok=false，$envList.Count -gt 0）里。
+  #   成功分支直接读 L1370 `$fmtBad = $script:LastFmtBad` ⇒ 拿到 $null
+  #   ⇒ $bestFmtBad = $null ⇒ $gFmt = $null ⇒ 三态判成「没能测量」⇒ exit 2。
+  #   （L1639 另一次 fix-artifacts 调用在读取点**之后**，改不了这一轮的值。）
+  #
+  #   为什么不能只写一句 `$script:LastFmtBad = $false` 了事：
+  #   那样 artifactsFormat 会恒为 true —— **一个永真的判据不是判据**。
+  #   必须真的调用规范化、读它的退出码。
+  $script:LastFmtBad = $false
+  try {
+    $fxRawOk = (& $nodeVerify (Join-Path $Root 'scripts\fix-artifacts.js') $OutDir 2>&1 | Out-String)
+    $fxCodeOk = $LASTEXITCODE
+    ($fxRawOk -split "`n" | Where-Object { $_ -match '\[修正\]' }) | ForEach-Object { Log ("    格式：" + $_.Trim()) 'DarkGray' }
+    if ($fxCodeOk -ne 0) {
+      $script:LastFmtBad = $true
+      Log ("[$($plan.tag)] 产物格式有问题（exit $fxCodeOk）") 'DarkRed'
+      ($fxRawOk -split "`n" | Where-Object { $_ -match '\[问题\]' } | Select-Object -First 6) | ForEach-Object { Log ("    " + $_.Trim()) 'DarkRed' }
+    }
+  } catch {
+    $script:LastFmtBad = $true
+    Log ("[$($plan.tag)] 产物规范化异常：" + $_.Exception.Message) 'DarkRed'
+  }
   $fmtBad = $script:LastFmtBad
 
   $vfRaw = (& $nodeVerify (Join-Path $Root 'scripts\verify-artifacts.js') $OutDir $verifyDesignPath 2>&1 | Out-String)

@@ -400,6 +400,12 @@ const GATES = [
   // 实测（分母 79 个产物 / 3753 条叶子）：Slot Region 总 159 条、新 0 条，
   // 但新语料只有 1 个产物 ⇒ 证据弱，不等于已修复。
   ['test/leaf-type-regression.mjs'],
+  // 成功分支的闸门读数不许为 null（「产物格式」假阴性）。
+  // 实测：Crystal_RTC_Clock 重跑产物完美（ok=true/leaf=0/fabcheck exit=0/14 Gerber 8 层齐），
+  // 但 run-all 报 exit 2「没能测量（这些闸门没有读数：产物格式）」——
+  // $script:LastFmtBad 的唯一初始化点在**失败分支**，成功分支读到 $null。
+  // 这是「读不到输入却报通过」的镜像：读得到输入却报没读到。
+  ['test/fmt-null-gate.mjs'],
 ];
 
 const argv = process.argv.slice(2);
