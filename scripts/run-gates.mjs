@@ -212,6 +212,16 @@ const GATES = [
   // ⑤ build 真的在 spawn 前拦住（耗时断言 < 10s，比「runDir 为空」这种自述更硬）。
   // 带 --selftest-red 自证会红。
   ['test/design-lint-gate.mjs'],
+  // 修法命令可达性闸门。
+  //
+  // 被我自己逼出来的：我在 design-lint / audit-design 的「未验证」提示里让人跑
+  // `node cli/pcb.mjs resolve-parts ...` —— **那个命令当时不存在**（UNKNOWN_OP）。
+  // 这比不提示更糟：读者照着做会怀疑整个工具。本仓库记过「指向错的东西最难查」。
+  //
+  // 判据：① 源码里印出的每个 `cli/pcb.mjs <op>` 都必须真实存在
+  // （OPS 表 ∪ 维护性子命令，且后者要**真的执行一次**验证，不能凭名单放过）；
+  // ② 说「未验证」的地方必须给出可执行下一步；③ 反向证明扫描逻辑能认出假命令。
+  ['test/remediation-command-gate.mjs'],
   // fabcheck-matrix-decide 是纯函数单测（毫秒级、不碰 out/），先跑它：
   // 退出码语义（0/1/2 三态）错了的话，下面那张矩阵的结论根本不可信。
   ['test/fabcheck-matrix-decide.mjs'],
@@ -477,6 +487,7 @@ const GATE_WATCH = {
   'test/census-publish-gate.mjs': ['core/census-publish.mjs'],
   'test/pin-derive-gate.mjs': ['scripts/pin-derive.js', 'scripts/audit-design.js', 'designs/_catalog.json'],
   'test/design-lint-gate.mjs': ['scripts/design-lint.js', 'scripts/pin-derive.js', 'designs/_catalog.json', 'core/ops.mjs'],
+  'test/remediation-command-gate.mjs': ['core/ops.mjs', 'cli/pcb.mjs', 'scripts/design-lint.js', 'scripts/audit-design.js'],
 };
 
 function watchedFor(gatePath) {

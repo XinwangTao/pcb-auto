@@ -67,6 +67,23 @@ function parseArgs(argvList, spec) {
     while (k < order.length && out[order[k]] !== undefined) k++
     if (k >= order.length) break
     const key = order[k]
+    /*
+     * `string[]` 类型的参数**吃掉剩下的所有位置参数**。
+     *
+     * 不这样做的后果（实测 2026-12-08）：`resolve-parts C14663 C86346` 里
+     * `lcsc` 吃掉 C14663，C86346 继续按顺序填进**下一个键**（`dryRun`），
+     * 于是第二个料号被静默丢掉，而 `dryRun` 变成字符串 `"C86346"`（真值 ⇒ 还进了预演模式）。
+     * 用户以为解析了两个，实际只解析一个，且行为被悄悄改了 ——
+     * 与这个函数上面那段注释里 `--dry` 落进 `allowPartial` 是**同一个 bug 形状**。
+     *
+     * 数组键只能写在参数表末尾才符合这个规则；`resolve-parts` 的两个参数
+     * 顺序是 lcsc, dryRun —— dryRun 是 boolean 且用户会用 `--dryRun` 显式给，
+     * 不会靠位置参数，所以这里安全。
+     */
+    if (spec[key].type === 'string[]') {
+      out[key] = positional.slice(positional.indexOf(p))
+      return { out, unknown }
+    }
     out[key] = spec[key].type === 'integer' ? Number(p) : spec[key].type === 'boolean' ? p === 'true' : p
     k++
   }

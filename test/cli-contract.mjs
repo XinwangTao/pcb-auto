@@ -132,7 +132,7 @@ const assertEnvelope = (r, code, label) => {
 // 于是拿 build 的产物跑外壳闸门会红在「螺柱 4 个 / 钻孔 0 个」。
 // 完整链（流水线 → 安装孔 → 外壳 → 外壳闸门）本来就存在于 scripts/build-board.mjs，
 // 只是没暴露成 op，所以主入口给的是半份交付物。
-const CONTRACT_OPS = ['idea-to-design', 'build', 'build-board', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor', 'design-lint']
+const CONTRACT_OPS = ['idea-to-design', 'build', 'build-board', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor', 'design-lint', 'resolve-parts']
 const EFFECTS = ['read', 'write', 'spawn']
 
 // ── 1 · 操作目录：typed action 元数据 ────────────────────────────────
@@ -195,7 +195,7 @@ check('effect / needsEda / needs 与「会不会写盘、要不要 EDA」一致'
   }
   // 声明了 eda 的必须真的会拉 EDA —— 这个集合是**硬编码**的，
   // 新增一个会拉 EDA 的操作而不改这里，就是没把契约当回事。
-  const EDA_OPS = new Set(['build', 'build-board'])
+  const EDA_OPS = new Set(['build', 'build-board', 'resolve-parts'])
   for (const n of EDA_OPS) {
     assert(by[n].needs.includes('eda'), `${n}.needs 里应该有 eda`)
   }

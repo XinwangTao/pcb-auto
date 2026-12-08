@@ -10,7 +10,7 @@
  * @module pcb-auto/core
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1260,6 +1260,203 @@ export async function verify(args = {}, opt = {}) {
  * @param {{signal?: AbortSignal, root?: string, timeoutMs?: number}} [opt]
  */
 /**
+ * 用 EDA 现场解析任意 LCSC 料号的引脚表，写入 `designs/_catalog.auto.json` 叠加层。
+ *
+ * 为什么需要它：`pin-derive.js` 只对两脚无源件与排针有确定性答案（脚数由物理决定）。
+ * **IC 的引脚映射不能猜** —— 猜错会让一块真正接错引脚的板子通过检查。
+ * 所以 IC 必须问 EDA：`eda.lib_Device.getByLcscIds()`。
+ *
+ * 这条 op 曾经**不存在**，而我在 `design-lint.js` / `audit-design.js` 的错误信息里
+ * 让人去跑它 —— 读者照着做会拿到 `UNKNOWN_OP`。这比不给提示更糟
+ * （本仓库记过「指向错的东西是最难查的错误」）。现在补上真实现，
+ * 并由 `test/remediation-command-gate.mjs` 保证以后印出来的命令都真的存在。
+ *
+ * 写叠加层而不是 `_catalog.json` 的理由见 `audit-design.js` 顶部注释：
+ * 后者是**人工核实的事实源**，多一个写者就会把核过的与推出来的混成一堆。
+ *
+ * 退出码三态：
+ *   0 全部解析成功并写入
+ *   1 **结论为否**：某些料号在立创库里查不到（真实结论，不是环境问题）
+ *   2 没能测：没有 EDA / 没有会话 / invoke 失败 / 输出不是 JSON
+ *
+ * @param {{lcsc?: string|string[], dryRun?: boolean}} args
+ * @param {{signal?: AbortSignal, root?: string, timeoutMs?: number}} [opt]
+ */
+export async function resolveParts(args = {}, opt = {}) {
+  const root = opt.root || ROOT
+  const raw = args.lcsc === undefined ? args.parts : args.lcsc
+  const ids = (Array.isArray(raw) ? raw : [raw])
+    .map((x) => String(x == null ? '' : x).trim().toUpperCase())
+    .filter(Boolean)
+
+  if (!ids.length) {
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      detail: '必须给 lcsc（一个或多个立创料号，例如 C14663）',
+      resolved: [],
+      missing: [],
+    }
+  }
+
+  // 料号格式先在本地卡住：送进 EDA 再失败会浪费一次 invoke，且错误信息更远。
+  const badFormat = ids.filter((x) => !/^C\d{3,}$/.test(x))
+  if (badFormat.length) {
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      detail: `料号格式不对（应为 C 开头的立创编号）：${badFormat.join(', ')}`,
+      resolved: [],
+      missing: [],
+      badFormat,
+    }
+  }
+
+  const script = join(root, 'scripts', 'resolve-parts.js')
+  if (!existsSync(script)) {
+    return { ok: false, exitCode: 2, at: now(), detail: `找不到 ${script}`, resolved: [], missing: [] }
+  }
+
+  /*
+   * 走 `scripts/run.ps1`：它**默认持有 EDA 锁**（可重入，见 docs/EDA-LOCK-AUDIT.md）。
+   * 不要绕过它直接 `lceda-pro invoke` —— 那会成为又一个无锁入口。
+   * 也不要传 -NoLock：我们不是「已在锁内的祖先」，本 op 就是入口。
+   */
+  let r
+  try {
+    r = await run(pwshBin(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', join(root, 'scripts', 'run.ps1'),
+      '-Script', script,
+      '-Json', JSON.stringify({ ids }),
+      '-TimeoutSec', '180'],
+    { cwd: root, signal: opt.signal, timeoutMs: opt.timeoutMs || 5 * 60 * 1000 })
+  } catch (e) {
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      detail: `调用 EDA 失败（这是环境问题，不是「料号不存在」）：${e && e.message}`,
+      resolved: [],
+      missing: [],
+    }
+  }
+
+  const out = String(r.out || '').replace(/^\uFEFF/, '').trim()
+  let parsed
+  try {
+    parsed = JSON.parse(out)
+  } catch (e) {
+    // 输出不是 JSON ⇒ 没量成。**不能**当成「全部解析失败」→ 退 1，那会把环境问题
+    // 报成「这些料号都不存在」，读者会去改料号。
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      detail: `EDA 输出不是 JSON（没量成）：${out.slice(0, 200) || '(空)'}`,
+      stderr: String(r.err || '').slice(0, 400),
+      resolved: [],
+      missing: [],
+    }
+  }
+
+  const value = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.value) ? parsed.value : null)
+  if (!value) {
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      detail: `EDA 返回结构不认识（没量成）：${JSON.stringify(parsed).slice(0, 200)}`,
+      resolved: [],
+      missing: [],
+    }
+  }
+
+  // 明确算出「输入 - 输出」= 查不到的料号。绝不静默少给。
+  const gotSet = new Set(value.map((v) => String(v.lcsc || '').toUpperCase()))
+  const missing = ids.filter((x) => !gotSet.has(x))
+  const noPins = value.filter((v) => !v.pins || !Object.keys(v.pins).length).map((v) => v.lcsc)
+
+  if (args.dryRun) {
+    return {
+      ok: missing.length === 0 && noPins.length === 0,
+      exitCode: (missing.length || noPins.length) ? 1 : 0,
+      at: now(),
+      dryRun: true,
+      detail: `预演：解析到 ${value.length} 个，查不到 ${missing.length} 个，无引脚表 ${noPins.length} 个（未写盘）`,
+      resolved: value.map((v) => ({ lcsc: v.lcsc, pins: Object.keys(v.pins || {}).length, klass: v.klass })),
+      missing,
+      noPins,
+    }
+  }
+
+  /*
+   * 合并进叠加层。原子写：先写 tmp 再 rename（同盘 rename 原子），
+   * 避免读者读到半个文件 —— 叠加层被 lint / audit 同时读。
+   */
+  const autoPath = join(root, 'designs', '_catalog.auto.json')
+  let doc = { version: 1, _note: '', parts: [] }
+  if (existsSync(autoPath)) {
+    try {
+      const prev = JSON.parse(readFileSync(autoPath, 'utf8').replace(/^\uFEFF/, ''))
+      if (prev && Array.isArray(prev.parts)) doc = prev
+      else {
+        return { ok: false, exitCode: 2, at: now(), detail: `${autoPath} 结构不认识（parts 不是数组）—— 没敢覆盖`, resolved: [], missing: [] }
+      }
+    } catch (e) {
+      return { ok: false, exitCode: 2, at: now(), detail: `${autoPath} 不是合法 JSON（${e && e.message}）—— 没敢覆盖`, resolved: [], missing: [] }
+    }
+  }
+
+  doc.version = doc.version || 1
+  doc._note = doc._note || 'EDA 现场解析的引脚表叠加层（由 `node cli/pcb.mjs resolve-parts` 生成）。'
+    + '与 designs/_catalog.json 合并使用，同名料号本文件**覆盖**基表。'
+    + '本文件可整份删除（删掉后退化成「未验证」，不会静默通过）。'
+  doc.resolved_at = new Date().toISOString()
+  const byLcscAuto = new Map((doc.parts || []).map((p) => [String(p.lcsc).toUpperCase(), p]))
+  for (const v of value) {
+    if (!v.pins || !Object.keys(v.pins).length) continue;   // 无引脚表的不写进去（写空表等于伪造已验证）
+    byLcscAuto.set(String(v.lcsc).toUpperCase(), {
+      lcsc: v.lcsc,
+      role: v.desc || v.name || '',
+      name: v.name || '',
+      klass: v.klass || '',
+      footprint: v.footprint || '',
+      mfrPart: v.mfrPart || '',
+      pins: v.pins,
+      _source: 'eda-resolve',
+    })
+  }
+  doc.parts = [...byLcscAuto.values()]
+
+  const tmp = `${autoPath}.tmp.${process.pid}`
+  try {
+    writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n', 'utf8')
+    renameSync(tmp, autoPath)
+  } catch (e) {
+    try { unlinkSync(tmp) } catch { /* 尽力清理 */ }
+    return { ok: false, exitCode: 2, at: now(), detail: `写叠加层失败：${e && e.message}`, resolved: [], missing: [] }
+  }
+
+  const allGood = missing.length === 0 && noPins.length === 0
+  return {
+    ok: allGood,
+    // 查不到 = 结论为否（1）；全部拿到 = 0。**不**用 2 表示「有些没查到」。
+    exitCode: allGood ? 0 : 1,
+    at: now(),
+    catalog: autoPath,
+    total: doc.parts.length,
+    detail: allGood
+      ? `已解析并写入 ${value.length} 个料号的引脚表（叠加层现有 ${doc.parts.length} 个）`
+      : `解析到 ${value.length} 个，但 ${missing.length} 个查不到、${noPins.length} 个无引脚表 —— 这些器件仍无法校验引脚`,
+    resolved: value.map((v) => ({ lcsc: v.lcsc, pins: Object.keys(v.pins || {}).length, klass: v.klass })),
+    missing,
+    noPins,
+  }
+}
+
+/**
  * 构建前校验一份设计 JSON。
  *
  * 为什么它是一个独立操作而不是 build 的内部步骤：用户（或 AI）在写设计时
@@ -1798,6 +1995,35 @@ export const OPS = {
         0: '可构建（所有引脚都核对过，或已用 --allow-unverified 显式接受未验证项）',
         1: '发现问题：结构/引用错误，或存在未验证项（这是**结论**，不是错误）',
         2: '没能测：设计文件读不到 / 不是合法 JSON / lint 模块缺失',
+      },
+    },
+  },
+  'resolve-parts': {
+    fn: resolveParts,
+    summary: '用 EDA 现场解析任意 LCSC 料号的引脚表，写进 designs/_catalog.auto.json 叠加层',
+    summaryEn: 'Resolve pin tables for arbitrary LCSC part numbers via EDA, writing them into the designs/_catalog.auto.json overlay.',
+    example: 'node cli/pcb.mjs resolve-parts C14663 C1525',
+    args: {
+      lcsc: {
+        type: 'string[]',
+        required: true,
+        description: '一个或多个立创料号（C 开头 + 数字），例如 C14663。',
+      },
+      dryRun: {
+        type: 'boolean',
+        required: false,
+        description: '只解析并打印，不写叠加层。',
+      },
+    },
+    access: {
+      effect: 'write',
+      needsEda: true,
+      needs: ['node', 'pwsh', 'eda'],
+      idempotent: true,
+      exitCodes: {
+        0: '全部解析成功并写入叠加层',
+        1: '有料号在立创库里查不到、或拿到但无引脚表（这是**结论**，不是错误）',
+        2: '没能测：没有 EDA / 没有会话 / invoke 失败 / 输出不是 JSON',
       },
     },
   },
