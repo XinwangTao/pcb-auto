@@ -40,6 +40,11 @@ const {
   matchedParts,
   auditCoverage,
   auditUnsupported,
+  // --free 起点用它从想法里抽「型号 token」（BME680 / STM32F103C8T6 这类）作为待查键。
+  // 注意导出名是 modelTokens；写成 ideaModelTokens 会安静地拿到 undefined
+  // —— 而 `typeof x === 'function' ? ... : []` 这种写法会让它降级成空数组且不报错，
+  // 于是「想法里没有可识别的型号」这句错话会被打印出来。第一次就踩了这个。
+  modelTokens,
 } = REQ;
 
 // ---------- 关键词 -> 器件映射 ----------
@@ -111,6 +116,63 @@ function makeAllocator() {
   };
 }
 
+/**
+ * 产出「自由设计」的起点：不伪造拓扑，只把能确定的部分确定下来，其余列成 TODO。
+ *
+ * 返回结构与 compile() 一致（ok/design/stats/warnings），外加：
+ *   design._incomplete = true    —— 明确标志，design-lint 会因此拒绝构建
+ *   design._unresolved = [...]   —— 想法里点名但目录里没有的型号 token
+ *   design._todo       = [...]   —— 必须补齐的具体事项
+ *
+ * 为什么 _unresolved 用「型号 token」而不是原句：ideaModelTokens() 已能从自然语言里
+ * 抽 USBLC6 / AMS1117 / BME680 这类串，那正是拿去立创反查的键。原句给人看，token 给机器用。
+ *
+ * ★ 为什么不自动连线：一块板的电气正确性取决于拓扑（去耦放哪、上拉多大、电源怎么走）。
+ * 自动「猜」出来的拓扑看起来像块板、DRC 也可能通过（DRC 只查几何），然后有人拿它去下单。
+ * 这正是本仓库明确禁止的那类失败。
+ */
+function buildFreeSkeleton(idea) {
+  /*
+   * 型号 token 用导出的 modelTokens()。**不要**写 `typeof f === 'function' ? f(...) : []`：
+   * 那种写法会在函数不存在时静默降级成空数组，于是打印「想法里没有可识别的型号」——
+   * 一句听起来合理、实际是「我没读到输入」的错话（本仓库记了 10 次同类）。
+   * 取不到就应该炸，让调用方看见。
+   */
+  if (typeof modelTokens !== 'function') {
+    throw new Error('requirements.js 没有导出 modelTokens —— --free 无法抽取型号，这是契约变更，不要静默降级');
+  }
+  const toks = [...modelTokens(idea)];
+  const design = {
+    name: 'free-' + (toks[0] ? String(toks[0]).toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'design'),
+    friendly: String(idea || '').slice(0, 60),
+    boardWidthMil: 1000,
+    boardHeightMil: 800,
+    components: [],
+    connections: [],
+    _incomplete: true,
+    _unresolved: toks,
+    _todo: [
+      toks.length
+        ? '为这些型号补立创料号并加进 components：' + toks.join(', ')
+        : '想法里没有可识别的型号 —— 请明确主器件（例如「BME680」「STM32F103C8T6」）',
+      '补 connections：每个器件的电源脚必须接到电源网，地脚必须接到地',
+      '电源网必须有能量来源（连接器 / 电池 / 稳压器输出）',
+      '补齐后跑：node cli/pcb.mjs design-lint <这个文件>',
+      'design-lint 通过后再跑 build',
+    ],
+  };
+  return {
+    ok: true,
+    design,
+    warnings: [
+      '--free：产出的是一份**起点**，不是可构建的设计（_incomplete: true）。',
+      '连接关系没有生成 —— 电气拓扑必须由你（或 AI）按实际电路给出。',
+      'design-lint 会拒绝构建这份文件，直到 _todo 全部完成。',
+    ],
+    stats: { components: 0, connections: 0, nets: 0, netsList: [] },
+  };
+}
+
 function compile(idea, opts) {
   const allowPartial = !!(opts && opts.allowPartial);
   const warnings = [];
@@ -128,6 +190,17 @@ function compile(idea, opts) {
           '\n\n请在 designs/_catalog.json 增补器件，或改写想法。',
         missing: missAll.map((m) => ({ feature: m.need, why: m.why })),
       };
+    }
+    /*
+     * --free：不拒绝，改为产出「起点」。
+     *
+     * 走到这里说明想法里一个目录内的器件都没认出来。这时**不能**编一块板出来
+     * （那会做出缺少该功能的板子却照样报通过），但可以给一个诚实的起点：
+     * 型号 token 提出来、下一步列清楚。后续由 AI 按目录事实补 lcsc 与连接，
+     * 再由 design-lint 校验。
+     */
+    if (opts && opts.free) {
+      return buildFreeSkeleton(idea);
     }
     return { ok: false, reason: '想法里认不出任何已核实器件，无法编译。请在 _catalog.json 增补器件或改写想法。' };
   }
@@ -1828,8 +1901,19 @@ const outIdx = argv.indexOf('-o');
 const outFile = outIdx >= 0 ? argv[outIdx + 1] : null;
 const dry = argv.includes('--dry');
 const allowPartial = argv.includes('--allow-partial');
+/*
+ * --free：不再因为「想法里认不出任何已核实器件」而拒绝。
+ *
+ * 为什么需要它：能在 EDA 里建出来的板，远多于 12 个配方覆盖的。流水线是通用的
+ * （pipeline3.js 只按 LCSC 编号现场解析器件），限制全在「想法 → 设计 JSON」这一步。
+ * 用户想做 BME680，工具不该说「我不认识它」。
+ *
+ * 但「不拒绝」不等于「假装能自动做完」——见 buildFreeSkeleton：它产出**起点**，
+ * 不伪造电路拓扑。
+ */
+const free = argv.includes('--free');
 
-const r = compile(idea, { allowPartial });
+const r = compile(idea, { allowPartial, free });
 if (!r.ok) {
   console.error('编译失败: ' + r.reason);
   process.exit(1);
@@ -1890,10 +1974,25 @@ if (droppedParts.length > 0) {
 for (const w of r.warnings) console.error('[warn] ' + w);
 
 console.log(`想法   : ${idea}`);
-console.log(`复杂度 : ${r.design._complexity}`);
-console.log(`器件   : ${r.stats.components} 个 / 连接 ${r.stats.connections} 条 / 网络 ${r.stats.nets} 条`);
-console.log(`  网络 : ${r.stats.netsList.join(', ')}`);
-console.log(`  器件 : ${r.design.components.map((c) => `${c.des}=${c.lcsc}(${c.value})`).join(', ')}`);
+const _isSkeleton = Boolean(r.design && r.design._incomplete);
+if (_isSkeleton) {
+  /*
+   * 起点模式：**不要**打印「0 个器件 / 0 条连接」再让读者以为设计是空的。
+   * 空不是错，缺连接才是要说的那件事。
+   */
+  console.log('复杂度 : （--free 起点，尚未确定）');
+  console.log('器件   : 待补（见下面的「下一步」）');
+  if (r.design._unresolved && r.design._unresolved.length) {
+    console.log('待查型号: ' + r.design._unresolved.join(', '));
+  }
+  console.log('下一步 :');
+  for (const t of (r.design._todo || [])) console.log('  · ' + t);
+} else {
+  console.log(`复杂度 : ${r.design._complexity}`);
+  console.log(`器件   : ${r.stats.components} 个 / 连接 ${r.stats.connections} 条 / 网络 ${r.stats.nets} 条`);
+  console.log(`  网络 : ${r.stats.netsList.join(', ')}`);
+  console.log(`  器件 : ${r.design.components.map((c) => `${c.des}=${c.lcsc}(${c.value})`).join(', ')}`);
+}
 
 if (dry) {
   console.log('\n--- design JSON (dry) ---');

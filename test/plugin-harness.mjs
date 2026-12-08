@@ -127,6 +127,7 @@ const CONTRACT_TOOLS = [
   'pcb_build_board',
   'pcb_census',
   'pcb_doctor',
+  'pcb_design_lint',
   'pcb_fabcheck',
   'pcb_idea_to_design',
   'pcb_place_audit',

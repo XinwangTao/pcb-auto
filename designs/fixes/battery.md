@@ -96,7 +96,7 @@
 
 TP4056 引脚编号来自 **两处独立证据**：`_catalog.json` 的 `pins`
 （`1=TEMP 2=PROG 3=GND 4=VCC 5=BAT 6=STDBY 7=CHRG 8=CE 9=EP`）与
-`scripts/idea2design.js:62` 的实测注释（"TP4056 实测引脚：1=TEMP 2=PROG 3=GND 4=VCC 5=BAT 6=STDBY# 7=CHRG# 8=CE 9=EP"，
+`scripts/idea2design.js:67` 的实测注释（"TP4056 实测引脚：1=TEMP 2=PROG 3=GND 4=VCC 5=BAT 6=STDBY# 7=CHRG# 8=CE 9=EP"，
 同一行注释是仓库里三块 TP4056 板子跑过 EDA 之后写的）。功能描述对着数据手册引脚表（§11 有转写链接）。
 
 | 脚 | 接法 | 依据（数据手册原文要点） |
@@ -427,7 +427,7 @@ PWR 带的 0.468 in² 空闲覆盖得住，但这一带会从"半空"变成"满"
 - `out/ESP32S3_Wireless_Mic_V5-20261127-115941/Netlist.json`：**27 个网络**；`C6186`(AMS1117) 的
   `Voltage Dropout=1.1V@(800mA)`、`standby current=5mA`；`U2` 引脚 1=GND/2=3V3/3=5V/4=3V3。
 - `scripts/relayout.mjs:48–181`：SIZES 表与 BANDS 表（面积与功能带的唯一来源）。
-- `scripts/idea2design.js:61–89`：TP4056 实测引脚注释（1=TEMP…9=EP）、`I=1200/R_PROG`、5.1 k→235 mA 的既有选择。
+- `scripts/idea2design.js:67–89`：TP4056 实测引脚注释（1=TEMP…9=EP）、`I=1200/R_PROG`、5.1 k→235 mA 的既有选择。
 - `scripts/FAB-AUDIT.md:33–34`：既有 TP4056 板的网表核对（CE 接 VIN、TEMP 接地）与 `I=1200/R` 的复算。
 - `designs/a2-gen-做一个锂电池供电的SHT30温湿度记录板.json`：既有 TP4056 配方（`U3.8→VIN_CHG`、`U3.1→GND`、`R4=5.1k→PROG`）。
 - 本会话 `designs/fixes/power.md`：3V3 负载口径（满幅 4 Ω ≈0.45 A、8 Ω ≈0.24 A）与"毫秒级峰值要 1183 µF"的电容算术。

@@ -16,7 +16,63 @@ const path = require('path');
 
 const ROOT = path.dirname(__dirname);
 const CAT = JSON.parse(fs.readFileSync(path.join(ROOT, 'designs', '_catalog.json'), 'utf8'));
+
+/*
+ * 运行时叠加层：`designs/_catalog.auto.json`
+ *
+ * 为什么单独一个文件而不是往 `_catalog.json` 里写：
+ *   · 一文件一写者。`_catalog.json` 是人工核实的**事实源**，被多个脚本与闸门读；
+ *     让 `resolve-parts.js` 往里追加，等于多一个写者，而且会把人工核实过的值与
+ *     自动解析出来的值混成一堆，再也分不清哪个是核过的。
+ *   · 叠加层的语义是「这几颗器件我现场问过 EDA 了，引脚表在这」——
+ *     它可以是**不完整的**、会被重新生成的、可以整份删掉。
+ *
+ * 合并顺序：叠加层**覆盖**基表同名料号（现场问的比手抄的新）。
+ * 叠加层不存在 ⇒ 行为与改造前完全一致（向后兼容，不需要一次性迁移）。
+ */
+const AUTO_PATH = path.join(ROOT, 'designs', '_catalog.auto.json');
+let autoParts = [];
+try {
+  const aj = JSON.parse(fs.readFileSync(AUTO_PATH, 'utf8'));
+  autoParts = Array.isArray(aj.parts) ? aj.parts : [];
+} catch (_) { autoParts = []; }   // 不存在或坏了都不致命：退化成「全部未验证」，不静默
+
 const byLcsc = new Map(CAT.parts.map((p) => [String(p.lcsc), p]));
+for (const p of autoParts) {
+  if (!p || !p.lcsc) continue;
+  const prev = byLcsc.get(String(p.lcsc)) || {};
+  byLcsc.set(String(p.lcsc), { ...prev, ...p, _autoResolved: true });
+}
+const AUTO_COUNT = autoParts.length;
+
+/*
+ * 引脚表的三个来源，优先级从高到低：
+ *   ① 叠加层 `_catalog.auto.json`（EDA 现场解析的，最可信）
+ *   ② `_catalog.json` 里人工核实的 pins
+ *   ③ `pin-derive.js` 按角色**推导**（只对两脚无源件与排针，IC 一律不推）
+ *
+ * 第 ③ 种为什么必要：实测 847 个元件条目里 437 个（52%）在目录里没有 pins，
+ * 于是「引脚号必须在真实引脚集合内」这条检查对它们**从来没跑过**，而且不报错。
+ * 那 437 个条目只涉及 7 个料号（阻容与排针），引脚数不需要 EDA 就能确定。
+ *
+ * 但推导要**说出来**。下面 pinsOf() 返回 basis，调用方把它当 note 打出去。
+ * 静默推导和静默跳过是同一类问题。
+ */
+const { derivePins } = require('./pin-derive');
+
+/** @returns {{pins: Object|null, basis: string|null, source: 'auto'|'catalog'|'derived'|'none', klass: string|null}} */
+function pinsOf(lcsc) {
+  const m = lcsc ? byLcsc.get(String(lcsc)) : null;
+  if (!m) return { pins: null, basis: null, source: 'none', klass: null };
+  if (m.pins && Object.keys(m.pins).length) {
+    // 目录里人工核实过的引脚表：类别同样从角色推（只用于判断「未用脚是否算错」，不参与引脚集合）
+    const d = derivePins(m);
+    return { pins: m.pins, basis: null, source: m._autoResolved ? 'auto' : 'catalog', klass: d ? d.klass : null };
+  }
+  const d = derivePins(m);
+  if (d) return { pins: d.pins, basis: d.basis, source: 'derived', klass: d.klass || null };
+  return { pins: null, basis: null, source: 'none', klass: null };
+}
 
 const GND_RE = /^(GND|AGND|DGND|VSS|GROUND)$/i;
 // 电源轨名字。**必须包含核心轨 xVyY（1V1/1V8/2V5）和太阳能入口**，否则这两类轨
@@ -31,6 +87,47 @@ const SOURCE_ROLE = /稳[压压]|ldo|regulator|充电|charger|电池管理|电[�
 function audit(design, label) {
   const fails = [];
   const notes = [];
+  /*
+   * 「我知道这颗器件的引脚吗」——不知道就不能审，但**必须说出来**。
+   *
+   * 原实现是 4 处 `if (!meta || !meta.pins) continue`：一行都不审，然后打印
+   * 「静态电气审计通过（引脚合法性 / 网络完整性 / 电源来源 / IC 接地）」。
+   * 那句「通过」是假的 —— 引脚合法性一条都没查。
+   *
+   * 现在在**入口处**一次算清，末尾统一报。放在这里而不是散在 4 处的好处：
+   * 将来新增检查项时不需要再记得补报（报告与检查位置无关，不会漏）。
+   */
+  const unverified = [];
+  {
+    const noMeta = new Set();
+    const noPins = new Set();
+    const derivedSeen = new Map();   // basis -> [lcsc]
+    for (const c of (design.components || [])) {
+      const lcsc = String(c && c.lcsc != null ? c.lcsc : '');
+      const p = lcsc ? pinsOf(lcsc) : { source: 'none' };
+      if (!lcsc) { noMeta.add('(空料号)'); continue; }
+      if (p.source === 'none') {
+        // 区分「完全不在目录」与「在目录但推不出」—— 处置不同
+        if (byLcsc.has(lcsc)) noPins.add(lcsc); else noMeta.add(lcsc);
+      } else if (p.source === 'derived' && p.basis) {
+        if (!derivedSeen.has(p.basis)) derivedSeen.set(p.basis, []);
+        if (!derivedSeen.get(p.basis).includes(lcsc)) derivedSeen.get(p.basis).push(lcsc);
+      }
+    }
+    for (const l of noMeta) {
+      unverified.push(`器件 ${l} 不在 designs/_catalog.json 也不在叠加层里 —— 引脚合法性 / IC 接地 / 电源来源追溯到它时全部**未验证**（不是通过）。先跑: node cli/pcb.mjs resolve-parts ${l}`);
+    }
+    for (const l of noPins) {
+      unverified.push(`器件 ${l} 在目录里但没有引脚表、也推导不出（多半是 IC）—— 引脚合法性 / IC 接地**未验证**。跑 resolve-parts 用 EDA 现场取，或手工补 pins。`);
+    }
+    /*
+     * 推导出来的引脚要让读者看见 —— 否则「检查跑了」和「检查没跑」外观一样。
+     * 按 basis 归并成一条，避免 152 次电容把它刷成噪声。
+     */
+    for (const [basis, ls] of derivedSeen) {
+      notes.push(`引脚表由角色推导（非人工核实）：${ls.join(',')} —— ${basis}。引脚号检查已按此执行。`);
+    }
+  }
   const nets = new Map();   // net -> [{des, pin}]
   const pinSeen = new Map(); // `${des}.${pin}` -> net
   const desSet = new Set();
@@ -98,9 +195,9 @@ function audit(design, label) {
   };
 
   for (const c of comps) {
-    const meta = byLcsc.get(String(c.lcsc));
-    if (!meta || !meta.pins) continue;
-    const valid = new Set(expandPins(meta.pins));
+    const _p = pinsOf(c.lcsc);
+    if (!_p.pins) continue;
+    const valid = new Set(expandPins(_p.pins));
     if (valid.size === 0) continue;
     for (const [key, net] of pinSeen) {
       const dot = key.indexOf('.');
@@ -157,9 +254,27 @@ function audit(design, label) {
   const ncRaw = [].concat(design.noConnect || []);
   const ncSet = new Set(ncRaw.map((x) => (typeof x === 'string' ? x : `${x.des}.${x.pin}`)));
   for (const c of comps) {
-    const meta = byLcsc.get(String(c.lcsc));
-    if (!meta || !meta.pins) continue;
-    const named = meta.pins;
+    const _p = pinsOf(c.lcsc);
+    if (!_p.pins) continue;
+    /*
+     * 排针**不查「未用脚」**。这不是放宽判据，是判据本身对排针没有意义：
+     * 一个 8P 排针只用了 4 脚（VCC/GND/SDA/SCL）是标准做法，剩下 4 脚就是留给用户
+     * 接线的物理焊盘。「未接且未声明不用」对 IC 有意义（悬空的 IC 引脚是隐患），
+     * 对排针是把正常设计判成错误。
+     *
+     * 实测（2026-12-08）：我一开始对排针也跑了这条检查，64 个设计里 17 个变红，
+     * 全是「排针未用脚」—— 而原始版本里这些设计只报了 1 个真问题。
+     * 17 个假红会把真问题淹掉，这正是仓库反复记的「假红会训练人忽略闸门」。
+     *
+     * 排针**仍然要查**的是「用到的脚号是否存在」（8P 排针上写 J1.9 是错），
+     * 那条在下面的引脚合法性检查里，不受此 continue 影响。
+     */
+    if (_p.klass === 'header') continue;
+    const named = _p.pins;
+    // 只为下面三处报错信息能写出器件名（原实现这里用的是目录条目 meta）。
+    // 引脚表可能来自推导，但「叫什么名字」始终从目录取；取不到就退化用料号，
+    // 绝不因为报错文案而让整个审计崩掉（崩掉的 exit 1 会被读成「发现失败」）。
+    const meta = byLcsc.get(String(c.lcsc)) || { name: String(c.lcsc), role: '' };
     const pinNames = Object.keys(named);
     if (!pinNames.length) continue;
     const usedPins = new Set();
@@ -192,16 +307,16 @@ function audit(design, label) {
       else if (!ncSet.has(`${c.des}.${nm}`)) floatingSig.push(tag);
     }
     if (floatingFatal.length) {
-      fails.push(`${c.des}(${meta.name}) 致命脚悬空: ${floatingFatal.join(' ')} — 地/散热焊盘必须接`);
+      fails.push(`${c.des}(${meta.role || c.lcsc}) 致命脚悬空: ${floatingFatal.join(' ')} — 地/散热焊盘必须接`);
     }
     if (floatingWarn.length) {
-      notes.push(`${c.des}(${meta.name}) ${floatingWarn.join(' ')} 悬空（建议接到 VOUT 以获散热通路）`);
+      notes.push(`${c.des}(${meta.role || c.lcsc}) ${floatingWarn.join(' ')} 悬空（建议接到 VOUT 以获散热通路）`);
     }
     if (floatingSig.length) {
       // 提示里只能给**裸脚名**：floatingSig 里带 "(49) 部分悬空" 这样的装饰，
       // 直接拼进去会生成 noConnect 里无法识别的字符串。
       const bare = String(floatingSig[0]).split(/[（(]/)[0];
-      fails.push(`${c.des}(${meta.name}) 引脚未接且未声明不用: ${floatingSig.join(',')}`
+      fails.push(`${c.des}(${meta.role || c.lcsc}) 引脚未接且未声明不用: ${floatingSig.join(',')}`
         + ` — 若确实不用，请在设计里加 "noConnect": ["${c.des}.${bare}", ...]`);
     }
   }
@@ -320,9 +435,9 @@ function audit(design, label) {
 
   // IC 必须有地
   for (const c of comps) {
-    const meta = byLcsc.get(String(c.lcsc));
-    if (!meta || !meta.pins) continue;
-    const allPins = expandPins(meta.pins);
+    const _p = pinsOf(c.lcsc);
+    if (!_p.pins) continue;
+    const allPins = expandPins(_p.pins);
     if (allPins.length < 6) continue; // 只查多脚 IC
     const prefix = c.des + '.';
     const myNets = [...pinSeen.entries()].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
@@ -335,7 +450,7 @@ function audit(design, label) {
   const orphanComps = comps.filter((c) => ![...pinSeen.keys()].some((k) => k.startsWith(c.des + '.')));
   if (orphanComps.length) notes.push(`悬空器件（一个引脚都没接）: ${orphanComps.map((c) => c.des).join(',')}`);
 
-  return { label, name: design.name || '?', comps: comps.length, conns: conns.length, nets: nets.size, usedPins, fails, notes };
+  return { label, name: design.name || '?', comps: comps.length, conns: conns.length, nets: nets.size, usedPins, fails, notes, unverified };
 }
 
 function main() {
@@ -354,6 +469,7 @@ function main() {
   }
 
   let totalFails = 0;
+  let totalUnverified = 0;
   // 【跳过 ≠ 通过】此前解析失败与「components 不是数组」都走 continue，
   // 不计入 totalFails，于是 totalFails===0 → exit 0 → run-all 打印
   // 「静态电气审计通过（引脚合法性 / 网络完整性 / 电源来源 / IC 接地）」，
@@ -387,6 +503,7 @@ function main() {
     const r = audit(d, t.label);
     rows.push(r);
     totalFails += r.fails.length;
+    totalUnverified += (r.unverified || []).length;
   }
 
   console.log('设计静态电气审计');
@@ -395,10 +512,38 @@ function main() {
     const mark = r.fails.length === 0 ? 'PASS' : 'FAIL';
     console.log(`${mark} ${r.label}  ${r.comps}器件/${r.conns}连接/${r.nets}网络`);
     for (const f of r.fails) console.log(`     [FAIL] ${f}`);
+    /*
+     * [UNVERIFIED] 与 [FAIL] 是**两件不同的事**，所以用两个标签：
+     *   FAIL        = 查了，错了
+     *   UNVERIFIED  = 没查成（不知道这颗器件）
+     * 混成一个标签会让「我不知道」被当成「我查出错」，也会让真错误被淹没。
+     */
+    for (const u of (r.unverified || [])) console.log(`     [UNVERIFIED] ${u}`);
     for (const n of r.notes) console.log(`     [note] ${n}`);
   }
   console.log('='.repeat(64));
-  console.log(`合计 ${rows.length} 个设计，${totalFails} 个电气问题，${skipped} 个设计未能审计`);
+  console.log(`合计 ${rows.length} 个设计，${totalFails} 个电气问题，${skipped} 个设计未能审计，${totalUnverified} 项未能验证`);
+  /*
+   * 这一句必须存在，而且措辞不能含糊。
+   *
+   * 场景：AI 写了 BME680（不在人工核实的 61 件目录里）。引脚合法性、IC 接地、
+   * 电源追溯**一条都没查**。旧实现打印「静态电气审计通过（引脚合法性 / …）」——
+   * 那句话是假的，而读的人会据此认为电路已验证。
+   *
+   * 现在的说法是：能查的查了、通过了几条，查不了的**几条、是哪些**。
+   */
+  if (totalUnverified > 0) {
+    console.log('');
+    console.log('⚠ 以下检查因器件不在目录内而**未执行**（这不是通过，是没量成）：');
+    console.log('   · 引脚号是否真实存在（封装映射错会在这里暴露）');
+    console.log('   · 有电源脚的 IC 是否接地');
+    console.log('   · 电源网能否追溯到真实能量来源');
+    console.log('');
+    console.log('  消除办法（任选）：');
+    console.log('    1. node cli/pcb.mjs resolve-parts <LCSC...>   # 用 EDA 现场取引脚表，写叠加层');
+    console.log('    2. 在 designs/_catalog.json 里手工补该器件的 pins');
+    console.log('  在那之前，这块板**不能**被当作「电路已验证」。');
+  }
 
   // 额外：把想法编译器能产出的设计也扫一遍
   let ideas = [];
@@ -438,6 +583,18 @@ function main() {
   }
 
   // skipped > 0 必须判失败：'审计器没跑成' 与 '审计通过' 绝不能同一个退出码
+  /*
+   * 退出码仍然是三态（仓库硬契约：0 通过 / 1 发现失败 / 2 环境问题），
+   * 不新增第四态 —— 加了第四态，所有既有调用方都会把它读成「未知」。
+   *
+   * 「有未验证项」不是失败：用户想做一块目录里没有的板，不该被拦住。
+   * 默认退 0，但会打印上面那段醒目说明；`--strict` 时按失败处理（给 CI / 发布闸门用）。
+   */
+  const strict = process.argv.includes('--strict');
+  if (strict && totalUnverified > 0) {
+    console.log('\n--strict：存在未能验证的项 ⇒ 按失败处理（退出码 1）');
+    process.exit(1);
+  }
   process.exit((totalFails === 0 && skipped === 0) ? 0 : 1);
 }
 

@@ -44,7 +44,7 @@
 |---|---|---|---|---|---|
 | 1 | `run-all.ps1` | 是（invoke + 起会话） | **是**（`Acquire-Lock`，`finally` 释放） | **安全**（权威取锁者） | `run-all.ps1:300` `[IO.File]::Open($LockFile, CreateNew, Write, None)`；`:303-304` 写 `start=`/`design=`；`:430` `$locked = Acquire-Lock`；`:1804` `finally { Release-Lock }` |
 | 2 | `core/ops.mjs` `build` | 是（间接） | **是**（间接：spawn 的是 run-all） | **安全** | `core/ops.mjs:512-514` `run(pwshBin(), [… '-File', join(root,'run-all.ps1'), …])`；全文无 `pipeline3` 直调 |
-| 3 | `core/ops.mjs` `build-board` | 是（间接） | **是**（间接：build-board → run-all） | **安全** | `core/ops.mjs:631` `argv=[…'scripts/build-board.mjs'…]`；`:641-642` spawn node |
+| 3 | `core/ops.mjs` `build-board` | 是（间接） | **是**（间接：build-board → run-all） | **安全** | `core/ops.mjs:693` `argv=[…'scripts/build-board.mjs'…]`；`:703-704` spawn node |
 | 4 | `scripts/build-board.mjs` | 否（自己不 invoke；阶段 1 调 run-all） | 只在**等**锁，不持有 | **安全**（结论：不构成保护，但也不绕开） | `:41-51` `waitLock()` 只 `existsSync` + 睡 15s；`:122-125` 等不到 900s 退 2；`:138-139` `run(… 'run-all.ps1' …)`；阶段 2/3 是 `fabcheck.js`/`mounting-holes.mjs`/`enclosure.mjs`（`:206`、`:223`、`:243`） |
 | 5 | `cli/pcb.mjs` | 否（薄壳） | 不涉及 | **安全** | `cli/pcb.mjs:30` 只 `import … from '../core/ops.mjs'`；全文 0 处 `spawn/invoke/lceda`（grep 实测） |
 | 6 | `mcp/server.mjs` | 否（薄壳） | 不涉及 | **安全** | `mcp/server.mjs:19` import OPS；`:161` `dispatch(opName, …)`；无 `spawn/invoke` |

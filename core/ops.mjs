@@ -11,6 +11,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { killTree, spawnTree } from './proc-utils.mjs'
@@ -481,6 +482,67 @@ export async function build(args, opt = {}) {
         '先跑 pcb idea-to-design "<中文想法>" 生成设计 JSON，或检查路径拼写'),
       runDir: '',
       detail: `设计文件不存在：${design}`,
+    }
+  }
+
+  /*
+   * ---- 构建前 lint：毫秒级，拦掉「跑 2–20 分钟才发现」的那类错 ----
+   *
+   * 在接入之前，这里**只**检查文件存在。于是：料号不存在、引脚名写错、位号重复、
+   * 网络只连一个脚、或者拿一份 --free 起点来构建 —— 全都要等流水线跑完才发现，
+   * 每次烧掉一次 invoke（实测量级 90–300 秒，最坏 590 秒 × 4 档重试）。
+   *
+   * 三态语义不许兼职（这是仓库硬契约）：
+   *   lint 退 0 ⇒ 继续构建
+   *   lint 退 1 ⇒ **发现问题**，不 spawn，直接把问题与修法返回（exitCode 2 = 没开工）
+   *   lint 退 2 ⇒ 没量成（读不到文件等）。**不能**当成 0 放过去，也不能当成「设计错」
+   *
+   * 用 spawnSync 是刻意的：它是**毫秒级**的纯本地检查，不存在心跳问题
+   * （心跳那条禁令只针对「用 spawnSync 包长任务」）。
+   * 加 --allow-unverified 透传：确实要在无引脚表情况下构建时用它，但 lint 会打印警告。
+   */
+  const allowUnverified = Boolean(args.allowUnverified)
+  let lintReport = null
+  try {
+    const req = createRequire(import.meta.url)
+    const lintMod = req(join(root, 'scripts', 'design-lint.js'))
+    const linted = lintMod.lintDesign(JSON.parse(readFileSync(design, 'utf8').replace(/^\uFEFF/, '')))
+    lintReport = {
+      fails: linted.fails,
+      unverified: linted.unverified,
+      notes: linted.notes,
+      blocked: linted.fails.length > 0 || (linted.unverified.length > 0 && !allowUnverified),
+    }
+  } catch (e) {
+    /*
+     * lint 自己跑不起来 ⇒ **不能**当成「设计没问题」继续（那会把唯一的预检关掉）。
+     * 但也不能一概拦住构建：可能是设计文件本身读不了（那 run-all 也会失败）。
+     * 判据：读设计文件失败 = 没量成（退 2，不 spawn）；lint 模块加载失败 = 环境坏（退 2，不 spawn）。
+     * 两者都不 spawn —— 因为一旦放行，预检就成了摆设。
+     */
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      runDir: '',
+      detail: `构建前 lint 未能执行（不是「设计没问题」）：${e && e.message}`,
+      lint: { error: String((e && e.message) || e) },
+      concurrency: buildLimiter.stats(),
+    }
+  }
+
+  if (lintReport.blocked) {
+    const why = lintReport.fails.length
+      ? `${lintReport.fails.length} 个结构/引用问题`
+      : `${lintReport.unverified.length} 项引脚未能验证（用 --allow-unverified 可强行构建）`
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      runDir: '',
+      detail: `构建前 lint 拦住：${why} —— 没有拉起流水线（省下 2–20 分钟）。先按 lint 输出改设计。`,
+      lint: lintReport,
+      concurrency: buildLimiter.stats(),
     }
   }
 
@@ -1197,6 +1259,99 @@ export async function verify(args = {}, opt = {}) {
  * @param {{}} [args] 目前没有参数（保留位置，方便以后加 `--json` 之外的开关）
  * @param {{signal?: AbortSignal, root?: string, timeoutMs?: number}} [opt]
  */
+/**
+ * 构建前校验一份设计 JSON。
+ *
+ * 为什么它是一个独立操作而不是 build 的内部步骤：用户（或 AI）在写设计时
+ * 需要**反复**跑这个检查（毫秒级），而 build 要 2–20 分钟且要占 EDA。
+ * 把检查暴露成独立操作，才有「写完立刻验」的循环。
+ *
+ * 退出码三态：0 可构建 / 1 发现问题 / 2 没能测。
+ * `--allow-unverified` 把「引脚表未知」降级为警告 —— 它**不改变** fabcheck 的结论，
+ * 也不代表电路正确。
+ *
+ * @param {{design: string, allowUnverified?: boolean}} args
+ * @param {{signal?: AbortSignal, root?: string}} [opt]
+ */
+export async function designLint(args = {}, opt = {}) {
+  const root = opt.root || ROOT
+  if (!args || typeof args.design !== 'string' || !args.design.trim()) {
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      detail: '必须给 design（设计 JSON 路径）',
+      design: '',
+    }
+  }
+  const p = resolve(root, args.design)
+  if (!existsSync(p)) {
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      detail: `设计文件不存在：${p}`,
+      design: p,
+    }
+  }
+
+  let mod
+  try {
+    mod = createRequire(import.meta.url)(join(root, 'scripts', 'design-lint.js'))
+  } catch (e) {
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      detail: `未能加载 scripts/design-lint.js（这是环境问题，不是「设计没问题」）：${e && e.message}`,
+      design: p,
+    }
+  }
+
+  let doc
+  try {
+    doc = JSON.parse(readFileSync(p, 'utf8').replace(/^\uFEFF/, ''))
+  } catch (e) {
+    return {
+      ok: false,
+      exitCode: 2,
+      at: now(),
+      detail: `设计文件不是合法 JSON：${e && e.message}`,
+      design: p,
+    }
+  }
+
+  const r = mod.lintDesign(doc)
+  const allow = Boolean(args.allowUnverified)
+  const blockedByFails = r.fails.length > 0
+  const blockedByUnverified = r.unverified.length > 0 && !allow
+  const ok = !blockedByFails && !blockedByUnverified
+
+  return {
+    ok,
+    // 1 = 发现问题（这是结论）；0 = 可构建。2 只留给「没能测」，这里已经排除了。
+    exitCode: ok ? 0 : 1,
+    at: now(),
+    design: p,
+    components: Array.isArray(doc.components) ? doc.components.length : null,
+    connections: Array.isArray(doc.connections) ? doc.connections.length : null,
+    fails: r.fails,
+    unverified: r.unverified,
+    notes: r.notes,
+    allowUnverified: allow,
+    detail: ok
+      ? `可构建（${r.notes.length} 条提示）`
+      : (blockedByFails
+        ? `${r.fails.length} 个结构/引用问题 —— 构建会在 2–20 分钟后才失败，先改这里`
+        : `${r.unverified.length} 项引脚未能验证 —— 用 --allow-unverified 可强行构建（不改变 fabcheck 结论）`),
+  }
+}
+
+/**
+ * 只读自检：这台机器现在能不能跑 pcb-auto。
+ * @param {Record<string, unknown>} args
+ * @param {{signal?: AbortSignal, root?: string}} [opt]
+ */
 export async function doctor(args = {}, opt = {}) {
   const root = opt.root || ROOT
   const script = join(root, 'scripts', 'preflight.mjs')
@@ -1448,6 +1603,13 @@ export const OPS = {
     example: 'node cli/pcb.mjs build designs/gen-sht30.json',
     args: {
       design: { type: 'string', required: true, description: '设计 JSON 路径（相对仓库根或绝对路径）' },
+      allowUnverified: {
+        type: 'boolean',
+        required: false,
+        description: '允许在「器件引脚表未知」的情况下构建（默认拦住）。'
+          + '引脚表未知时无法校验引脚名，构建可能白跑；只在确实知道自己在做什么时用。'
+          + '注意：这**不改变** fabcheck 的结论，也不代表电路正确。',
+      },
     },
     access: {
       effect: 'spawn',
@@ -1457,7 +1619,7 @@ export const OPS = {
       exitCodes: {
         0: '流水线跑完且产物齐（_run.json.ok=true）—— 这仍**不是**可下单',
         1: '流水线跑完但有闸门没过（DRC / 导出）—— 这是结果，不是错误',
-        2: '没能运行：缺 pwsh / 设计文件不存在 / 超时或取消',
+        2: '没能运行：缺 pwsh / 设计文件不存在 / 构建前 lint 拦住（含引脚未验证）/ 超时或取消',
       },
     },
   },
@@ -1611,6 +1773,31 @@ export const OPS = {
         0: '全部就绪（没有阻塞项）',
         1: '有阻塞项（结论为否）—— 例如没有 EDA，则 build 不可用',
         2: '没能测：自检器自己没能运行（缺 Node / 脚本缺失 / 输出不是 JSON）',
+      },
+    },
+  },
+  'design-lint': {
+    fn: designLint,
+    summary: '构建前校验任意设计 JSON（毫秒级）：结构、位号、引脚名、网络闭合、引脚表可用性',
+    summaryEn: 'Pre-build validation of any design JSON (millisecond): schema, designators, pin names, net closure, pin-table availability.',
+    example: 'node cli/pcb.mjs design-lint designs/my-board.json',
+    args: {
+      design: { type: 'string', required: true, description: '设计 JSON 路径（相对仓库根或绝对路径）' },
+      allowUnverified: {
+        type: 'boolean',
+        required: false,
+        description: '把「引脚表未知」从挡住构建降级为警告（默认挡住）。不改变 fabcheck 的结论。',
+      },
+    },
+    access: {
+      effect: 'read',
+      needsEda: false,
+      needs: ['node'],
+      idempotent: true,
+      exitCodes: {
+        0: '可构建（所有引脚都核对过，或已用 --allow-unverified 显式接受未验证项）',
+        1: '发现问题：结构/引用错误，或存在未验证项（这是**结论**，不是错误）',
+        2: '没能测：设计文件读不到 / 不是合法 JSON / lint 模块缺失',
       },
     },
   },

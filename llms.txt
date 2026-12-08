@@ -43,6 +43,7 @@ protocol-level coverage for any MCP or shell client).
 | `census` | run `fabcheck` over every settled product directory | 0 |
 | `verify` | re-run all delivery consistency assertions | 0 / 1 |
 | `doctor` | read-only preflight: can this machine run pcb-auto right now (10 checks) | 0 ready / 1 a blocker exists / 2 could not test |
+| `design-lint` | **pre-build** check of any design JSON (ms): schema, designators, pin names, net closure, pin-table availability. `build` runs it before spawning, so a bad design costs 0 ms instead of 2–20 min | 0 buildable / 1 problems found (incl. unverified pins) / 2 could not test |
 
 `review` is a **static rule review, not electrical validation**: it does not test shorts / clearance /
 connectivity, and exit 0 does not make a board orderable. `place-audit` outputs **proxy metrics only**:

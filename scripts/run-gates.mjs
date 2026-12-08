@@ -188,6 +188,30 @@ const GATES = [
   // 顺带钉住 measurement_id 的三条不变量（可重算 / 只绑内容 / 戳记字段不进 id）
   // 与「拒绝时不许留半成品证据文件」「篡改可检出」。带 --selftest-red 自证会红。
   ['test/census-publish-gate.mjs'],
+  // 引脚推导 / 未验证闸门。
+  //
+  // 守的是：`audit-design.js` 的「引脚号必须真实存在」检查，对**目录里没有 pins
+  // 的器件**此前从不执行、且不报错。实测 847 个元件条目里 437 个（52%）属于这类。
+  //
+  // 三条出路逐条钉住：① 目录补了 pins → 真跑；② 两脚无源件 / 排针 → 可确定性推导，
+  // 真跑且**必须说明依据**（静默推导 = 静默跳过）；③ 推导不出（IC）→ 必须报
+  // [UNVERIFIED] 且明说「不是通过」。
+  //
+  // 同时钉住「IC 一律返回 null」—— 给 IC 造假引脚表是假通过，比不查更危险。
+  // 带 --selftest-red 自证会红。
+  ['test/pin-derive-gate.mjs'],
+  // 构建前 lint 闸门。
+  //
+  // 守的是：`core/ops.mjs` 的 build 在 spawn 之前**只检查文件存在**。接入 design-lint 前，
+  // 料号不存在 / 引脚名写错 / 位号重复 / 网络只连一个脚 / 拿 --free 起点去构建，
+  // 全都要等流水线跑完（90–300 秒，最坏 590s × 4 档）才发现。
+  //
+  // 逐条钉住：① 六类结构错误逐类被拒且理由点名该类；② **真实设计不被误伤**
+  // （假红会让这道闸失效 —— 我第一版因未展平 `GND:["3","6"]` 造了 27 个假红）；
+  // ③ 读不到文件退 2（没量成）不是退 1；④ 引脚表未知默认挡住但 --allow-unverified 可放行；
+  // ⑤ build 真的在 spawn 前拦住（耗时断言 < 10s，比「runDir 为空」这种自述更硬）。
+  // 带 --selftest-red 自证会红。
+  ['test/design-lint-gate.mjs'],
   // fabcheck-matrix-decide 是纯函数单测（毫秒级、不碰 out/），先跑它：
   // 退出码语义（0/1/2 三态）错了的话，下面那张矩阵的结论根本不可信。
   ['test/fabcheck-matrix-decide.mjs'],
@@ -451,6 +475,8 @@ const GATE_WATCH = {
   // 「根本没扫到文件」由它自己的第一条断言（枚举到 >100 个）兜住。
   'test/text-integrity-gate.mjs': ['docs/*.md', 'core/*.mjs', 'cli/*.mjs', 'test/*.mjs'],
   'test/census-publish-gate.mjs': ['core/census-publish.mjs'],
+  'test/pin-derive-gate.mjs': ['scripts/pin-derive.js', 'scripts/audit-design.js', 'designs/_catalog.json'],
+  'test/design-lint-gate.mjs': ['scripts/design-lint.js', 'scripts/pin-derive.js', 'designs/_catalog.json', 'core/ops.mjs'],
 };
 
 function watchedFor(gatePath) {
