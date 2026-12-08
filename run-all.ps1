@@ -1358,6 +1358,19 @@ foreach ($plan in $healPlans) {
       $script:LastFmtBad = $true
       Log ("[$($plan.tag)] 产物规范化异常：" + $_.Exception.Message) 'DarkRed'
     }
+    # ★★ 失败轮次也必须把格式读数带出去。
+    #
+    #   实测缺陷（2026-12-08T09:43，Mic_V4 重跑，ok=false 走失败分支）：
+    #     _gates.independent.json 里 artifactsFormat = null，
+    #     而这一分支明明在 L1349 调用了 fix-artifacts、L1353 读了退出码。
+    #   根因：$bestFmtBad 只在成功路径（L1582/L1706）被赋值，
+    #     失败分支 continue 之后若没有下一轮，它就保持 L1061 的 $null。
+    #
+    #   为什么这不是「合理的 null」：null 的三态语义是「**没测到**」。
+    #   而这里**确实测了**。把「测过但结果不好」报成「没测到」，
+    #   会让读的人去查环境，而真相在产物格式上。
+    #   「测了但不过」和「没测」是两件事，不能共用 null。
+    $bestFmtBad = $script:LastFmtBad
     continue
   }
 

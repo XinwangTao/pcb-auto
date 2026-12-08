@@ -1,0 +1,54 @@
+{
+  "_why": "叶子类型的声明式基线。回答一个单次构建回答不了的问题：某个叶子类型在当前代码下还产生吗？分两类：mustBeZero（一出现就是回归）与 knownOpen（已知未修，必须带 why 与 trackedIn，只报告不判红）。任何出现在新语料里却不在两类的类型 ⇒ 未分类回归 ⇒ 判红。",
+  "_howToMeasure": "node test/leaf-type-regression.mjs；新语料 = 产物目录 mtime 晚于 scripts/pipeline3.js；分母 = out/ 下带 drcLeaves 遥测的产物",
+  "_asOf": "2026-12-08T11:1x+08:00",
+  "_denominator": "2 个新语料产物（Mic_V3-073410 / Mic_V4-104825）/ 82 个带 drcLeaves 的产物。注意：Mic_V4 有两次新语料产物（-094323 与 -104825），它们分别在不同板尺寸档位上运行，叶子构成不同 —— 这是布线器抖动，不是修复。",
+  "_guardAgainstVacuous": "mustBeZero 不许为空；两类的并集必须覆盖新语料里出现的所有类型，否则判红",
+  "mustBeZero": [
+    {
+      "type": "Clearance Error | Hole to Hole",
+      "why": "孔间距不足是可判定的纯几何违规，当前布线器能修；一出现就是回归",
+      "trackedIn": "docs/ENCLOSURE.md §9.33"
+    },
+    {
+      "type": "Clearance Error | Board Outline to Track",
+      "why": "走线越出板框会被铣掉，是硬废品；一出现就是回归",
+      "trackedIn": "docs/ENCLOSURE.md §9.33"
+    }
+  ],
+  "knownOpen": [
+    {
+      "type": "Clearance Error | Slot Region to Track",
+      "why": "**目标「已知待修」第一条，实测确认未关闭，两次独立构建都复现**。(a) 2026-12-08T09:43 重跑 designs/mic-esp32s3-v4.json → Mic_V4-20261208-094323，此类型 2 条（总 6 条叶子）；(b) 2026-12-08T10:48 修复失败分支后重跑同一设计 → Mic_V4-20261208-104825，此类型**仍 2 条**（总 3 条叶子）。目标原文「leaf 2/4」与此吻合。",
+      "trackedIn": "docs/ENCLOSURE.md §9.36 + 目标「已知待修」第一条",
+      "measuredAt": "2026-12-08T11:10+08:00",
+      "evidence": "out/ESP32S3_Wireless_Mic_V4-20261208-094323/_log.json 与 out/ESP32S3_Wireless_Mic_V4-20261208-104825/_log.json 的 drcLeaves.byType"
+    },
+    {
+      "type": "Clearance Error | Track to Via",
+      "why": "Mic_V4-094323 上有 2 条；**同设计重跑到 -104825 时未出现** —— 这是布线器每次运行的抖动，不是修复。仍属已知未修。",
+      "trackedIn": "docs/ENCLOSURE.md §9.36",
+      "measuredAt": "2026-12-08T11:10+08:00",
+      "evidence": "out/ESP32S3_Wireless_Mic_V4-20261208-094323/_log.json"
+    },
+    {
+      "type": "Clearance Error | Track to Track",
+      "why": "Mic_V4-094323 上有 1 条；**同设计重跑到 -104825 时未出现** —— 抖动，不是修复。§9.30 已证净距类里一部分是结构性无解。",
+      "trackedIn": "docs/ENCLOSURE.md §9.30 / §9.36",
+      "measuredAt": "2026-12-08T11:10+08:00",
+      "evidence": "out/ESP32S3_Wireless_Mic_V4-20261208-094323/_log.json"
+    },
+    {
+      "type": "Clearance Error | SMD Pad to Track",
+      "why": "Mic_V3-073410 有 6 条、Mic_V4 两次产物各有 1 条（-094323 与 -104825 都复现）。§9.28 已证 186 条 DRC 违规里 50.0% 是真短路。**唯一两次都复现的 SMD 类**。",
+      "trackedIn": "docs/ENCLOSURE.md §9.28 / §9.36",
+      "measuredAt": "2026-12-08T11:10+08:00",
+      "evidence": "out/ESP32S3_Wireless_Mic_V3-20261208-073410/_log.json、Mic_V4-094323、Mic_V4-104825"
+    }
+  ],
+  "_notCovered": [
+    "Connection Error | * —— 断网类。当前新语料里 2 个产物都是 0 条，但 63.0% 的历史叶子属于这一类（§9.33），样本不足以断言。未列入 mustBeZero，因为一旦列入而某次构建出现断网就判红，会掩盖『它本来就在大量出现』这个事实。",
+    "Netlist Error / 其他 —— 新语料 0 条，同样样本不足。"
+  ],
+  "_jitterNote": "布线器每次运行结果不同：Mic_V4 同一设计两次构建的叶子构成不同（-094323: 6 条 4 类；-104825: 3 条 2 类）。所以「某类型这次没出现」**不许读成已修**。判定「是否已修」必须看多次构建的并集，而不是一次投影。"
+}

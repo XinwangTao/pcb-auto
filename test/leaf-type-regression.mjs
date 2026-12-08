@@ -54,6 +54,10 @@ const PIPE = join(ROOT, 'scripts', 'pipeline3.js');
 // 新语料产物数低于这个值 ⇒ 证据弱，不许读成「已修复」
 const MIN_NEW_DIRS = 3;
 
+// 声明式基线：哪些类型必须为 0、哪些已知未修。
+// 没有它，本闸门只打印数字不设判据 —— 那是没有闸门。
+const BASELINE = join(ROOT, 'docs', 'LEAF-TYPES-BASELINE.json');
+
 if (!existsSync(OUT)) {
   console.error('环境问题：缺 out/ —— 没测成，不是通过');
   process.exit(2);
@@ -164,11 +168,73 @@ if (target) {
       : `新语料里仍有 ${nNew} 条 —— 未修`);
 }
 
+// ── ⑤ 声明式基线：mustBeZero / knownOpen ────────────────────────────
+console.log('');
+if (!existsSync(BASELINE)) {
+  console.error('环境问题：缺 docs/LEAF-TYPES-BASELINE.json —— 没有基线就没法判定，不是通过');
+  process.exit(2);
+}
+let BL;
+try {
+  BL = JSON.parse(readFileSync(BASELINE, 'utf8'));
+} catch (e) {
+  console.error('环境问题：基线解析失败: ' + e.message);
+  process.exit(2);
+}
+const mustZero = Array.isArray(BL.mustBeZero) ? BL.mustBeZero : [];
+const knownOpen = Array.isArray(BL.knownOpen) ? BL.knownOpen : [];
+
+// 守卫①：mustBeZero 不许为空
+check('⑤a 基线里 mustBeZero 不许为空（否则本闸门是空集 + 通过）',
+  mustZero.length > 0,
+  `${mustZero.length} 个类型必须在当前代码下为 0`);
+
+// 守卫②：knownOpen 每一项必须带 why 与 trackedIn（不许当万能挡箭牌）
+const badEntries = knownOpen.filter((x) => !x || !x.type || !x.why || !x.trackedIn);
+check('⑤b knownOpen 的每一项都必须带 why 与 trackedIn（承认未修，但要记账）',
+  badEntries.length === 0,
+  badEntries.length === 0
+    ? `${knownOpen.length} 个已知未修类型全部有出处`
+    : `${badEntries.length} 项缺 why/trackedIn`);
+
+// 先打印清单，再验证（读的人必须先看见「哪些是已知未修」）
+console.log('');
+console.log(`  ⑤ 基线清单（docs/LEAF-TYPES-BASELINE.json，${BL._asOf || '无 as-of'}）`);
+console.log(`     必须在当前代码下为 0（${mustZero.length} 个）:`);
+for (const x of mustZero) console.log(`       - ${x.type}`);
+console.log(`     已知未修（${knownOpen.length} 个）:`);
+const newTypeSet = typeNew;
+for (const x of knownOpen) {
+  const n = newTypeSet.get(x.type) || 0;
+  const tag = n > 0 ? `${C.red}新语料 ${n} 条${C.reset}` : `${C.green}新语料 0 条${C.reset}`;
+  console.log(`       - ${x.type}  ${tag}`);
+  console.log(`         why: ${String(x.why).slice(0, 100)}`);
+  console.log(`         出处: ${x.trackedIn}`);
+}
+
+// 守卫③：mustBeZero 里任一类型在新语料出现 ⇒ 红
+const violated = mustZero.filter((x) => (typeNew.get(x.type) || 0) > 0);
+check('⑤c mustBeZero 里的类型在当前代码下必须为 0',
+  violated.length === 0,
+  violated.length === 0
+    ? `${mustZero.length} 个全部为 0`
+    : `${violated.length} 个仍有叶子：${violated.map((x) => `${x.type}=${typeNew.get(x.type)}`).join(', ')}`);
+
+// 守卫④：新语料里出现的所有类型必须被两类之一覆盖
+const declared = new Set([...mustZero.map((x) => x.type), ...knownOpen.map((x) => x.type)]);
+const undeclared = [...typeNew.keys()].filter((k) => (typeNew.get(k) || 0) > 0 && !declared.has(k));
+check('⑤d 新语料里出现的所有类型必须已被基线分类（不许「没列进去就当没看见」）',
+  undeclared.length === 0,
+  undeclared.length === 0
+    ? `${typeNew.size} 个新语料类型全部已分类`
+    : `未分类 ${undeclared.length} 个：${undeclared.join(', ')}`);
+
 console.log('');
 console.log('  为什么这条闸门重要：');
 console.log('    单次构建只告诉你「这块板还有几条叶子」，不能回答');
 console.log('    「**这个叶子类型在当前代码下还产生吗**」。');
 console.log('    而没有新旧分界，历史产物会永远冒充当前状态。');
+console.log('    没有声明式基线，本闸门只打印数字不设判据 —— 那等于没有闸门。');
 console.log('');
 
 if (fails) {
@@ -176,7 +242,10 @@ if (fails) {
   process.exit(1);
 }
 const topType = [...typeTotal.entries()].sort((a, b) => b[1] - a[1])[0];
+const knownOpenHot = knownOpen.filter((x) => (typeNew.get(x.type) || 0) > 0);
 console.log(`LEAF-TYPE-REGRESSION=PASS  ${dirs} 个产物 / ${tot} 条叶子；`
+  + `mustBeZero ${mustZero.length} 个全为 0；`
+  + `已知未修 ${knownOpenHot.length} 个仍在复现（${knownOpenHot.map((x) => x.type.replace(/^Clearance Error \| /, '')).join(', ') || '无'}）；`
   + `新语料 ${dirsNew} 个产物`
   + (dirsNew < MIN_NEW_DIRS ? `（**证据弱，无法断言已修复**）` : '')
   + `；最大类 ${topType[0]} ${topType[1]} = ${((100 * topType[1]) / tot).toFixed(1)}%`);
