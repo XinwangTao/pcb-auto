@@ -38,9 +38,9 @@
 | 7 | 真 | `coverage` 算完只进日志，此后无人读取，「过孔盘覆盖不足」假设没接过任何动作 | `scripts/pipeline3.js:8441 "let coverage = null;"` |
 | 8 | 真 | `rulesApplied` 只有一处赋值、不进 `_run.json`、不参与判定；136 次里 30 次为 false | `scripts/pipeline3.js:5669,5687,6662,6689,6732,7081,7478,7480`（`rulesApplied` 全文仅出现在这段注释里，无任何读取/赋值） |
 | 9 | 假 | Slot Region 有 5 条独立处理路径；没有认领者的是另外两类违规 | `scripts/pipeline3.js` 的 `slotKeepout` / `slotPadGeometry` / `ensureGeoIdx` / `slotHoleUsed` / `noSideIsViaOrTrack` |
-| 10 | 真 | `_run.json` 写的是布局前的声明板框，扩板后从不回写 | `scripts/pipeline3.js:4119 "createPolygon(['R', 0, 0, bw0, bh0"`；`scripts/fabcheck.js:445-448` |
+| 10 | 真 | `_run.json` 写的是布局前的声明板框，扩板后从不回写 | `scripts/pipeline3.js:4119 "createPolygon(['R', 0, 0, bw0, bh0"`；`scripts/fabcheck.js:948-957` |
 | 11 | 部分真 | 重试阶梯里确实有预缩机制；但语料里 0 次收缩转移，收缩只发生在第一轮之前 | `run-all.ps1:874-884 "$estArea = [Math]::Max(480000, $compCount * 55000 + $connCount * 9000)"` |
-| 12 | 真 | 流水线不查图元绝对坐标出框，真正的判定在离线校验器里 | `scripts/pipeline3.js:4273 "const PAD_OFFBOARD_TOL = 50;"`（只查焊盘 bbox 与 `PAD_OFFBOARD_TOL`，不查图元绝对坐标）；`scripts/fabcheck.js:415,463-468` |
+| 12 | 真 | 流水线不查图元绝对坐标出框，真正的判定在离线校验器里 | `scripts/pipeline3.js:4273 "const PAD_OFFBOARD_TOL = 50;"`（只查焊盘 bbox 与 `PAD_OFFBOARD_TOL`，不查图元绝对坐标）；`scripts/fabcheck.js:731,971-976` |
 | 13 | 真 | README 生成脚本用动态值算目录数，却把「两目录」写死在散文里 | `out/_probe/sync-readme-numbers.py:153-156`；`交付-README.md:44-45` |
 | 14 | 真 | `fabcheck` 四类结果都以 `id` 为第一键同台输出，正则数 `"id"` 会把阻断数放大 | `scripts/fabcheck.js:312-319,764-771,781-784` |
 | 15 | 真 | `_run.json.ok` 与「可下单」不是同一批：48 相等是巧合，集合不同 | `out/_probe/fab-census.json`；`scripts/fabcheck.js:764-771` |
@@ -217,7 +217,7 @@ grep -o '"rulesApplied":false' out/*/_log*.json | wc -l   # 30
 
 第一行说要写「实际生效的板框」，第二行承认「原值已不代表实际使用值」——而代码写的是 `bw0`，即第二行。注释的意图没有落到代码上。
 
-**外部印证。** `scripts/fabcheck.js:444-445`：
+**外部印证。** `scripts/fabcheck.js:952-956`：
 
 > 实测（106 个目录）：`outlineFit.fits=false` 的目录里 Gerber 总比 `_run.json` 大 —— 那是声明没有回写，属记录缺陷。
 
@@ -240,7 +240,7 @@ node -e "const j=require('./out/AI_OLED_底板_5p5g6m-20261126-071309/_run.json'
 **现象。** 器件被摆到板框外时，流水线不会发现。它只做两件事：比器件跨度、装不下就扩板。
 **代码位置。** `scripts/pipeline3.js:3345-3346`：注释明确「不用绝对坐标比较」，判据是 `spanW <= bw0-40 && spanH <= bh0-40`（器件跨度 vs 板框尺寸，在 L812）。L817-880 只处理「装不下 → 删旧板框、等比扩板」（`outlineExpandPlan` 在 L867）。全文 grep `outside` 只命中语义无关的走廊变量名。
 
-**真正的出框判定在离线校验器里。** `scripts/fabcheck.js:463-468`：
+**真正的出框判定在离线校验器里。** `scripts/fabcheck.js:971-976`：
 
 ```js
 const out = g.coords.filter((c) => c.x < board.minX - EPS_MM || c.x > board.maxX + EPS_MM || c.y < board.minY - EPS_MM || c.y > board.maxY + EPS_MM);
@@ -250,7 +250,7 @@ if (out.length) {
 }
 ```
 
-（上面 `B`/`W` 的参数省略了证据对象，完整见 L463-468。）
+（上面 `B`/`W` 的参数省略了证据对象，完整见 L971-976。）
 
 **语料里观测到什么。** 这类缺陷只能靠离线校验器发现。本语料里没有把它伪装成通过：`out/_probe/fab-census.json` 的 `blocked_but_self_ok` 是 `[]`——危险方向 0 次（没有「自述通过但实际阻断」的目录）。
 
@@ -704,7 +704,7 @@ node -e "const fs=require('fs');let seqs=0,shr=0;for(const d of fs.readdirSync('
 
 而且 `(1226.7,-1018.9)` 全仓只出现在三个测试脚本里：`scripts/_test-snap-dot.js:65-75`、`scripts/_dbg4.js:14-15`、`scripts/_dbg5.js:10-11`。它是 d10 实测几何做成的**测试夹具字面**，不是流水线的输入或常量。`pipeline3.js` 全文没有 svg / y_cart / 取反逻辑。
 
-另一侧也不成立：`scripts/fabcheck.js:415` 的 board 是从 GKO 自己的坐标取 ±范围（`Math.min(...xs)` / `Math.max(...xs)`），不存在「假设原点在 (0,0)」。
+另一侧也不成立：`scripts/fabcheck.js:731` 的 board 是从 GKO 自己的坐标取 ±范围（`Math.min(...xs)` / `Math.max(...xs)`），不存在「假设原点在 (0,0)」。
 
 **证据在哪。** 上面三处夹具 + L729-730 的注释 + L415 的板框来源。
 

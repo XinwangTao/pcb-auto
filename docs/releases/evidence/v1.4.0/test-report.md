@@ -114,7 +114,7 @@ node tools/release-check.mjs
   "schemaVersion": 3,
   "_note": "artifacts = 被测产物的 sha256_12。正文里不直接写这些哈希（零例外规则），只写『见索引 A<n>』。",
   "artifacts": [
-    { "id": "A1", "file": "scripts/fabcheck.js", "note": "fabcheck 本体（可下单性的唯一权威）", "sha256_12": "FA5D001397BD" },
+    { "id": "A1", "file": "scripts/fabcheck.js", "note": "fabcheck 本体（可下单性的唯一权威）；本轮 fabcheck 加板类声明后重算", "sha256_12": "D872461238A4" },
     { "id": "A2", "file": "verify-delivery.ps1", "note": "交付一致性脚本", "sha256_12": "5D2467F7690A" },
     { "id": "A3", "file": "core/place-audit.mjs", "note": "布板质量代理量具（本版新增）", "sha256_12": "0BACFB7D30FD" },
     { "id": "A4", "file": "core/kicad-runner.mjs", "note": "review 的进程壳（本版新增）", "sha256_12": "10666AD4414C" },

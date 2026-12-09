@@ -232,6 +232,12 @@ const negativeById = (id) => {
   return n
 }
 const A3_FILE = String(artifactById('A3').file)
+/**
+ * A1 的 sha256_12（= `scripts/fabcheck.js` 的**现算值**），与 `SHA` 不是同一个东西：
+ * `SHA` 来自普查快照（计量历史），A1 来自证据索引（契约 7b 要求现算核对）。
+ * L2 攻击的是**证据索引**里那一格，所以锚点必须取 A1 自己的值。
+ */
+const SHA_A1 = String(artifactById('A1').sha256_12)
 const E1_NEG = negativeById('E1')
 const DISK_SHA = String(E1_NEG.diskSha256)
 const RESTORED_SHA = String(E1_NEG.restoredSha256)
@@ -455,7 +461,12 @@ const CASES = [
     // v1.4.0 的 A3 已换成 core/place-audit.mjs —— 从索引现读 A3 的 file，不抄旧路径。
     from: `"file": "${A3_FILE}"`, to: '"file": "test/cli-contract.mjs"', expect: 'red' },
   { id: 'L2', why: 'r16 Q2：artifacts sha256_12 改全 0', file: 'docs/releases/evidence/v1.4.0/test-report.md',
-    from: `"sha256_12": "${SHA}"`, to: '"sha256_12": "000000000000"', expect: 'red' },
+    // 【锚点必须从**证据索引**现读，不能用普查快照的 sha】两者的语义不同：
+    //   · `SNAP.fabcheck_sha256_12` = 那次普查跑的是哪一版 fabcheck（计量历史）；
+    //   · `artifacts[A1].sha256_12`  = 契约 7b 要求的「当前树里这个文件」现算值。
+    // 本轮改过 fabcheck 但没重跑 census（离线），两者必然分叉 —— 旧写法在这里
+    // 直接锚点 MISS，把「锚点选错了源」伪装成「闸门被击穿」。
+    from: `"sha256_12": "${SHA_A1}"`, to: '"sha256_12": "000000000000"', expect: 'red' },
   { id: 'L3', why: 'r16 Q2：artifacts 加一条不存在的文件', file: 'docs/releases/evidence/v1.4.0/test-report.md',
     from: '"id": "A3"', to: '"id": "A3" }, { "id": "A9", "file": "no-such-file.js", "note": "x", "sha256_12": "000000000000"', expect: 'red' },
 

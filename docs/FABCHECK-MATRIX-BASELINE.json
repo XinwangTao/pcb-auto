@@ -5,19 +5,11 @@
     "为什么要有它：这道矩阵曾经不在 npm test 里，于是 48 道闸门全绿的同时它是红的（『不被跑的检查不是检查』）。",
     "但直接接进去又会让套件长期红着，而长期红着的闸门只会教人忽略它。",
     "规矩：每修好一条，必须把对应条目从这里删掉（矩阵发现『声明过但没失败』会提示缩小基线）。",
-    "每条必须写 why（为什么失败）与 trackedIn（谁在跟、证据在哪） —— 只写位号不写原因的条目没有价值。"
+    "每条必须写 why（为什么失败）与 trackedIn（谁在跟、证据在哪） —— 只写位号不写原因的条目没有价值。",
+    "2026-12-09：按矩阵自身提示删掉了 esp32-usbc 一条（最新产物已可下单、leaf=0、NPTH=3/3，基线过期）。",
+    "esp32-usbc-esd 的 NPTH=0/3 是『run-all.ps1 直出产物，该路径不注入安装孔』的存量，**没有**加进本基线（那是免罪符）。",
+    "它的归因与最小复现见 out/_probe/integration/REPORT.md；正确处置是用 scripts/build-board.mjs 重建该设计（需 EDA）。"
   ],
-  "asOf": "2026-12-07T21:24:16+08:00",
-  "knownFailures": [
-    {
-      "design": "esp32-usbc",
-      "why": "最新产物 fabcheck=1，drcLeafCount=4：Clearance Error | Slot Region to Track（2 条 GND 走线离槽 0.46/0.51mm）",
-      "trackedIn": "docs/FAILURES.md §十二",
-      "evidence": [
-        "out/AI_ESP32_C3_最小系统_13pc12u-20261206-135639  用 4b7436b68e56 造 → leaf=0 → fabcheck 0（可下单）",
-        "out/AI_ESP32_C3_最小系统_13pc12u-20261207-211552  用 23ffc40f1bf6 造 → leaf=4 → fabcheck 1（阻断）",
-        "结论：回归已确认存在于提交树 23ffc40f1bf6（该产物 _pipeline_rev.txt 记录的正是这个 sha）"
-      ]
-    }
-  ]
+  "asOf": "2026-12-09T15:38:00+08:00",
+  "knownFailures": []
 }

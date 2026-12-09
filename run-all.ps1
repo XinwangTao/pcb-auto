@@ -1590,7 +1590,84 @@ foreach ($plan in $healPlans) {
     # 两者都通过校验时取面积更小的。必须在布局前缩小 —— 布局后剪会毁掉布线。
     $fill = $v.outlineFillRatio
     $curArea = [double]$plan.w * [double]$plan.h
-    if ($null -eq $bestRaw -or $curArea -lt $bestArea) {
+    # ---- 择优判据：面积 → 有序向量上的单调棘轮（core/monotonic-ladder.mjs）----
+    # 原判据 `$curArea -lt $bestArea` 装不下「这次更差」：语料里有重试后 DRC 组数
+    # 1→2、SMD 违规 1→46 的反例，单一标量无法表达「更差」，于是重试可以合法地让结果
+    # 变差。现在把每次尝试折成 [shorts, unrouted, drcLeaves, vias, areaMil2] 取字典序
+    # 最小并保留历史最优快照 ⇒ 重试要么改善、要么无操作，永不后退。面积仍是最后一个键
+    # （tiebreak，前四维全平手才轮到它），口径沿用 plan.w*plan.h（与 $bestArea 同源，
+    # 下游紧凑分支仍按 plan 尺寸比较）。退化：采集/模块失败 ⇒ 退回改动前逐字同义的
+    # 面积比较 + 一条 Yellow 警告；$best* 只在拿到有效 bestIndex 或退回面积比较时才写，
+    # 绝不把「没判定」当通过。
+    # 【判别力边界】attempt 是在上面 `if (-not $fabReOk) { ... continue }` 之后才追加的：
+    # 只有**已完全通过**的尝试进 ledger，且 shorts/vias 恒 null、通过态下 drcLeaves/unrouted
+    # 按定义为 0 ⇒ 现阶段四个已知键几乎必然平手，真正起作用的只有 areaMil2。这不是
+    # 「重试永不后退」，是「判据已换成有序向量，等失败尝试的读数或短路/过孔读数到位才兑现」。
+    # 详见 core/monotonic-ladder.mjs 模块头的「当前接线的判别力边界」。
+    # 【本接线未经真实 EDA 构建验证，只经过离线闸门 monotonic-ladder-gate.mjs /
+    #   monotonic-ladder-wire-gate.mjs】
+    if ($null -eq $ladderAttempts) { $ladderAttempts = @(); $ladderSnapshots = @() }
+    # 读数：取不到的一律 null，绝不用 0 顶替（0 = 测到 0 个；null = 没测到）。
+    $drcLeafForScore = $null
+    try {
+      $n = [double]$v.drcLeafCount
+      if ($n -ge 0 -and $n -eq [Math]::Floor($n)) { $drcLeafForScore = [int]$n }
+    } catch { }
+    # 未布线 = DRC 叶子里 Connection Error 的条数，取 $v.log 最后一条 `drcLeaves` 事件
+    # （pipeline3.js 的 compactLeaves；只在 DRC 未通过时打，叶子 >200 条会被截断 ⇒ 记 null）。
+    $unroutedForScore = $null
+    $drcLeavesEv = @(@($v.log) | Where-Object { $null -ne $_ -and $_.s -eq 'drcLeaves' }) | Select-Object -Last 1
+    if ($null -ne $drcLeavesEv -and $null -ne $drcLeavesEv.v -and $null -ne $drcLeavesEv.v.byType) {
+      if ($null -ne $drcLeafForScore -and $drcLeafForScore -le 200) {
+        $unroutedForScore = 0
+        foreach ($bt in @($drcLeavesEv.v.byType.PSObject.Properties)) {
+          if ($bt.Name -like 'Connection Error*') { $unroutedForScore += [int]$bt.Value }
+        }
+      }
+    } elseif ($drcLeafForScore -eq 0) { $unroutedForScore = 0 }   # 详细树读完且零违规 = 断连 0
+    # shorts / vias 一律 null（不拿近似值冒充）：DRC 没有 "Short" 类型，异网短路只能靠铜
+    # 几何归属判，而 DRC 的 net 字段恒为 null（pipeline3.js 已记录）；vias 只有 EP 过孔计数
+    # （$v.log 的 epVias），全板过孔总数从未落盘 —— 用它冒充会让「加了信号过孔」看着没变差。
+    $ladderAttempts += [pscustomobject]@{
+      shorts = $null; unrouted = $unroutedForScore; drcLeaves = $drcLeafForScore
+      vias = $null; areaMil2 = [int][Math]::Round($curArea)
+    }
+    $ladderSnapshots += [pscustomobject]@{
+      raw = $raw; v = $v; plan = $plan.tag; drcRe = $drcReOk; fabRe = $fabReOk; fmt = $fmtBad
+      w = [int]$plan.w; h = [int]$plan.h; area = $curArea
+    }
+    $pickIndex = $null
+    try {
+      $ladderFile = Join-Path ([IO.Path]::GetTempPath()) ("pcb-ladder-{0}.json" -f [Guid]::NewGuid().ToString('N'))
+      try {
+        # ConvertTo-Json 会把单元素数组退化成对象；模块入口 normalizeLedger 已收编该形状
+        @{ attempts = @($ladderAttempts) } | ConvertTo-Json -Depth 6 -Compress | Set-Content -LiteralPath $ladderFile -Encoding utf8
+        # $nodeVerify 定义于本文件 L1079（与本段同作用域、非函数内），此处可见
+        $pickRaw = (& $nodeVerify (Join-Path $Root 'core\monotonic-ladder.mjs') --pick --ledger $ladderFile 2>&1 | Out-String)
+        if ($LASTEXITCODE -eq 0) {
+          $pickObj = $pickRaw | ConvertFrom-Json
+          if ($null -ne $pickObj.bestIndex) { $pickIndex = [int]$pickObj.bestIndex }
+          else { Log '择优棘轮：没有可用读数（bestIndex=null），退回按板框面积比较（未知绝不当 0）' 'Yellow' }
+          if ($pickObj.earlyStop -eq $true) { Log '择优棘轮：已达 (0,0,0) 下界，后续尝试不再参与择优' 'DarkGray' }
+        } else { Log ("择优模块未给出结果（exit $LASTEXITCODE），退回按面积比较") 'Yellow' }
+      } finally { Remove-Item -LiteralPath $ladderFile -Force -ErrorAction SilentlyContinue }
+    } catch {
+      # 降级必须说出口：静默退回会让「棘轮在工作」和「棘轮坏了」看起来一样
+      Log ("择优模块不可用（$($_.Exception.Message)），退回按面积比较（历史最优快照仍保留）") 'Yellow'
+    }
+    # bestIndex 越界 = 模块结论与 ledger 对不上 ⇒ 不采信（下面走面积比较）
+    if ($null -ne $pickIndex -and ($pickIndex -lt 0 -or $pickIndex -ge $ladderSnapshots.Count)) {
+      Log ("择优棘轮返回的 bestIndex=$pickIndex 越界，退回按面积比较") 'Yellow'
+      $pickIndex = $null
+    }
+    if ($null -ne $pickIndex) {
+      $snap = $ladderSnapshots[$pickIndex]
+      $bestRaw = $snap.raw; $bestV = $snap.v; $bestPlan = $snap.plan
+      $bestDrcReOk = $snap.drcRe; $bestFabReOk = $snap.fabRe; $bestFmtBad = $snap.fmt
+      $bestW = $snap.w; $bestH = $snap.h; $bestArea = $snap.area
+      Log ("[$($plan.tag)] 择优棘轮：第 {0} 次尝试为当前最优（共 {1} 次）" -f ($pickIndex + 1), $ladderSnapshots.Count) 'DarkGray'
+    } elseif ($null -eq $bestRaw -or $curArea -lt $bestArea) {
+      # 降级：改动前逐字同义的面积比较（首轮 $bestRaw 为空）
       $bestRaw = $raw; $bestV = $v; $bestPlan = $plan.tag
       $bestDrcReOk = $drcReOk; $bestFabReOk = $fabReOk; $bestFmtBad = $fmtBad
       $bestW = [int]$plan.w; $bestH = [int]$plan.h; $bestArea = $curArea

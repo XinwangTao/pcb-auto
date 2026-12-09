@@ -10,6 +10,7 @@
 | 第一次接触项目 | [根 README](../README.md) | [项目故事](PROJECT-STORY.md)、[为什么这么比](WHY.md) |
 | 想跑一条命令试试 | [复现](REPRODUCE.md) §1 与会话自检 | [Agent 入口](AGENT-ENTRY.md) |
 | 想知道现在到底能不能用 | [能力状态](STATUS.md) | [已知限制](../README.md#已知限制)、[失败与根因](FAILURES.md) |
+| 想知道下一步该投哪儿、为什么 | [第一性原理与路线图](FIRST-PRINCIPLES-ROADMAP.md) | [WHY](WHY.md)、[MEASUREMENTS](MEASUREMENTS.md) 的阻断分解 |
 | 要改流水线代码 | [AGENTS.md 硬契约](../AGENTS.md) | [架构](ARCHITECTURE.md)、[失败与根因](FAILURES.md) |
 | 要发版 | [发布工程](releases/README.md) | [证据包规则](releases/evidence/README.md)、[本版基准](releases/evidence/v1.3.0/baseline.md) |
 | 接进自己的 Agent | [Agent 入口](AGENT-ENTRY.md) | [平台支持](SUPPORT.md)、`node install/install.mjs --list` |

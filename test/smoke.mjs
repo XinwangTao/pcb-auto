@@ -616,12 +616,36 @@ check('量具没有「模块级用了却从未导入」的名字', () => {
   const targets = readdirSync(PROBE).filter((f) => f.endsWith('.py')).map((f) => join(PROBE, f))
   // ubuntu 上通常只有 python3；Windows 上通常只有 python。两个都试。
   const candidates = [process.env.PCB_AUTO_PYTHON, 'python', 'python3'].filter(Boolean)
+  /*
+   * 【必须分批传】Windows 的 CreateProcess 命令行有 32767 字符上限，
+   * 而 `out/_probe/` 的 .py 数量是**只增不减**的（每个探针都往那儿放）。
+   * 实测 2026-12-09：347 个探针 ≈ 17k 字符，`spawnSync` 报 `ENAMETOOLONG`，
+   * 而这里的兜底逻辑把它归类成「没有可用的 Python」——
+   * 于是**机器上明明装着 Python 3.12.10**，这一条却以 `ENVSKIP` 退出，
+   * 读的人会去装 Python，而真相是「这个测试没有分批」。
+   * 这正是本项目最在意的一类错：**把「我的实现有 bug」报成「环境缺东西」**。
+   * 分批之后，argv 长度与探针数量解耦。
+   */
+  const CHUNK = 100
   let tried = null
   for (const py of candidates) {
-    const r = spawnSync(py, [script, ...targets], { encoding: 'utf8', windowsHide: true, timeout: 120_000 })
-    if (r.error) { tried = `${py}: ${r.error.code}`; continue }
-    assert(r.status === 0, `${r.stdout || ''}${r.stderr || ''}`.trim().slice(0, 800))
-    return `${targets.length} 个脚本（${py}）`
+    let total = 0
+    let failed = false
+    for (let i = 0; i < targets.length; i += CHUNK) {
+      const batch = targets.slice(i, i + CHUNK)
+      const r = spawnSync(py, [script, ...batch], { encoding: 'utf8', windowsHide: true, timeout: 120_000 })
+      if (r.error) {
+        // 只有**第一批**的 error 才是「这个解释器不可用」；
+        // 后面批次报错说明解释器在、是脚本本身有问题，必须红而不是换成下一个候选。
+        if (i === 0) { tried = `${py}: ${r.error.code}`; failed = true }
+        else assert(false, `${py} 第 ${i / CHUNK + 1} 批失败：${r.error.code}`)
+        break
+      }
+      assert(r.status === 0, `${r.stdout || ''}${r.stderr || ''}`.trim().slice(0, 800))
+      total += batch.length
+    }
+    if (failed) continue
+    return `${total} 个脚本（${py}，每批 ≤${CHUNK}）`
   }
   return skip(`没有可用的 Python（${tried}）`)
 })

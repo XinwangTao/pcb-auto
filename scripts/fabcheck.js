@@ -26,6 +26,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const zlib = require('zlib');
+const crypto = require('crypto');
 
 const REQUIRED = ['Gerber.zip', 'BOM.xlsx', 'PnP.csv', 'Netlist.json', 'Board.pdf'];
 const GERBER_REQUIRED = ['GTL', 'GBL', 'GTS', 'GBS', 'GTO', 'GBO', 'GTP', 'GKO'];
@@ -52,7 +53,8 @@ const EPS_MM = 0.02;   // 坐标容差（Gerber 4.5 格式 + 线宽中心线取�
  *
  * 只读地附加在**输出**上，不参与任何判定：
  *   - 不改 `verdict` / `exit`（阻断还是阻断，一条都不会因为「有修复指引」而放过）
- *   - 不改 `summary.line`（下游有按它解析的消费者）
+ *   - 不改 `summary.line` 里「阻断 / 警告」那部分计数（下游有按它解析的消费者）。
+ *     板类后缀是**另一条契约**新增的（见下方「板类声明」一节），与本表无关。
  *   - 表里没有的 id 就不加这个字段（向后兼容：旧消费者看不出差别）
  *
  * 约定：`fix` 只有两种形状 ——
@@ -97,7 +99,319 @@ const FIX = {
   'gerber.mask.bottom.empty': '有底面器件但底层阻焊为空。查导出是否漏了 GBS。',
   'gerber.silk.bottom.empty': '有底面器件但底层丝印为空。查导出是否漏了 GBO。',
   'pdf.pages': 'Board.pdf 没有页面对象。查 PDF 导出（多半是打印时无内容或直接写坏了文件）。',
+  // 板类声明（board-manifest.json）的三条新增阻断。它们全部是「声明本身有问题」，
+  // 所以修复动作一律是改声明或补产物 —— 不是改判据。见 docs/BOARD-MANIFEST.md。
+  'manifest.invalid': 'board-manifest.json 不合契约（schemaVersion≠1 / boardClass 非法 / 字段类型错）。照 schemas/board-manifest.schema.json 改；**不要**靠改 fabcheck 让它过。',
+  'manifest.class.contradiction': '声明与事实矛盾：active 板不许声明缺产物；decorative 板不许有非空 BOM/PnP/Netlist；emptyLayers 只有 structural 能用。要么补产物，要么把 boardClass 改成真正的板类。',
+  'manifest.rationale.missing': 'declaredAbsent / emptyLayers 非空时必须写一句非空人话理由（rationale）。没有理由的缺失声明与漏检无法区分。',
 };
+
+/* ============================ 板类声明（board-manifest.json） ============================ */
+/**
+ * ## 为什么需要这一层
+ *
+ * 实测（2026-12-09，`D:\dsh\ws\pcb-art\out`，一块 0 器件、10 个合法 Gerber、
+ * GKO 闭合、68.00×77.88mm 的装饰性 PCB 艺术板）：
+ *
+ * ```
+ * 5× file.missing（BOM.xlsx / PnP.csv / Netlist.json / Board.pdf / TestPoints）
+ * 1× drill.empty（1 个 NPTH 文件、0 个孔 —— 装饰板物理上就该是 0 孔）
+ * 1× netlist.parse（Bug：文件缺失时把 undefined 喂给 JSON.parse）
+ * ⇒ exit 1「不能下单」
+ * ```
+ *
+ * 7 条阻断里 **6 条是「这块板本来就不需要」**，但结论上它们与「漏导出」长得一模一样。
+ * 「不存在的东西必须在结论上可见」——这里要让它可见的**不是**「缺了」，而是
+ * 「按板类不需要，理由是什么」。board-manifest.json 就是这条可见性。
+ *
+ * ## 三条设计底线（改这个文件前先读）
+ *
+ * 1. **没有 manifest ⇒ 行为与引入前逐字节等价**（blocker id 序列 / verdict / 维数不变）。
+ *    声明是**纯增量**：它只能描述这块板是什么，不能提高任何判据的宽松度。
+ * 2. **声明只能抑制与它一一对应的阻断**，且抑制一律在 `notes` 里留
+ *    `declared.absent.<name>`；**绝不许**把声明的缺失算成 `passes`。
+ * 3. **声明必须与事实一致（双向）**：声明缺 BOM 但目录里真有非空 BOM ——
+ *    那不是「按声明不需要」，是假话 ⇒ `manifest.declaration.stale` 且阻断保留。
+ *
+ * ## 契约本体
+ *
+ * `schemas/board-manifest.schema.json` 是形状的真源；这里是语义的实现。
+ * 形状：`{ schemaVersion: 1, boardClass: active|decorative|structural,
+ *          declaredAbsent: [bom|pnp|netlist|board_pdf|testpoints|drill|steel_paste],
+ *          emptyLayers: [GTL|GBL|GTS|GBS|GTO|GBO|GTP|GBP], rationale }`
+ */
+const MANIFEST_FILE = 'board-manifest.json';
+const BOARD_CLASSES = ['active', 'decorative', 'structural'];
+const DECLARABLE_ABSENT = ['bom', 'pnp', 'netlist', 'board_pdf', 'testpoints', 'drill', 'steel_paste'];
+const EMPTY_LAYER_EXTS = ['GTL', 'GBL', 'GTS', 'GBS', 'GTO', 'GBO', 'GTP', 'GBP'];
+
+/** 每个「声明缺失」对应哪些交付文件（drill / steel_paste 没有独立文件，按事实核）。 */
+const ABSENT_ARTIFACT_FILES = {
+  bom: ['BOM.xlsx'],
+  pnp: ['PnP.csv'],
+  netlist: ['Netlist.json'],
+  board_pdf: ['Board.pdf'],
+  testpoints: ['TestPoints.csv', 'TestPoints.xlsx'],
+  drill: [],
+  steel_paste: [],
+};
+
+/**
+ * 「某个声明项能抑制哪些条目」的真源。
+ *
+ * 只收**缺失/空**这一类，不收 `*.parse` / `*.magic`：文件存在但坏了是
+ * 「有但坏了」，声明「我不需要它」不能让坏文件变好。抑制前还会再过一遍
+ * 事实核对（见 applyBoardManifest），所以这里的正则只是第一道筛。
+ */
+const ABSENT_BLOCKER_MATCHERS = {
+  bom: (b) => (((b.id === 'file.missing' || b.id === 'file.empty') && /BOM\.xlsx/.test(b.msg)) || /^bom\./.test(b.id)),
+  pnp: (b) => (((b.id === 'file.missing' || b.id === 'file.empty') && /PnP\.csv/.test(b.msg)) || /^pnp\./.test(b.id)),
+  netlist: (b) => (((b.id === 'file.missing' || b.id === 'file.empty') && /Netlist\.json/.test(b.msg)) || /^netlist\./.test(b.id)),
+  board_pdf: (b) => (((b.id === 'file.missing' || b.id === 'file.empty') && /Board\.pdf/.test(b.msg)) || /^pdf\./.test(b.id)),
+  testpoints: (b) => ((b.id === 'file.missing' || b.id === 'file.empty') && /TestPoints/.test(b.msg)),
+  drill: (b) => b.id === 'drill.empty',
+  // 钢网空层目前是 note（不是阻断），声明后把那条 note 换成 declared.absent.steel_paste。
+  steel_paste: (b) => b.id === 'gerber.layer.empty' && /^(GTP|GBP)/.test(String(b.msg)),
+};
+
+/** structural 板：这些「empty 类」阻断可以由 emptyLayers 声明降为 note（其余阻断一件都不放过）。 */
+const EMPTY_CLASS_LAYER = {
+  'gerber.copper.empty': 'GTL',
+  'gerber.traces.empty': 'GTL',
+  'gerber.copper.thin': 'GTL',
+  'gerber.mask.top.empty': 'GTS',
+  'gerber.silk.top.empty': 'GTO',
+  'gerber.mask.bottom.empty': 'GBS',
+  'gerber.silk.bottom.empty': 'GBO',
+};
+
+function fileNonEmpty(p) {
+  try { const st = fs.statSync(p); return st.isFile() && st.size > 0; } catch (_) { return false; }
+}
+
+/** 读 + 校验 board-manifest.json。任何一处不合法 ⇒ **整份声明作废**（不是忽略坏字段保留好字段）。 */
+function loadBoardManifest(dir) {
+  const mf = {
+    source: 'default', file: null, boardClass: 'active', declaredAbsent: [], emptyLayers: [],
+    rationale: '', sha256_12: null, errors: [],
+  };
+  const p = path.join(dir, MANIFEST_FILE);
+  if (!fs.existsSync(p)) return mf;
+  mf.source = MANIFEST_FILE;
+  mf.file = p;
+  let buf;
+  try { buf = fs.readFileSync(p); } catch (e) { mf.errors.push('读不出来: ' + e.message); return mf; }
+  mf.sha256_12 = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12);
+  let j;
+  try { j = JSON.parse(buf.toString('utf8')); } catch (e) { mf.errors.push('不是合法 JSON: ' + e.message); return mf; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) { mf.errors.push('顶层必须是 JSON 对象'); return mf; }
+
+  // 未知字段不猜语义。拼错的 `declareAbsent` 若被静默忽略，作者会以为声明生效了，
+  // 而实际什么都没声明 —— 那是这条契约最不能有的失败形态（假「已声明」）。
+  const KNOWN = ['schemaVersion', 'boardClass', 'declaredAbsent', 'emptyLayers', 'rationale'];
+  const extra = Object.keys(j).filter((k) => !KNOWN.includes(k));
+  if (extra.length) mf.errors.push(`未知字段 ${extra.join(',')}（只认 ${KNOWN.join(' / ')}）`);
+
+  // schemaVersion 必须是**数字 1**：`"1"`/`true` 也算错。fail closed，不猜未来版本语义。
+  if (j.schemaVersion !== 1) mf.errors.push(`schemaVersion 必须是数字 1（读到 ${JSON.stringify(j.schemaVersion)}）`);
+  if (j.boardClass !== undefined) {
+    if (BOARD_CLASSES.includes(j.boardClass)) mf.boardClass = j.boardClass;
+    else mf.errors.push(`boardClass=${JSON.stringify(j.boardClass)} 不在 ${BOARD_CLASSES.join(' / ')} 里`);
+  }
+  const readEnumArray = (field, allowed) => {
+    if (j[field] === undefined) return [];
+    if (!Array.isArray(j[field])) { mf.errors.push(`${field} 必须是数组`); return []; }
+    const bad = [...new Set(j[field].filter((x) => !allowed.includes(x)))];
+    if (bad.length) mf.errors.push(`${field} 含契约外取值: ${bad.map((x) => JSON.stringify(x)).join(',')}`);
+    const dup = [...new Set(j[field].filter((x, i) => j[field].indexOf(x) !== i))];
+    if (dup.length) mf.errors.push(`${field} 有重复项: ${dup.join(',')}`);
+    return j[field].filter((x) => allowed.includes(x));
+  };
+  mf.declaredAbsent = readEnumArray('declaredAbsent', DECLARABLE_ABSENT);
+  mf.emptyLayers = readEnumArray('emptyLayers', EMPTY_LAYER_EXTS);
+  if (j.rationale !== undefined) {
+    if (typeof j.rationale !== 'string') mf.errors.push('rationale 必须是字符串');
+    else mf.rationale = j.rationale.trim();
+  }
+
+  if (mf.errors.length) {
+    // 「声明了」与「没生效」同时成立时，读者无法判断该信哪一句。所以半份声明一律作废，
+    // 由 manifest.invalid 阻断兜底 —— 方向是保守的：所有本可抑制的阻断全部回来。
+    mf.boardClass = 'active';
+    mf.declaredAbsent = [];
+    mf.emptyLayers = [];
+    mf.rationale = '';
+  }
+  return mf;
+}
+
+/**
+ * 把声明落到判决上。**必须在所有判据跑完之后调用**（它要看完整的 blockers/notes/facts）。
+ *
+ * 顺序是刻意的：
+ *   ① 理由 ② 板类矛盾 ③ declaredAbsent 抑制 ④ structural 空层降级 ⑤ 双向核对
+ * ①②产生阻断，③④只做「已有的阻断/说明」的可见化改写，⑤只产生 note。
+ */
+function applyBoardManifest(ctx) {
+  const { mf, dir, blockers, notes, facts } = ctx;
+  const B = ctx.B;
+  const N = ctx.N;
+  const stale = (msg, ev) => N('manifest.declaration.stale', msg, ev);
+  const dropBlockers = new Set();
+  const dropNotes = new Set();
+  const suppressed = [];
+
+  // ① 有声明就必须有理由。没有理由的缺失声明与漏检在结论上无法区分。
+  //    这一条同时决定**要不要执行声明**：没有理由的声明按「未声明」处理（继续抑制等于
+  //    让一份说不清来由的声明降低阻断，方向不保守）。
+  const declVoidNoReason = (mf.declaredAbsent.length || mf.emptyLayers.length) && !mf.rationale;
+  if (declVoidNoReason) {
+    const what = [
+      ...mf.declaredAbsent.map((x) => '缺失 ' + x),
+      ...mf.emptyLayers.map((x) => '空层 ' + x),
+    ].join('、');
+    B('manifest.rationale.missing',
+      `board-manifest 声明了 ${what}，但没有 rationale（缺失声明必须带非空人话理由，否则与漏检不可区分）`,
+      { declaredAbsent: mf.declaredAbsent, emptyLayers: mf.emptyLayers });
+  }
+
+  // ② 板类 ↔ 声明 的矛盾。板类断言「这是什么板」，声明断言「它缺什么」；两者打架时不可能都真。
+  if (mf.boardClass === 'active') {
+    if (mf.declaredAbsent.length) {
+      B('manifest.class.contradiction',
+        `boardClass=active 却声明缺失 ${mf.declaredAbsent.join(',')} —— active 板必须有完整装配/网表产物；补产物，或把板类改成真的（decorative / structural）`,
+        { boardClass: mf.boardClass, declaredAbsent: mf.declaredAbsent });
+    }
+    if (mf.emptyLayers.length) {
+      B('manifest.class.contradiction',
+        `boardClass=active 却声明空层 ${mf.emptyLayers.join(',')} —— emptyLayers 只允许 structural 用`,
+        { boardClass: mf.boardClass, emptyLayers: mf.emptyLayers });
+    }
+  }
+  if (mf.boardClass === 'decorative') {
+    if (mf.emptyLayers.length) {
+      B('manifest.class.contradiction',
+        `boardClass=decorative 却声明空层 ${mf.emptyLayers.join(',')} —— emptyLayers 只允许 structural 用`,
+        { boardClass: mf.boardClass, emptyLayers: mf.emptyLayers });
+    }
+    // 有器件表的板不是装饰板。这条同时堵死「用 decorative 给有器件的烂板洗白」：
+    // 只要 BOM/PnP/Netlist 里真有位号，换板类救不了它。
+    const withParts = [];
+    if (facts.bom && facts.bom.designators > 0) withParts.push(`BOM.xlsx（${facts.bom.designators} 个位号）`);
+    if (facts.pnp && facts.pnp.rows > 0) withParts.push(`PnP.csv（${facts.pnp.rows} 行）`);
+    if (facts.netlist && facts.netlist.components > 0) withParts.push(`Netlist.json（${facts.netlist.components} 个器件）`);
+    if (withParts.length) {
+      B('manifest.class.contradiction',
+        `boardClass=decorative 但目录里有非空器件表：${withParts.join('、')} —— 带器件表就不是装饰板`,
+        { boardClass: mf.boardClass, artifacts: withParts });
+    }
+  }
+
+  // ③ declaredAbsent：只抑制一一对应的阻断/说明，且必须与事实一致。
+  //    declVoidNoReason 时整段跳过 —— 没有理由的声明不是声明。
+  for (const name of (declVoidNoReason ? [] : mf.declaredAbsent)) {
+    const files = ABSENT_ARTIFACT_FILES[name] || [];
+    let conflict = null;
+    if (files.length) {
+      const hit = files.filter((n) => fileNonEmpty(path.join(dir, n)));
+      if (hit.length) conflict = `目录里确有非空 ${hit.join(' / ')}`;
+    } else if (name === 'drill') {
+      // 「declaredAbsent 里有 drill」只表示 0 孔是板类固有属性；钻孔文件本身仍须存在并被解析
+      // （否则 drill.none 是 note，没有 drill.empty 可抑制）。确有孔 ⇒ 声明与事实不符。
+      const holes = facts.drill ? facts.drill.declared : 0;
+      if (holes > 0) conflict = `钻孔文件里确有 ${holes} 个孔`;
+    } else if (name === 'steel_paste') {
+      const nz = ['GTP', 'GBP'].filter((e) => facts.layers && facts.layers[e] && facts.layers[e].elems > 0);
+      if (nz.length) conflict = `${nz.join(' / ')} 层确有图元`;
+    }
+    if (conflict) {
+      stale(`board-manifest 声明缺失 ${name}，但${conflict} —— 声明与事实不一致，按「未声明」处理，对应阻断保留`,
+        { declaredAbsent: name, conflict });
+      continue;
+    }
+    const match = ABSENT_BLOCKER_MATCHERS[name];
+    const hitB = [];
+    const hitN = [];
+    if (match) {
+      blockers.forEach((b, i) => { if (match(b)) hitB.push(i); });
+      // 钢网空层这类「空」在 fabcheck 里是 note 而不是阻断：声明后把原 note 换成
+      // declared.absent.<name>，让「按声明不需要」在结论里仍然可读（不是删掉不见）。
+      notes.forEach((n, i) => { if (match(n)) hitN.push(i); });
+    }
+    const hitBIds = hitB.map((i) => blockers[i].id);
+    const hitNIds = hitN.map((i) => notes[i].id);
+    hitB.forEach((i) => dropBlockers.add(i));
+    hitN.forEach((i) => dropNotes.add(i));
+    suppressed.push({ name, blockers: hitBIds, notes: hitNIds });
+    N(`declared.absent.${name}`,
+      `按 board-manifest 声明缺失：${name}${files.length ? `（${files.join(' / ')}）` : ''} 按板类不需要 —— `
+      + '**这是声明的缺失，不是漏检**'
+      + (hitB.length ? `；已抑制 ${hitB.length} 条对应阻断（${[...new Set(hitBIds)].join(',')}）` : '；本就没有对应的阻断项'),
+      { declaredAbsent: name, suppressedBlockers: hitBIds, suppressedNotes: hitNIds });
+  }
+
+  // ④ structural：emptyLayers 把对应层的 empty 类阻断降为 note。
+  //    注意这只降「空层」这一族；GKO 闭合 / 尺寸可测 / 超框 / 钻孔 全部照旧 ——
+  //    「结构件只要求外形」不等于「结构件可以没有外形」。
+  if (!declVoidNoReason && mf.boardClass === 'structural' && mf.emptyLayers.length) {
+    const declaredLayers = new Set(mf.emptyLayers);
+    const emitted = new Set();
+    // 同一层可能同时有「阻断」（silk.top.empty）与「说明」（gerber.layer.empty）两处来源，
+    // 都降到同一条 declared.empty.<layer>；用 set 去重，免得同一个结论印两遍。
+    const emitEmpty = (layer, msg, ev) => {
+      if (emitted.has(layer)) return;
+      emitted.add(layer);
+      N(`declared.empty.${layer}`, msg, ev);
+    };
+    blockers.forEach((b, i) => {
+      if (dropBlockers.has(i)) return;
+      const layer = EMPTY_CLASS_LAYER[b.id];
+      if (!layer || !declaredLayers.has(layer)) return;
+      dropBlockers.add(i);
+      emitEmpty(layer,
+        `按 board-manifest 的 structural 声明：${layer} 层为空是板类固有属性（结构件没有铜/阻焊/丝印），不是漏检；`
+        + `原阻断 ${b.id} 已降为说明`,
+        { layer, from: b.id, downgraded: true });
+    });
+    notes.forEach((n, i) => {
+      if (dropNotes.has(i) || n.id !== 'gerber.layer.empty') return;
+      const ext = String(n.msg).slice(0, 3).toUpperCase();
+      if (!declaredLayers.has(ext)) return;
+      dropNotes.add(i);
+      emitEmpty(ext, `按 board-manifest 的 structural 声明：${ext} 层为空属板类固有属性，不是漏检`, { layer: ext, from: 'gerber.layer.empty' });
+    });
+  }
+
+  // ⑤ 双向核对：声明为空的东西，实测必须真的为空。
+  //    只查这一个方向：「发现但没声明」不构成假话（漏声明的后果是阻断保留，方向保守）。
+  if (mf.emptyLayers.length && facts.layers) {
+    for (const ext of mf.emptyLayers) {
+      const L = facts.layers[ext];
+      if (L && L.elems > 0) {
+        stale(`emptyLayers 声明 ${ext} 为空，但实测 ${L.elems} 个图元（d01=${L.d01} / d03=${L.d03} / regions=${L.regions}）—— 声明与事实不一致`,
+          { layer: ext, elems: L.elems });
+      }
+    }
+  }
+
+  // 显式重排数组：调用方持有的是这些数组本身（const 绑定，只能原地改）。
+  const keepB = blockers.filter((_, i) => !dropBlockers.has(i));
+  const keepN = notes.filter((_, i) => !dropNotes.has(i));
+  blockers.length = 0;
+  for (const b of keepB) blockers.push(b);
+  notes.length = 0;
+  for (const n of keepN) notes.push(n);
+  return { suppressed };
+}
+
+/** summary.line 的板类后缀。PASS 也点 —— 「这块板是什么类」是结论的一部分，不是附件。 */
+function manifestSummarySuffix(mf) {
+  if (mf.source === 'default') return `（${mf.boardClass}：无 board-manifest.json，按默认板类）`;
+  const parts = [];
+  if (mf.declaredAbsent.length) parts.push(`按声明缺失 ${mf.declaredAbsent.join(',')}`);
+  if (mf.emptyLayers.length) parts.push(`按声明空层 ${mf.emptyLayers.join(',')}`);
+  return parts.length ? `（${mf.boardClass}：${parts.join('；')}）` : `（${mf.boardClass}）`;
+}
 
 /* ============================ ZIP（只读 + 只存写） ============================ */
 
@@ -428,6 +742,15 @@ function check(dir, opts) {
 
   // ---------- 0. 目录 ----------
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error('目录不存在: ' + dir);
+
+  // ---------- 0b. 板类声明（可选文件 board-manifest.json） ----------
+  // 先读：后面的判据不看它（判据的严格度不因声明而变），它只在最后对**已有结论**做
+  // 「抑制 / 降级 / 矛盾」三种可见化改写。没有这个文件时 source=default、语义与引入前等价。
+  const mf = loadBoardManifest(dir);
+  if (mf.errors.length) {
+    B('manifest.invalid', `board-manifest.json 不合契约（整份声明作废，一切按默认 active 板判）：${mf.errors[0]}`,
+      { errors: mf.errors, sha256_12: mf.sha256_12, schema: 'schemas/board-manifest.schema.json' });
+  }
 
   // ---------- 1. 必需文件齐全 + 非空 + magic ----------
   const present = new Map();
@@ -977,11 +1300,21 @@ function check(dir, opts) {
 
   // ---------- 8. BOM 位号集合 ⇄ PnP 位号集合（互等） ----------
   const nlDes = (() => {
+    // 【已修的 bug】这里原先是 `JSON.parse(present.get('Netlist.json') && …toString())`：
+    // 文件缺失时 `&&` 短路成 `undefined`，于是「缺文件」被报成
+    // `netlist.parse「Netlist.json 解析失败: "undefined" is not valid JSON」`。
+    // 缺文件已经由 file.missing 报过一次；再把它说成「有但坏了」，
+    // 会把人的注意力引去查导出流程，而不是查这块板到底缺什么（实测踩在 pcb-art 的装饰板上）。
+    const entry = present.get('Netlist.json');
+    if (!entry) {
+      facts.netlist = { components: null, designators: null, present: false };
+      return null;
+    }
     try {
-      const j = JSON.parse(present.get('Netlist.json') && present.get('Netlist.json').buf.toString('utf8'));
+      const j = JSON.parse(entry.buf.toString('utf8'));
       const comps = j.components || {};
       const list = Object.values(comps).map((c) => String((c.props || {}).Designator || '').trim()).filter(Boolean);
-      facts.netlist = { components: Object.keys(comps).length, designators: list.length };
+      facts.netlist = { components: Object.keys(comps).length, designators: list.length, present: true };
       return new Set(list);
     } catch (e) { B('netlist.parse', 'Netlist.json 解析失败: ' + e.message); return null; }
   })();
@@ -1035,6 +1368,20 @@ function check(dir, opts) {
     else P('pdf.ok', `Board.pdf ${b.length} 字节 / ${pages} 页`);
   }
 
+  // ---------- 11. 板类声明：抑制 / 降级 / 矛盾（必须在所有判据跑完之后） ----------
+  // 只在最后改「已有结论的可见性」，不参与任何判据的判定 —— 所以不存在
+  // 「声明让某条检查变宽松」这条路径，只有「声明的缺失不再被读成漏检」这一条。
+  applyBoardManifest({ mf, dir, blockers, notes, facts, B, N });
+  // 纯增量字段：让「这块板被当成什么类、声明从哪来、声明文件的 sha」在机器可读输出里可查。
+  // sha256_12 是**声明文件**的哈希（不是产物哈希）；source=default 时没有文件，故为 null。
+  facts.boardManifest = {
+    boardClass: mf.boardClass,
+    declaredAbsent: mf.declaredAbsent.slice(),
+    source: mf.source,
+    sha256_12: mf.sha256_12,
+  };
+  const classSuffix = manifestSummarySuffix(mf);
+
   // ---------- 结果 ----------
   const verdict = blockers.length ? 'FAIL' : 'PASS';
   return {
@@ -1049,9 +1396,11 @@ function check(dir, opts) {
       warnings: warns.length,
       notes: notes.length,
       passes: passes.length,
+      // 板类后缀是本次契约新增的（PASS 也点）：一个「0 器件装饰板可下单」的结论，
+      // 如果不写板类，读者会以为它能贴片 —— 那正是「不存在的东西没在结论上可见」。
       line: blockers.length
-        ? `不能下单：${blockers.length} 项阻断 / ${warns.length} 项警告`
-        : `可打样：0 阻断 / ${warns.length} 项警告 / ${notes.length} 项说明`,
+        ? `不能下单${classSuffix}：${blockers.length} 项阻断 / ${warns.length} 项警告`
+        : `可打样${classSuffix}：0 阻断 / ${warns.length} 项警告 / ${notes.length} 项说明`,
     },
     // 只附加 `fix`，不新增/删除条目，不改 verdict/exit。
     // 表里没有的 id 原样输出（旧消费者看不出差别）。
@@ -1253,4 +1602,21 @@ function main() {
   return res.exit;
 }
 
-process.exitCode = main();
+/**
+ * 导出内部件，只为让 `test/board-class-gate.mjs` 能**直接**构造伪产物并断言判决。
+ *
+ * 为什么不让测试去 spawn 一个 CLI：drill.empty / structural 空层这几条语义需要一个
+ * 「8 层 Gerber 齐全但某层为空」的伪产物，测试要能改 ZIP 条目；共用同一份 ZIP 读/写
+ * 实现（而不是在测试里复制一份）才能保证「测的是这条闸门真正用的那把尺子」。
+ *
+ * **CLI 行为不变**：只有直接运行时才跑 main()。被 require 时不读 argv、不设 exitCode。
+ */
+module.exports = {
+  check, selftest, loadBoardManifest, applyBoardManifest, manifestSummarySuffix,
+  readZip, writeZipStored, parseGerber, parseDrill,
+  BOARD_CLASSES, DECLARABLE_ABSENT, EMPTY_LAYER_EXTS, MANIFEST_FILE,
+  EMPTY_CLASS_LAYER, ABSENT_BLOCKER_MATCHERS,
+  FIX,
+};
+
+if (require.main === module) process.exitCode = main();

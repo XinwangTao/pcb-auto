@@ -51,6 +51,23 @@ MCP 工具名是同名加 `pcb_` 前缀。**本页只记最终形态**，能力�
 示例：`node cli/pcb.mjs fabcheck examples/d1`（该样例退 1，1 条 `gerber.copper.thin`）
 失败时先看什么：输出里的 `blockerIds` 与 `blockers`；完整四数组明细用 `node scripts/fabcheck.js <dir>`（别用正则数 `"id"`，那是四个数组的总和）。
 
+**板类声明（可选）**：产物目录下可以放 `board-manifest.json`，声明这块板是什么类、
+按板类不需要哪些产物。契约与三种板类的判据见 [板类声明](../BOARD-MANIFEST.md)，
+形状真源是 `schemas/board-manifest.schema.json`。声明**只能抑制与它一一对应的阻断**，
+抑制一律进 `notes` 的 `declared.absent.<name>`（**不进 `passes`**）；声明与事实不符会记
+`manifest.declaration.stale` 并按未声明处理。没有这个文件时行为与引入前等价。
+
+新增的机器可读字段（纯增量）：
+
+| 字段 | 内容 |
+|---|---|
+| `facts.boardManifest` | `{ boardClass, declaredAbsent, source, sha256_12 }`；`source` 是 `board-manifest.json` 或 `default`，`sha256_12` 是声明文件哈希（default 时为 `null`） |
+| `summary.line` | 点明板类（PASS 也点），例：`可打样（decorative：按声明缺失 bom,pnp,netlist）：0 阻断 / …` |
+| `notes` | `declared.absent.<name>` / `declared.empty.<layer>` / `manifest.declaration.stale` |
+| `blockers` | 新增 `manifest.invalid` / `manifest.class.contradiction` / `manifest.rationale.missing`（都是**声明本身**有问题，修声明，不要改判据） |
+
+**退出码语义不变**：`0` / `1` / `2` 三个码的含义与上面表格一致，板类声明不新增第四个码。
+
 ## `review`
 
 用法：`node cli/pcb.mjs review <目录> [--stages gerbers,schematic,pcb,cross,emc,thermal,spice,bom] [--strict] [--online]`

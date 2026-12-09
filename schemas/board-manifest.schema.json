@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pcb-auto.invalid/schemas/board-manifest.schema.json",
+  "title": "board-manifest.json —— 产物目录的板类声明",
+  "description": "放在 out/<run>/ 下的可选文件。作用是让「这块板本来就不需要 BOM/PnP/Netlist/钻孔」变成一条**可审计的声明**，而不是看起来像漏检。没有这个文件时行为与引入前完全等价（boardClass 缺省 active、declaredAbsent 缺省 []）。唯一的合法用途是**说明板类**；它不改变任何一条判据的严格程度，只允许抑制与「声明的缺失」一一对应的阻断，且抑制一律在 notes 里留 declared.absent.<name> 记录。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion"],
+  "properties": {
+    "schemaVersion": {
+      "const": 1,
+      "description": "契约版本。只接受数字 1；其它值一律按 manifest.invalid 阻断（fail closed，不猜未来版本的语义）。"
+    },
+    "boardClass": {
+      "enum": ["active", "decorative", "structural"],
+      "default": "active",
+      "description": "active=要贴片/要电气功能的正常板；decorative=0 器件的装饰性板（艺术/标识板）；structural=只看外形与安装孔的结构件。缺省 active。"
+    },
+    "declaredAbsent": {
+      "type": "array",
+      "uniqueItems": true,
+      "default": [],
+      "items": {
+        "enum": ["bom", "pnp", "netlist", "board_pdf", "testpoints", "drill", "steel_paste"]
+      },
+      "description": "按板类不需要的产物。每一项只能抑制与它对应的阻断，绝不算作 pass；且声明必须与事实一致（文件真的没有/钻孔真的 0 个），否则记 manifest.declaration.stale 并按未声明处理。"
+    },
+    "emptyLayers": {
+      "type": "array",
+      "uniqueItems": true,
+      "default": [],
+      "items": {
+        "enum": ["GTL", "GBL", "GTS", "GBS", "GTO", "GBO", "GTP", "GBP"]
+      },
+      "description": "仅 boardClass=structural 允许非空：声明这些层为空是板类固有属性（结构件没有铜/阻焊/丝印），据此把对应层的 empty 类阻断降为 note。声明为空但实测非空 ⇒ manifest.declaration.stale。"
+    },
+    "rationale": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S",
+      "description": "非空人话理由。declaredAbsent 或 emptyLayers 非空时必填；缺失/空白 ⇒ manifest.rationale.missing 阻断。"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          {
+            "required": ["declaredAbsent"],
+            "properties": { "declaredAbsent": { "minItems": 1 } }
+          },
+          {
+            "required": ["emptyLayers"],
+            "properties": { "emptyLayers": { "minItems": 1 } }
+          }
+        ]
+      },
+      "then": {
+        "required": ["rationale"],
+        "properties": { "rationale": { "type": "string", "pattern": "\\S" } }
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          { "required": ["boardClass"], "properties": { "boardClass": { "const": "active" } } },
+          { "not": { "required": ["boardClass"] } }
+        ]
+      },
+      "then": {
+        "properties": {
+          "declaredAbsent": { "maxItems": 0 },
+          "emptyLayers": { "maxItems": 0 }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["boardClass"],
+        "properties": { "boardClass": { "const": "decorative" } }
+      },
+      "then": {
+        "properties": { "emptyLayers": { "maxItems": 0 } }
+      }
+    }
+  ]
+}

@@ -102,12 +102,28 @@ const GATES = [
   ['test/drc-verdict-gate.mjs'],
   ['test/fabcheck-drc-scope-gate.mjs'],
   ['test/fabcheck-selftest.mjs'],
+  // 板类声明（`board-manifest.json`）的**语义**契约，不只是 schema 形状。
+  //
+  // 它守的是 fabcheck 自己的新能力：装饰板 / 结构件可以「按板类不需要」某些产物。
+  // 而任何能**降低阻断**的声明都有同一种腐化方式 —— 变成一块橡皮擦（谁想通过就写个
+  // decorative）。所以每个抑制场景都成对断言：带声明 → exit 0，**同一份产物拿掉声明**
+  // → 原阻断必须回来。没有这道闸门，「判据认了这份声明」和「声明是真的」就分不开。
+  ['test/board-class-gate.mjs'],
   ['test/via-restore-accounting.mjs'],
   ['test/epvia-size-gate.mjs'],
   ['test/stitch-crossnet-accounting.mjs'],
   ['test/runall-exitcode-gate.mjs'],
   ['test/runall-fabcheck-on-fail.mjs'],
   ['test/rundir-space-gate.mjs'],
+  // 自愈阶梯的「单调最优棘轮」（core/monotonic-ladder.mjs）：它决定「历史最优快照是哪一份」。
+  // 它**不产出新的通过/不通过**，所以坏了不会让任何下游闸门变红 —— 只是把更差的一次
+  // 选成最优，产物依然是块板。这正是最难被发现、也最贵（白跑 2–20 分钟构建）的坏法。
+  // 穷举 + 固定 seed 属性测试 + 语料里真实发生过的坏形状，逐条钉住文件头的不变式。
+  ['test/monotonic-ladder-gate.mjs'],
+  // 棘轮**真的被 run-all.ps1 调用**、而且结果被消费（不是只多打一行日志）。
+  // 静态锚点找调用点/消费点/降级分支 + 真跑 CLI 验退出码契约 + 可选 pwsh 语法门。
+  // 没有它，「接线被删掉」和「接线在」在其它闸门的读数上完全一样。
+  ['test/monotonic-ladder-wire-gate.mjs'],
   // ── 交付 / 接口 ──────────────────────────────────────────────
   ['test/smoke.mjs'],
   ['test/plugin-harness.mjs'],
@@ -461,6 +477,36 @@ const GATES = [
   // $script:LastFmtBad 的唯一初始化点在**失败分支**，成功分支读到 $null。
   // 这是「读不到输入却报通过」的镜像：读得到输入却报没读到。
   ['test/fmt-null-gate.mjs'],
+
+  // ── 量具与探针 ────────────────────────────────────────────────
+  //
+  // **它们不判定好坏，只把「未知 / 退化 / 成本」变成带分母的读数。**
+  // 没有它们，讨论「性能与可复现性」就只能是感觉：同一句话在有人量过和没人量过之间，
+  // 区别不是「更可信」，而是「是不是一个可反驳的主张」。
+  //
+  // 这三条都**全程离线**：只读 out/ 历史产物与设计，不启动 EDA、不跑构建。
+  //
+  // 确定性探针：把「同一设计多次运行结果不完全一致」这句文档措辞变成带分母的读数
+  // （受控配对 = 同设计内容 + 同 pipeline3.js sha；不变键一致率）。
+  // **主入口不进 CI**：它是探针，exit 1 是**读数**（当前语料 A 组一致率 78.22% =
+  // 确实不完全一致），不是异常；把一条「结论为否」的探针挂进全量闸门，只会让套件
+  // 长期红着，而长期红着的闸门只会教人忽略它。这里注册 --selftest（约 0.1 s），
+  // 钉住它**自己的判据代码**（一致→0 / 不一致→1 / 跨版本→证据不足 / 缺键→不一致）。
+  // 要读数就手动跑：`node test/determinism-probe.mjs`（约 0.5 s，写 out/_probe/determinism/）。
+  ['test/determinism-probe.mjs', '--selftest'],
+  // 判定层召回回放：量的是「被判『自评失败』的产物里，今天有多少其实能下单」——
+  // 每一份都是已经跑完的 2–20 分钟构建被判定层白扔。三组计数（真阴 / 假阴 / 读不出）
+  // 互斥，读不出的绝不并进前两组。
+  // **主入口不进 CI**：实测两次 49.8 s / 62.0 s（跨过 60 s 口径，且波动大），
+  // 并且它的 exit 1 同样是**结论**（假阴性率超基线阈值），不是回归。
+  // 这里注册 --selftest（约 0.4 s），钉住三类归类。
+  // 要读数就手动跑：`node test/judgment-recall.mjs`（约 50–62 s）。
+  ['test/judgment-recall.mjs', '--selftest'],
+  // 成本档位量具：回答「这块板落在哪一档、哪一档靠什么机制够不到」。
+  // 它**永不用 1 表示「太贵」**（1 在本仓库留给「结论是否」），主入口退 0 且只要约 2.7 s，
+  // 所以直接注册主入口。`--no-write` 是不让它往 out/_probe/cost/ 落盘：
+  // 闸门只负责「量得出来」，读数文件由人显式跑时生成。
+  ['test/cost-tier.mjs', '--no-write'],
 ];
 
 const argv = process.argv.slice(2);
