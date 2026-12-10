@@ -15,6 +15,9 @@
 //   ④ **失败闭合**：没显式说 fabcheck 可下单 ⇒ 当不可下单
 //   ⑤ **自证未产出**（killRate=null）⇒ UNVERIFIED_CHECKER，不是通过
 //   ⑥ **四通道不合并**：reasons 只装确定性阻断原因；CONDITIONAL/VERIFIED/HOLD 时为空
+//   ⑦ **层自身出错**（采集崩溃 / 层崩溃）⇒ BLOCKED，不许被当成「这层没问题」
+//      —— 这条是 `board-verdict-mutation-gate.mjs` 的「层错误不算阻断」变异体
+//      暴露出来的真实盲区：以前删掉 layerErrors 那一行，本闸门全绿
 //
 // 另外钉住证据包的**原子性**与**完整性校验**（半成品证据包比没有更糟）。
 //
@@ -219,7 +222,24 @@ const CLEAN = {
     truthy.verdict === VERDICT.BLOCKED, truthy.verdict)
 }
 
-// ── ⑤ 自证未产出按未达标 ──────────────────────────────────────────
+// ── ⑤ 层自身出错不许被当成通过 ────────────────────────────────────
+{
+  /*
+   * 这一组是补上来的，来源是一次**真实的漏杀**：变异体把
+   * `for (const item of (ev.layerErrors || [])) reasons.push(...)` 改成空循环，
+   * 本闸门仍然全绿 —— 因为「层采集崩溃」与「层采集完没问题」在结论上无法区分了。
+   *
+   * 这类错最危险：层的**采集**崩了，输出里没有任何「失败」字样，读者只会看到
+   * 「没有硬伤」。所以必须单独钉：崩溃 ⇒ 阻断，且原文进 reasons（可归因到哪一层）。
+   */
+  const layerBoom = arbitrate({ ...CLEAN, layerErrors: ['L2 采集崩溃'] })
+  check('★ 证据层自身出错 ⇒ BLOCKED（崩溃不等于「这层没问题」）',
+    layerBoom.verdict === VERDICT.BLOCKED, layerBoom.verdict)
+  check('   └ 且层错误原文进 reasons（能归因到哪一层炸了）',
+    layerBoom.reasons.some((r) => /L2 采集崩溃/.test(r)), JSON.stringify(layerBoom.reasons).slice(0, 140))
+}
+
+// ── ⑥ 自证未产出按未达标 ──────────────────────────────────────────
 {
   const noKill = arbitrate({ ...CLEAN, killRate: null })
   check('★ 击杀率未产出（null）⇒ UNVERIFIED_CHECKER，不是通过',
@@ -232,7 +252,7 @@ const CLEAN = {
     nan.verdict === VERDICT.UNVERIFIED_CHECKER, nan.verdict)
 }
 
-// ── ⑥ 四通道不合并 ────────────────────────────────────────────────
+// ── ⑦ 四通道不合并 ────────────────────────────────────────────────
 {
   const cases = [
     ['CONDITIONAL', { conditionals: ['灰区'] }],
@@ -259,7 +279,7 @@ const CLEAN = {
   check('★ 模型意见不能推翻 BLOCKED', modelSaysFine.verdict === VERDICT.BLOCKED, modelSaysFine.verdict)
 }
 
-// ── ⑦ 证据包：原子性 + 完整性 ────────────────────────────────────
+// ── ⑧ 证据包：原子性 + 完整性 ────────────────────────────────────
 {
   const tmp = mkdtempSync(join(tmpdir(), 'bvpack-'))
   try {

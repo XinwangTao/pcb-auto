@@ -1661,9 +1661,38 @@ export async function boardVerdict(args = {}, opt = {}) {
     // 杀手闸门自己跑不起来：killRate 保持 null ⇒ 按「自证未产出」处理（不许当通过）
     layerErrors.push('变异击杀闸门未能运行 —— 检查器敏感度未知，按自证未达标记')
   }
+
+  /*
+   * ③-b **仲裁器自身**的变异击杀率（test/board-verdict-mutation-gate.mjs）。
+   *
+   * 上面那个数证明的是 design-lint 会不会抓缺陷；它一个字都没说「仲裁器自己
+   * 的判据敏感吗」。删掉 `|| notRun.length` 那种改动，design-lint 的击杀率纹丝不动。
+   *
+   * 两处自证**取 min**：板级结论只能被更严的证据降级，绝不能被两次自证里
+   * 更好的那个抬上去 —— 否则「多跑一道自证」会变成升级手段，那正是本模块
+   * 存在的理由的反面。
+   *
+   * 任一方没产出 ⇒ 整体 null（按自证未产出处理），**不是**用另一方顶上：
+   * 拿一个能跑的数字去替代一个跑不动的数字，就是把「没量到」说成「量到了」。
+   */
+  let arbKillRate = null
+  try {
+    const r = await run(nodeBin(), [join(root, 'test', 'board-verdict-mutation-gate.mjs')], {
+      cwd: root, signal: opt.signal, timeoutMs: opt.timeoutMs || 300000,
+    })
+    const txt = String(r.out || '') + String(r.err || '')
+    const m = /击杀率\s+(\d+)\/(\d+)/.exec(txt)
+    if (m) arbKillRate = Number(m[1]) / Number(m[2])
+    inputs.push({ path: join(root, 'test', 'board-verdict-mutation-gate.mjs') })
+  } catch {
+    layerErrors.push('仲裁器变异击杀闸门未能运行 —— 仲裁器敏感度未知，按自证未达标记')
+  }
+  if (arbKillRate === null || killRate === null) killRate = null
+  else killRate = Math.min(killRate, arbKillRate)
+
   conditionals.push(
-    `[自证范围] 击杀率 ${killRate === null ? '未产出' : killRate.toFixed(3)} 是**闸门对 design-lint** 的敏感度，`
-    + '不是「这块板的检查」的敏感度。板级变异自证（L6）尚未实现。',
+    `[自证范围] 击杀率 ${killRate === null ? '未产出' : killRate.toFixed(3)} 取「design-lint 闸门」与「仲裁器源码变异」两处自证的**较小值**；`
+    + '两者都不是「这块板的检查」的敏感度，板级变异自证（L6）尚未实现。',
   )
 
   // ── ④ 必需但未实现 / 非必需未执行 ───────────────────────────

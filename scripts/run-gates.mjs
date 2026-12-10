@@ -259,6 +259,20 @@ const GATES = [
   // 因为它看起来杀掉了，而真正该抓它的那条判据可能已经坏了）。
   // 下限硬编码、无关闭开关；另断言语料条数下限（否则「100% 击杀」可能来自一条语料）。
   ['test/mutation-kill-gate.mjs'],
+  // 板级结论**仲裁器源码**的变异击杀率（与上一条互补，不重复）。
+  //
+  // 上一道变异的是**输入**（设计 JSON），检查器固定。它留下一个盲区：
+  // 仲裁器源码可以被改坏而闸门全绿 —— 最危险的形状只差一个片段，
+  // 删掉 `|| notRun.length` 就能让「必需层未执行」再也压不住 CONDITIONAL，
+  // 结论被**升级**，而没有任何数据被改过。
+  //
+  // 做法：把 core/board-verdict.mjs 镜像进临时目录、只改一处、跑**真闸门**
+  // （board-verdict-gate.mjs，走它原本的 ROOT/core 布局，不加 --module 开关 ——
+  // 加了就能靠「指向假模块」伪造击杀）。要求退 1 且 FAIL 行命中该抓它的那条断言。
+  // 已证可失败：加上它之前，「层错误不算阻断」这个变异体让老闸门全绿（漏杀 1/11），
+  // 补上「证据层自身出错 ⇒ BLOCKED」断言后才 11/11。
+  // 下限硬编码、无关闭开关；语料条数下限防「100% 击杀」来自两三条语料。
+  ['test/board-verdict-mutation-gate.mjs'],
   // fabcheck-matrix-decide 是纯函数单测（毫秒级、不碰 out/），先跑它：
   // 退出码语义（0/1/2 三态）错了的话，下面那张矩阵的结论根本不可信。
   ['test/fabcheck-matrix-decide.mjs'],
@@ -556,6 +570,13 @@ const GATE_WATCH = {
   'test/design-lint-gate.mjs': ['scripts/design-lint.js', 'scripts/pin-derive.js', 'designs/_catalog.json', 'core/ops.mjs'],
   'test/remediation-command-gate.mjs': ['core/ops.mjs', 'cli/pcb.mjs', 'scripts/design-lint.js', 'scripts/audit-design.js'],
   'test/board-verdict-gate.mjs': ['core/board-verdict.mjs', 'core/board-layers.mjs', 'core/evidence-pack.mjs'],
+  // 变异击杀率闸门的输入面 = 被变异的源码 + 它镜像进临时目录的支撑件 + 被它当判据跑的那道闸门。
+  // 若运行中途有人改了其中任何一个，这一轮量的就不是同一个对象 ⇒ 记 ENV_INPUT_CHANGED(2)，
+  // 不能记 1：漏杀与「源码在量的时候被改了」的处置完全相反。
+  'test/board-verdict-mutation-gate.mjs': [
+    'core/board-verdict.mjs', 'core/board-layers.mjs', 'core/evidence-pack.mjs',
+    'test/board-verdict-gate.mjs',
+  ],
   'test/mutation-kill-gate.mjs': ['scripts/design-lint.js', 'scripts/pin-derive.js', 'designs/_catalog.json'],
 };
 
