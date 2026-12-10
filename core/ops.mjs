@@ -1913,11 +1913,104 @@ export function invocationError(code, message, detail = {}, nextAction = '') {
   return env
 }
 
+/** JSON Schema 允许的具名类型。`null` 不在内：core 的声明表里没有可空参数。 */
+const JSON_SCHEMA_TYPES = Object.freeze(['string', 'number', 'integer', 'boolean', 'array', 'object'])
+const JSON_SCHEMA_TYPE_SET = new Set(JSON_SCHEMA_TYPES)
+
+/**
+ * `'X[]'` 糖里 X 允许的取值：只允许**标量**元素。
+ * 元素还是数组时必须换一种写法 —— 于是 `'string[][]'` 在这里被拒，
+ * 而不是生成一个嵌套 array、让 `items.type` 又变成非法字符串。
+ */
+const ARRAY_ITEM_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'object'])
+
+/** 声明值的可读形式：字符串带引号；`undefined` 不能被打印成空串。 */
+function declText(t) {
+  if (typeof t === 'string') return `'${t}'`
+  if (t === undefined) return 'undefined'
+  try { return JSON.stringify(t) ?? String(t) } catch { return String(t) }
+}
+
+const ALLOWED_DECL_TEXT = `可用：${JSON_SCHEMA_TYPES.join(' / ')}，或 'X[]' 形式的数组`
+
+/** 非法声明抛的错：**必须**点名参数名 + 拿到的声明 + 允许清单，读者才能直接照做。 */
+function badDecl(name, got, hint) {
+  return new Error(`pcb-auto: 参数 ${name} 的类型声明 ${declText(got)} 不是合法 JSON Schema 类型（${ALLOWED_DECL_TEXT}）`
+    + (hint ? `。${hint}` : ''))
+}
+
+/**
+ * 裸 `'array'` 声明：`array` 本身是合法类型，但**缺元素类型** ⇒ 写不出合法的 `items`。
+ * 猜一个元素类型（比如 string）会让 schema「合法但语义错」，而且没有任何闸门会红 ——
+ * 所以拒绝，并给出能直接照做的写法。
+ */
+function bareArrayDecl(name) {
+  return new Error(`pcb-auto: 参数 ${name} 声明为 'array' 但没有元素类型 —— 无法生成合法的 items；`
+    + `请写成 '<元素类型>[]'（例如 'string[]'）。可用的元素类型：${[...ARRAY_ITEM_TYPES].join(' / ')}`)
+}
+
+/**
+ * 生成结果的最后一道自检。
+ *
+ * 这段代码同时驱动 DSH 插件（`ctx.tools.register`）、MCP 的 `tools/list` 与
+ * CLI 的 `describe`，其中前两个会把 schema **整份**交给模型 API。所以自检不是
+ * 「测试里再验一遍」，而是生产路径上最后一道拦网：`toJsonSchema` 一旦吐出非法
+ * schema，外面没有任何一层会替它挡住。
+ *
+ * @param {Record<string, unknown>} schema
+ */
+function assertJsonSchema(schema) {
+  const problems = []
+  if (!schema || schema.type !== 'object') problems.push('根节点必须是 type:object')
+  if (!schema || schema.additionalProperties !== false) problems.push('根节点必须 additionalProperties:false')
+  const props = (schema && schema.properties) || {}
+  if (props === null || typeof props !== 'object' || Array.isArray(props)) problems.push('properties 必须是对象')
+  for (const [k, p] of Object.entries(props)) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) { problems.push(`属性 '${k}' 不是对象`); continue }
+    if (typeof p.type !== 'string' || !JSON_SCHEMA_TYPE_SET.has(p.type)) {
+      problems.push(`属性 '${k}' 的 type=${declText(p.type)} 不在允许集合（${JSON_SCHEMA_TYPES.join(' / ')}）`)
+    }
+    if (p.type === 'array') {
+      const it = p.items
+      if (!it || typeof it !== 'object' || typeof it.type !== 'string' || !JSON_SCHEMA_TYPE_SET.has(it.type)) {
+        problems.push(`属性 '${k}' 是 array 但 items.type=${declText(it && it.type)} 不是合法类型`)
+      }
+    }
+    if (typeof p.description !== 'string') problems.push(`属性 '${k}' 的 description 不是字符串`)
+  }
+  if (schema && schema.required !== undefined) {
+    if (!Array.isArray(schema.required)) {
+      problems.push('required 必须是数组')
+    } else {
+      for (const r of schema.required) {
+        if (!Object.prototype.hasOwnProperty.call(props, r)) problems.push(`required 里的 '${r}' 不在 properties 里`)
+      }
+    }
+  }
+  if (problems.length) {
+    throw new Error('pcb-auto: toJsonSchema 生成结果自检失败 —— 这份 schema 会被送进模型 API，'
+      + '非法 ⇒ 400 ⇒ 整个会话每次请求都不可用：\n  - ' + problems.join('\n  - '))
+  }
+  return schema
+}
+
 /**
  * 把 core 的参数声明翻译成**标准 JSON Schema**。
  *
  * MCP 的 `tools/list` 与 DSH 插件的 `ctx.tools.register` 都要这个形状，
  * 所以只写一份 —— 两份一定会漂，漂开的表现是「文档说 A、接口做 B」。
+ *
+ * ## 为什么非法声明必须**抛错**，而不是透传或猜一个类型（2026-12-09 真实事故）
+ *
+ * 曾经这里把 core 内部的声明糖 `'string[]'` 原样写进 `type` 字段，生成
+ * `{"type":"string[]"}`。那不是合法 JSON Schema，模型 API 直接回
+ * `400 tools.37.function.parameters/properties/lcsc/type: invalid JSON Schema`，
+ * 并拒掉**整个 tools 数组**。后果不是「pcb 工具不可用」，而是**整个 DSH 会话每次请求都 400**
+ * —— 连「把它改好」的那个会话都起不来。
+ *
+ * 所以规矩是：不认识就大声失败（本仓库硬规矩：静默降级比大声失败更危险）。
+ * 透传一个不认识的字符串 = 把一次 400 装进一个「函数成功返回」的外观里；
+ * 猜一个类型更糟 —— schema 看起来合法、语义是错的，而且没有任何闸门会红。
  *
  * @param {Record<string, {type: string, required?: boolean, description?: string}>} spec
  */
@@ -1925,15 +2018,32 @@ export function toJsonSchema(spec) {
   const properties = {}
   const required = []
   for (const [k, v] of Object.entries(spec || {})) {
-    properties[k] = {
-      type: v.type === 'integer' ? 'integer' : v.type,
-      description: v.description || '',
+    const decl = (v && typeof v === 'object') ? v : {}
+    const rawType = decl.type
+    // description 缺省是空串（既有契约），但**非字符串**不静默改写 —— 交给下面的自检报错。
+    const description = decl.description === undefined || decl.description === null ? '' : decl.description
+    let prop
+    if (typeof rawType !== 'string' || rawType === '') {
+      throw badDecl(k, rawType)
+    } else if (rawType.endsWith('[]')) {
+      const itemType = rawType.slice(0, -2)
+      if (!ARRAY_ITEM_TYPES.has(itemType)) throw badDecl(k, rawType)
+      prop = { type: 'array', items: { type: itemType }, description }
+    } else if (rawType === 'array') {
+      // 没有元素类型就写不出合法的 items；猜一个（如 string）会让 schema「合法但语义错」。
+      throw bareArrayDecl(k)
+    } else if (JSON_SCHEMA_TYPE_SET.has(rawType)) {
+      // `integer` 与 JSON Schema 同名，原样保留（不要翻成 number：那会把整数约束丢掉）。
+      prop = { type: rawType, description }
+    } else {
+      throw badDecl(k, rawType)
     }
-    if (v.required) required.push(k)
+    properties[k] = prop
+    if (decl.required) required.push(k)
   }
   const s = { type: 'object', properties, additionalProperties: false }
   if (required.length) s.required = required
-  return s
+  return assertJsonSchema(s)
 }
 
 /**

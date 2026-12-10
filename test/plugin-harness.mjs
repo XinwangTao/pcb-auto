@@ -164,8 +164,21 @@ check('每个工具的参数声明与 core 的 args 一致', () => {
     for (const k of wantKeys) {
       const want = op.args[k]
       const got = props[k]
-      const wantType = want.type === 'integer' ? 'integer' : want.type
-      if (got.type !== wantType) problems.push(`${opName}.${k}: type ${got.type} ≠ ${wantType}`)
+      // core 的声明糖 `'X[]'` 翻译成 {type:'array', items:{type:'X'}}。
+      // 这里必须按**语义**比较：期望的 JSON Schema 形状是什么，而不是把声明糖原样对字符串 ——
+      // 旧写法期望 got.type === 'string[]'，等于让闸门为非法形状背书（2026-12-09 事故的
+      // 第二半：修好生成器，闸门反而变红，于是最可能的「修复」是被迫回退生成器）。
+      if (want.type.endsWith('[]')) {
+        const itemType = want.type.slice(0, -2)
+        if (got.type !== 'array') {
+          problems.push(`${opName}.${k}: type ${got.type} ≠ array（声明是 ${want.type}）`)
+        } else if (!got.items || got.items.type !== itemType) {
+          problems.push(`${opName}.${k}: items.type ${got.items && got.items.type} ≠ ${itemType}（声明是 ${want.type}）`)
+        }
+      } else if (got.type !== want.type) {
+        // `integer` 与 JSON Schema 同名，原样比 —— 不要翻成 number（那会丢掉整数约束）。
+        problems.push(`${opName}.${k}: type ${got.type} ≠ ${want.type}`)
+      }
       const wantReq = Boolean(want.required)
       if (requiredKeys.includes(k) !== wantReq) {
         problems.push(`${opName}.${k}: required ${requiredKeys.includes(k)} ≠ ${wantReq}`)
@@ -174,6 +187,102 @@ check('每个工具的参数声明与 core 的 args 一致', () => {
   }
   assert(problems.length === 0, problems.join('\n'))
   return `${Object.keys(core.OPS).length} 个工具的参数都对得上`
+})
+
+// ── 这次事故的直接闸门：注册出去的 schema 必须是**合法 JSON Schema** ──────────
+// 2026-12-09 的真实故障：`{"type":"string[]"}` 不是一个合法类型，模型 API 回
+// `400 tools.37.function.parameters/properties/lcsc/type: invalid JSON Schema`
+// 并拒掉**整个 tools 数组** ⇒ 那个会话每次请求都 400，连修它的会话都起不来。
+// 这条闸门就是对着它：任何 tool 的 parameters / output.schema 里出现一个不合法的
+// type，就当场红，而不是等真实 DSH 发一次请求才知道。
+const JSON_SCHEMA_TYPES = ['string', 'number', 'integer', 'boolean', 'array', 'object', 'null']
+
+check('每个已注册工具的 parameters / output.schema 都是合法 JSON Schema', () => {
+  const problems = []
+  const asType = (t) => (typeof t === 'string' ? JSON.stringify(t) : String(t))
+  const walk = (node, path, toolName) => {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) {
+      problems.push(`${toolName}.${path} 不是对象`)
+      return
+    }
+    if (Object.prototype.hasOwnProperty.call(node, 'type')) {
+      const t = node.type
+      // 含 `[`/`]` 的一律非法：这正是本次事故的形状（`string[]`）。
+      if (typeof t !== 'string' || t.includes('[') || t.includes(']') || !JSON_SCHEMA_TYPES.includes(t)) {
+        problems.push(`${toolName}.${path} type=${asType(t)} —— 不是合法 JSON Schema 类型`
+          + '（模型 API 会 400，整个会话不可用）')
+      }
+      if (t === 'array') {
+        const it = node.items
+        if (!it || typeof it !== 'object' || typeof it.type !== 'string' || !JSON_SCHEMA_TYPES.includes(it.type)) {
+          problems.push(`${toolName}.${path} 是 array 但没有合法的 items.type（${asType(it && it.type)}）`
+            + '（模型 API 会 400，整个会话不可用）')
+        }
+      }
+    }
+    if (node.properties !== undefined) {
+      if (!node.properties || typeof node.properties !== 'object' || Array.isArray(node.properties)) {
+        problems.push(`${toolName}.${path}.properties 不是对象`)
+      } else {
+        if (node.required !== undefined) {
+          if (!Array.isArray(node.required)) {
+            problems.push(`${toolName}.${path}.required 不是数组`)
+          } else {
+            for (const r of node.required) {
+              if (!Object.prototype.hasOwnProperty.call(node.properties, r)) {
+                problems.push(`${toolName}.${path}.required 含 '${r}'，但它不在 properties 里`)
+              }
+            }
+          }
+        }
+        for (const [k, v] of Object.entries(node.properties)) {
+          if (!v || typeof v !== 'object' || Array.isArray(v)) {
+            problems.push(`${toolName}.${path}.properties.${k} 不是对象`)
+            continue
+          }
+          if (typeof v.description !== 'string') {
+            problems.push(`${toolName}.${path}.properties.${k} 的 description 不是字符串`)
+          }
+          walk(v, `${path}.properties.${k}`, toolName)
+        }
+      }
+    }
+    if (node.items !== undefined) walk(node.items, `${path}.items`, toolName)
+  }
+  for (const t of ctx._tools) {
+    walk(t.parameters, 'parameters', t.name)
+    if (!t.output || !t.output.schema) {
+      problems.push(`${t.name} 缺 output.schema（这条闸门无法检查它）`)
+    } else {
+      walk(t.output.schema, 'output.schema', t.name)
+    }
+  }
+  // 0 个工具不是「全部合法」：那是没有可检查对象（apply 失败时就是这个形状）。
+  assert(ctx._tools.length > 0, '一个工具都没注册 —— 这条闸门没有可检查的对象，不算通过')
+  assert(problems.length === 0, problems.join('\n'))
+  return `${ctx._tools.length} 个工具的 parameters + output.schema 全部合法`
+})
+
+// ── 反向证明：闸门必须能失败 ────────────────────────────────────────────────
+// 只证明「当前全绿」不算验证 —— 生成器变松之后这条新闸门如果还恒绿，它就是装饰。
+// 这里直接喂一个非法声明：生成器必须抛错，且错误信息点名参数名。
+// 之后手动把 ops.mjs 的 `'X[]'` 分支改坏跑一遍，应看到 PLUGIN=FAIL / exit 1。
+check('合法声明通过 / 非法声明必须抛错（生成器闸门的反向证明）', () => {
+  const good = core.toJsonSchema({ good: { type: 'string[]', required: true, description: '合法样本' } })
+  assert(good.properties.good.type === 'array' && good.properties.good.items.type === 'string',
+    `合法声明 'string[]' 没翻成 array+items：${JSON.stringify(good.properties.good)}`)
+  assert(JSON.stringify(good.required) === '["good"]', '合法样本的 required 丢了')
+  let err = null
+  try {
+    core.toJsonSchema({ bad: { type: 'string[][]' } })
+  } catch (e) {
+    err = e
+  }
+  assert(err, "非法声明 'string[][]' 没有抛错 ⇒ 生成器变松了：非法 type 会被原样送进模型 API，"
+    + '400，整个会话不可用')
+  assert(err.message.includes('bad'), `错误信息没点名参数名 bad：${err.message}`)
+  assert(err.message.includes('string[][]'), `错误信息没带原来的声明 'string[][]'：${err.message}`)
+  return '合法通 / string[][] 抛错并点名 bad'
 })
 
 check('每个工具都有可渲染的 output（描述 + render）', () => {

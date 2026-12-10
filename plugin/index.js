@@ -117,22 +117,52 @@ export async function apply(ctx, config = {}) {
     process.stderr.write(`[pcb-auto] 仓库根 = ${root}（来源：${how}）版本 = ${VERSION}\n`)
   }
 
+  /*
+   * 参数 schema 只写一份：core 的 toJsonSchema（MCP 服务器也转发它）。
+   *
+   * 先在**注册之前**把所有工具的参数 schema 算完，任何一个失败就整体失败。
+   * 为什么不能 catch 住然后 `console.warn` 跳过这个工具：那会把「工具没挂上」变成
+   * 静默事实 —— 插件页照样显示「已启用」，模型却看不到这个工具，用户只会觉得
+   * 「模型不会用 pcb-auto」。要么整体成功，要么大声失败（本仓库硬规矩）。
+   *
+   * 失败还必须**点名 op**：真实事故的报错是
+   * `tools.37.function.parameters/properties/lcsc/type: invalid JSON Schema`，
+   * `tools.37` 只是数组下标，光看它不知道是 12 个工具里的哪一个。
+   */
+  const planned = []
   for (const [opName, op] of Object.entries(OPS)) {
     const toolName = `pcb_${opName.replace(/-/g, '_')}`
+    let parameters
+    try {
+      parameters = toJsonSchema(op.args)
+    } catch (e) {
+      const err = new Error(
+        `pcb-auto: 工具 ${toolName}（op=${opName}）的参数 schema 生成失败 —— 插件整体不注册，`
+        + `因为一份非法 schema 会让模型 API 拒掉整个 tools 数组：${e && e.message}`,
+        { cause: e },
+      )
+      err.opName = opName
+      err.toolName = toolName
+      throw err
+    }
+    planned.push({ opName, op, toolName, parameters })
+  }
+
+  // 到这里全部 schema 都已合法：一次性注册，不会留下「注册了一半」的中间态。
+  for (const { opName, op, toolName, parameters } of planned) {
     ctx.tools.register({
       name: toolName,
       description: `${op.summary}\n\n${op.summaryEn}\n\n`
         + '判定规则：exitCode 0 = 通过，1 = 结论为「否」（这是**结果**不是错误），2 = 调用参数有问题。'
         + `\n副作用：${op.access.effect}；需要 EDA：${op.access.needsEda ? '是' : '否'}；幂等：${op.access.idempotent ? '是' : '否'}。`,
-      // 参数 schema 只写一份：core 的 toJsonSchema（MCP 服务器也转发它）。
-      parameters: toJsonSchema(op.args),
+      parameters,
       output: {
         schema: {
           type: 'object',
           additionalProperties: true,
           properties: {
-            ok: { type: 'boolean' },
-            exitCode: { type: 'integer' },
+            ok: { type: 'boolean', description: '本次操作是否全部成功（这是自述字段；「能不能下单」看 fabcheck 的退出码）' },
+            exitCode: { type: 'integer', description: '退出码：0 通过 / 1 结论为「否」（结果，不是错误）/ 2 没能测或参数错' },
             at: { type: 'string', description: '本次测量的时刻（ISO 8601）' },
           },
         },
