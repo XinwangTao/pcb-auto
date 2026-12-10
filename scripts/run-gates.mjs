@@ -273,6 +273,22 @@ const GATES = [
   // 补上「证据层自身出错 ⇒ BLOCKED」断言后才 11/11。
   // 下限硬编码、无关闭开关；语料条数下限防「100% 击杀」来自两三条语料。
   ['test/board-verdict-mutation-gate.mjs'],
+  // 板级结论仲裁的结构不变式：**穷举**证明「只能降级，不能升级 fabcheck 结论」。
+  //
+  // 上一道（mutation-gate）变异的是源码文本，回答「改坏一处还能不能被抓住」；
+  // 这一道变异的是**输入**，回答「输入空间里有没有任何一个点能拿到不该拿的结论」。
+  // 两者互补：前者防改动，后者防逻辑漏洞。
+  //
+  // 为什么必须穷举而不是挑样本：`arbitrate()` 是纯函数（无 IO），
+  // 7 维笛卡尔积共 384 个组合，全部跑完不到 1 秒。之前只验了 8 块真实板，
+  // 那只证明「存在符合的样本」，证明不了「不存在反例」。
+  //
+  // 三条不变式：I1 fabcheck 不可下单（false/undefined）⇒ 不得优于 BLOCKED；
+  // I2 有 notRun ⇒ 不得 VERIFIED；I3 自证未达标/null ⇒ 不得 VERIFIED/CONDITIONAL。
+  // 另断言 VERIFIED 可达但**只**在那一个全干净的组合下可达。
+  //
+  // 闸门自证：内置 selftest() 复制源码注入 3 个变异再穷举，3 个必须全被杀。
+  ['test/board-verdict-invariant-exhaustive.mjs'],
   // fabcheck-matrix-decide 是纯函数单测（毫秒级、不碰 out/），先跑它：
   // 退出码语义（0/1/2 三态）错了的话，下面那张矩阵的结论根本不可信。
   ['test/fabcheck-matrix-decide.mjs'],
