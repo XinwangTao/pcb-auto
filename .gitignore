@@ -58,6 +58,11 @@
 *.prev.ps1
 *.prev.mjs
 *.bak
+# 带日期戳的改前副本（`core/ops.mjs.bak-dshfix-20261209-1900` 这种）。
+# 和 `*.bak` 是同一个道理：没有 sha256_12 的副本证明不了它对应哪一版，
+# 入库只会让「哪个是当前版」变成靠猜。要留证据请按上面那条放进 out/_probe/。
+# 例外：`scripts/pipeline3.js.bak-shot` 是历史提交里已在库的文件，本规则不影响已跟踪文件。
+*.bak-*
 *.lastgood
 designs/_catalog.bak.json
 
@@ -141,6 +146,13 @@ desktop.ini
 /video/reel/3d/board.obj
 /video/reel/3d/board-classified.obj
 /video/reel/3d/still-*.png
+
+# 一次性的临时工作台（某次任务的中间快照，例如 _tmp/task16/*-before.json）。
+# 判据同「可重跑生成」：写它的时候没打算留，任务结束即作废。
+# 附带作用：`test/dev-path-scan.mjs` 扫的是「已跟踪 ∪ 未跟踪（尊重 .gitignore）」，
+# 这些快照里含本机绝对路径（D:\Users\…），忽略掉它们才是这个闸门的本意 ——
+# 闸门要抓的是**会入库**的开发者路径，不是每个人桌上的草稿纸。
+/_tmp/
 
 # 对抗审查/切片临时目录（可随时重建；里面有 187 MB 录屏残片）
 /_scratch/
