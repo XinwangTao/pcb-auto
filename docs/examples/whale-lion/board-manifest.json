@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "boardClass": "decorative",
+  "declaredAbsent": ["bom", "pnp", "netlist", "board_pdf", "testpoints", "drill", "steel_paste"],
+  "emptyLayers": [],
+  "rationale": "舞狮鲸娘艺术板：0 器件、无网络/贴片/测试点，故无 BOM.xlsx / PnP.csv / Netlist.json / Board.pdf / TestPoints；挂环是铣切不是钻孔，故 art-npth.drl 0 孔合法；GBP/GTP 无器件焊盘故为空。本声明只解释「按板类不需要」，不豁免铜间距与板边余量：该板 S6 DFM 仍判 gap.copper 0.064mm 桥接、铜距板边 0.025mm，那两条是几何缺陷，必须修图，不是换板类。"
+}
