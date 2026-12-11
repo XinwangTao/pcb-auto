@@ -102,6 +102,18 @@ const GATES = [
   ['test/drc-verdict-gate.mjs'],
   ['test/fabcheck-drc-scope-gate.mjs'],
   ['test/fabcheck-selftest.mjs'],
+  // 「fabcheck 说了什么」不许在读取端被丢掉。
+  //
+  // 守的是一个真 bug（2026-12-11 修）：`blockers` 这个字段有两种形状 ——
+  // `scripts/fabcheck.js --json` 给 `[{id,msg,fix}]`，而 `core/ops.mjs` 的 op 信封
+  // 把它 join 成**字符串**（数组叫 `blockerIds`）。`boardVerdict` 读信封却写
+  // `Array.isArray(j.blockers)` ⇒ 6 条真阻断全丢，reasons 里只剩一句
+  // 「退出码 1 但未给出阻断原因」—— 假指控 fabcheck，而缺陷在读取端。
+  //
+  // 四层断言：A 字段形状（bug 的前提）/ B 归一化纯函数（三形状都收、拒绝拿
+  // blockerIds 冒充原因）/ C 端到端 reasons（每条都能对上一个 code）/ D 反证
+  // （把读取端换回 Array.isArray 必须红）。已证会红：4 条 FAIL。
+  ['test/fabcheck-blocker-reason-gate.mjs'],
   // 板类声明（`board-manifest.json`）的**语义**契约，不只是 schema 形状。
   //
   // 它守的是 fabcheck 自己的新能力：装饰板 / 结构件可以「按板类不需要」某些产物。

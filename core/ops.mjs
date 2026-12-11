@@ -949,6 +949,74 @@ export async function fabcheck(args, opt = {}) {
 }
 
 /**
+ * 把 `fabcheck` 的阻断信息折成「一行一条 `. <code>: <原因>`」。
+ *
+ * ## 为什么必须有这个函数（2026-12-11 修掉的一个真 bug）
+ *
+ * 这两条路径里 `blockers` 字段的**形状不同**，而且都叫同一个名字：
+ *
+ * | 来源 | `blockers` 形状 | 数组在哪 |
+ * |---|---|---|
+ * | `scripts/fabcheck.js --json`（原始产物） | `[{id, level, msg, fix}, …]` | 就是 `blockers` |
+ * | 本文件的 `fabcheck()` 信封（`:941`） | **字符串**（join 过的文本） | `blockerIds`（只有 id） |
+ *
+ * `boardVerdict` 曾经只写 `Array.isArray(j.blockers)`。它读的是**本文件的信封**，
+ * 于是永远拿到空数组 ⇒ 6 条真阻断全丢，`reasons` 里只剩一句
+ * 「退出码 1 但未给出阻断原因（本身就是一个缺陷）」。
+ *
+ * 这句是**假指控**：原因就在同一份 JSON 里，只是被读取端丢掉了。更糟的是它
+ * 指控的是别人（fabcheck），而缺陷在自己的读取代码里 —— 这种错误方向最难查。
+ *
+ * ## 纪律
+ *
+ * 三种形状都收，但**绝不把 `blockerIds` 当原因**：它只有类型、没有内容。
+ * 只有连类型都拿不到、且信封自报 `blockerCount > 0` 时，才允许说「没带出信息」。
+ *
+ * @param {any} j fabcheck 的 JSON（op 信封或 `scripts/fabcheck.js` 原始输出）
+ * @returns {string[]} 每项一行，**不带** `[fabcheck]` 前缀（前缀由调用方加）
+ */
+export function fabcheckBlockerLines(j) {
+  if (!j || typeof j !== 'object') return []
+  const one = (b) => {
+    if (typeof b === 'string') return b.trim()
+    if (b && typeof b === 'object') {
+      const id = typeof b.id === 'string' && b.id.trim() ? b.id.trim() : '?'
+      const msg = typeof b.msg === 'string' ? b.msg
+        : (typeof b.message === 'string' ? b.message : '')
+      return `${id}: ${msg}`.trim()
+    }
+    return ''
+  }
+
+  const raw = j.blockers
+  let lines = []
+  if (typeof raw === 'string') {
+    // op 信封：已经是一行一条，原样保留（不要重新格式化，否则会把 msg 里的换行压掉）
+    lines = raw.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+  } else if (Array.isArray(raw)) {
+    // scripts/fabcheck.js 原始输出
+    lines = raw.map(one).filter(Boolean)
+  } else if (raw && typeof raw === 'object') {
+    const l = one(raw)
+    if (l) lines = [l]
+  }
+  if (lines.length) return lines.slice(0, 20)
+
+  // 到这里：真正没有原因文本。先试着给到「有多少条、什么类型」，这仍然是有用的信息；
+  // 拿不到类型才退到最后一句。
+  const ids = Array.isArray(j.blockerIds)
+    ? j.blockerIds.filter((x) => typeof x === 'string' && x.trim())
+    : []
+  const n = Number.isFinite(j.blockerCount) ? j.blockerCount
+    : (j.summary && Number.isFinite(j.summary.blockers) ? j.summary.blockers : 0)
+  if (n > 0 && ids.length) {
+    return [`阻断 ${n} 条，但信封只带出了类型（${[...new Set(ids)].join(', ')}），没带出原因文本`]
+  }
+  if (n > 0) return [`退出码 ${j.exitCode ?? '?'} 且自报 ${n} 条阻断，却一条原因都没带出（本身就是一个缺陷）`]
+  return []
+}
+
+/**
  * 给 `fabcheck --review` / `verify --review` 用：跑一次 review，**任何失败都折成数据**。
  *
  * 为什么不允许它抛：这两个操作的退出码/结论必须与不带 `--review` 时完全一致
@@ -1605,8 +1673,14 @@ export async function boardVerdict(args = {}, opt = {}) {
     } else {
       fabOrderable = j.orderable === true && j.exitCode === 0
       if (!fabOrderable) {
-        const list = Array.isArray(j.blockers) ? j.blockers : []
-        for (const b of list.slice(0, 20)) blockers.push(`[fabcheck] ${typeof b === 'string' ? b : JSON.stringify(b)}`)
+        /*
+         * 用 `fabcheckBlockerLines` 而不是直接 `Array.isArray(j.blockers)`：
+         * 这里读的是 `cli/pcb.mjs fabcheck` 的**信封**，它的 `blockers` 是字符串
+         * （数组叫 `blockerIds`）。只认数组的话，6 条真阻断会全丢，只剩一句假指控
+         * 「未给出阻断原因」。详见该函数的文档注释。
+         */
+        const list = fabcheckBlockerLines(j)
+        for (const b of list) blockers.push(`[fabcheck] ${b}`)
         if (!list.length) blockers.push(`[fabcheck] 退出码 ${j.exitCode} 但未给出阻断原因（本身就是一个缺陷）`)
         conditionals.push(`[fabcheck] 警告 ${j.warningCount ?? '?'} 条`)
       }
