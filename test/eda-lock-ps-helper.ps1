@@ -1,4 +1,4 @@
-# 行为验证 scripts/eda-lock.ps1（PowerShell 侧互斥 helper）—— 不驱动 EDA。
+﻿# 行为验证 scripts/eda-lock.ps1（PowerShell 侧互斥 helper）—— 不驱动 EDA。
 #
 # 为什么必须单独测：这个 helper 是给「13 个绕开锁的入口」用的公共件。
 # 它错了，那些入口就以为自己在锁内、实际没有 —— 比不加锁更危险，

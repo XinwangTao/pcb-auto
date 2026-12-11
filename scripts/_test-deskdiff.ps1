@@ -1,4 +1,4 @@
-# 证明 desktop-diff.ps1 的四个"没测成"路径都归到 exit 2，且不会把相同画面误报成变化。
+﻿# 证明 desktop-diff.ps1 的四个"没测成"路径都归到 exit 2，且不会把相同画面误报成变化。
 # 这个测试的价值在于：如果它只会对好样本报 0，那这个量具就是个摆设。
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent

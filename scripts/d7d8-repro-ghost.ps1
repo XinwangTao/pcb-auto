@@ -1,4 +1,4 @@
-# d7d8-repro-ghost.ps1 —— 复现"d7 超时 → d8 无声失败（SESSION_NOT_FOUND）"的因果链
+﻿# d7d8-repro-ghost.ps1 —— 复现"d7 超时 → d8 无声失败（SESSION_NOT_FOUND）"的因果链
 #
 # 假设：invoke --timeout 到期只是 CLI 放弃等待，**代码仍在 render 里跑**（CLI 帮助原文：
 #   "the code is NOT interrupted and may keep running, its late result is discarded"）。

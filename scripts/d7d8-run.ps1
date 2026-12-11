@@ -1,4 +1,4 @@
-# d7d8-run.ps1 —— d7/d8 复现与阶段计时（只读诊断用，不碰 .session / _args_live.json / out\）
+﻿# d7d8-run.ps1 —— d7/d8 复现与阶段计时（只读诊断用，不碰 .session / _args_live.json / out\）
 #
 # 与 run-all.ps1 的差别（故意）：每次都用**自己的新 session**，超时值可调，
 # 落盘 pipeline3.js 返回的完整 log 数组，便于按 PHASE 分析阶段耗时。

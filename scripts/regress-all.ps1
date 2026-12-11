@@ -1,4 +1,4 @@
-# 全量回归：逐个设计跑 run-all.ps1，记录结果。
+﻿# 全量回归：逐个设计跑 run-all.ps1，记录结果。
 # 用途：验证 12 个设计在真实操作下的通过率，找出仍不稳的设计。
 param(
   [string]$OutLog = 'out\regress.log',

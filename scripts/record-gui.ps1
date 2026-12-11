@@ -1,4 +1,4 @@
-# 真实录屏：定位文档窗口 -> 启动 ffmpeg 定点录制 -> 并行用 CLI 驱动界面 -> 停止录制。
+﻿# 真实录屏：定位文档窗口 -> 启动 ffmpeg 定点录制 -> 并行用 CLI 驱动界面 -> 停止录制。
 # 产出 out\gui-raw.mp4，用于最终剪辑。
 param(
   [string]$ProjectUuid = '',

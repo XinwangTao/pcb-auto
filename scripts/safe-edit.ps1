@@ -1,4 +1,4 @@
-# safe-edit.ps1 —— 对 pipeline3.js 这类"正在被夜间循环反复读取"的文件做原子替换
+﻿# safe-edit.ps1 —— 对 pipeline3.js 这类"正在被夜间循环反复读取"的文件做原子替换
 #
 # 为什么必须有这个脚本：
 #   2026-11-25 23:55 我用连续多次 in-place edit 改 pipeline3.js，而夜间循环是**每个设计

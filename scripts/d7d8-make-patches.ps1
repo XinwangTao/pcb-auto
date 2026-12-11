@@ -1,4 +1,4 @@
-# d7d8-make-patches.ps1 —— 生成可验证的补丁（不改原文件）
+﻿# d7d8-make-patches.ps1 —— 生成可验证的补丁（不改原文件）
 #
 # 做法：读原始文件 → 精确字符串替换（每处断言命中次数）→ 写到 scripts\.patchwork\
 #      → 用 git diff --no-index 生成 unified diff → node --check / PowerShell 解析器校验语法。

@@ -1,4 +1,4 @@
-# lceda-pro eda API 全量知识库（含方法详细签名）
+﻿# lceda-pro eda API 全量知识库（含方法详细签名）
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'tool-paths.ps1')
 $cli = Resolve-LcedaCli

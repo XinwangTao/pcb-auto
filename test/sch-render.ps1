@@ -1,4 +1,4 @@
-# test/sch-render.ps1 · 一条命令跑完离线渲染两步（布局 JSON → PNG）
+﻿# test/sch-render.ps1 · 一条命令跑完离线渲染两步（布局 JSON → PNG）
 #
 #   pwsh -File test/sch-render.ps1                    # 默认 mic-esp32s3-v5
 #   pwsh -File test/sch-render.ps1 --design mic-esp32s3-v6a-usb

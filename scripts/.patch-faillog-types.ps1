@@ -1,4 +1,4 @@
-# 给 run-all.ps1 的失败分支加"违规类型"输出，让 fail-*.txt 自带判据。
+﻿# 给 run-all.ps1 的失败分支加"违规类型"输出，让 fail-*.txt 自带判据。
 #
 # 动机：失败报告原来只有一行「未通过：DRC 违规组 1」，我每次都得再翻 _log.json 才知道是
 # 哪一类违规（d12 是 SMD Pad to Track，d13 是 Slot Region to Track）。这类取证重复了十几次。

@@ -1,4 +1,4 @@
-# make-v11.ps1 · 一条命令拍出 v11
+﻿# make-v11.ps1 · 一条命令拍出 v11
 #
 # 链路：真实画布帧 → manifest → Remotion 渲染 → 规格合规转换 → 挂 BGM
 #

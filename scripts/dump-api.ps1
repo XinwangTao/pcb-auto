@@ -1,4 +1,4 @@
-# 把 lceda-pro 的 eda API 全量 doc 抓成磁盘知识库
+﻿# 把 lceda-pro 的 eda API 全量 doc 抓成磁盘知识库
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'tool-paths.ps1')
 $cli = Resolve-LcedaCli

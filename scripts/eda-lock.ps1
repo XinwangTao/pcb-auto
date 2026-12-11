@@ -1,4 +1,4 @@
-# eda-lock.ps1 —— PowerShell 侧的 EDA 单客户端互斥（点源使用）
+﻿# eda-lock.ps1 —— PowerShell 侧的 EDA 单客户端互斥（点源使用）
 #
 #   . (Join-Path $PSScriptRoot 'eda-lock.ps1')
 #   [void](Enter-EdaLock -Label 'my-diag' -Design 'designs/x.json')   # 会等，抢不到就 throw

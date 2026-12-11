@@ -1,4 +1,4 @@
-# 真实全流程录屏：把 pipeline3.js 放到 GUI 会话里跑，全程录制 LCEDA 真实界面。
+﻿# 真实全流程录屏：把 pipeline3.js 放到 GUI 会话里跑，全程录制 LCEDA 真实界面。
 # 与之前「事后浏览」不同，这里录的是从建工程、放器件、拉线、PCB 布局、布线、DRC 到导出的完整过程。
 param(
   [string]$Design = 'designs\d5-led-indicator.json',
