@@ -1,0 +1,65 @@
+闸门链：51 条
+==============================================================================
+ 1/51 PASS    16.5s  test/syntax-gate.mjs
+ 2/51 PASS     0.7s  test/dev-path-scan.mjs
+ 3/51 PASS     0.8s  test/doc-refs.mjs
+ 4/51 PASS     0.1s  test/doc-anchors.mjs
+ 5/51 PASS     0.2s  test/doc-links.mjs
+ 6/51 PASS     4.3s  test/brief-check.mjs
+ 7/51 PASS     0.1s  test/capability-gate.mjs
+ 8/51 PASS     0.1s  test/vendor-drift.mjs
+ 9/51 PASS     7.9s  test/review-gate.mjs
+10/51 PASS     0.3s  test/place-audit-gate.mjs
+11/51 PASS     0.2s  test/numbers-consistency.mjs
+12/51 PASS    26.3s  test/numbers-consistency-adversarial.mjs
+13/51 PASS     0.6s  test/tz-consistency.mjs
+14/51 PASS     2.9s  test/placement-rules.mjs
+15/51 PASS     0.5s  test/acoustic-voids-gate.mjs
+16/51 PASS     0.1s  test/log-timeline-gate.mjs
+17/51 PASS     3.4s  test/console-encoding-gate.mjs
+18/51 PASS     0.5s  test/relayout-formfactor-gate.mjs
+19/51 PASS     2.1s  test/sch-layout-gate.mjs
+20/51 PASS    30.4s  test/sch-corpus-gate.mjs
+21/51 PASS     0.1s  test/sch-wire-route-gate.mjs
+22/51 PASS    28.0s  test/sch-flag-anchor-gate.mjs
+23/51 PASS    25.2s  test/sch-gap-gate.mjs
+24/51 PASS    26.2s  test/sch-paper-gate.mjs
+25/51 PASS     0.1s  test/sch-accept.mjs --selftest
+26/51 PASS     0.2s  test/sch-nc-audit.mjs --selftest
+27/51 PASS    24.3s  test/sch-quality-gate.mjs
+28/51 PASS     0.1s  test/sch-pin-repair-gate.mjs
+29/51 PASS     0.1s  test/route-order-gate.mjs
+30/51 PASS     0.2s  test/sizes-accuracy-gate.mjs
+31/51 PASS     0.1s  test/drc-verdict-gate.mjs
+32/51 PASS     0.5s  test/fabcheck-drc-scope-gate.mjs
+33/51 PASS     0.5s  test/fabcheck-selftest.mjs
+34/51 PASS     0.1s  test/via-restore-accounting.mjs
+35/51 PASS     0.1s  test/epvia-size-gate.mjs
+36/51 PASS     0.1s  test/stitch-crossnet-accounting.mjs
+37/51 ENV      0.5s  test/runall-exitcode-gate.mjs
+      ┌── 末 25 行输出 ──
+      │ RUNALLEXIT=ENVSKIP  流水线锁被占用（pid=31940，已持有 6 分钟）——
+      │   run-all.ps1 会等锁最多 90 分钟，而本闸门只等 180 秒；那会把「没量成」记成「失败」。
+      │   等那轮构建结束（.pipeline.lock 消失）后重跑本闸门。
+38/51 PASS     3.6s  test/runall-fabcheck-on-fail.mjs
+39/51 PASS     0.1s  test/rundir-space-gate.mjs
+40/51 PASS   126.9s  test/smoke.mjs
+41/51 PASS    22.3s  test/plugin-harness.mjs
+42/51 PASS     9.0s  test/cli-contract.mjs
+43/51 PASS     1.7s  test/mutants.mjs
+44/51 PASS     0.1s  scripts/_catalog-verify.mjs
+45/51 PASS     0.1s  test/catalog-index.test.mjs
+46/51 PASS     0.8s  test/catalog-verify-selftest.mjs
+47/51 PASS     2.0s  test/mounting-holes.test.mjs
+48/51 PASS     6.4s  test/enclosure-verify-selftest.mjs
+49/51 PASS     0.4s  test/build-board-args.mjs
+50/51 PASS     0.1s  test/fabcheck-matrix-decide.mjs
+51/51 PASS     4.6s  test/fabcheck-matrix.mjs
+==============================================================================
+通过 50 / 跑了 51 / 清单 51
+
+⚠ 环境问题 1 条（不是代码失败，是这台机器缺东西）：
+    test/runall-exitcode-gate.mjs
+耗时 382.7s
+
+GATES=INCOMPLETE（没有失败，但有闸门没能在本机跑完）

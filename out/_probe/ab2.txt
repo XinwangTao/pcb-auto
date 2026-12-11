@@ -1,0 +1,27 @@
+A/B 可比性闸门：用产物做前后对比前，先看路由跑完没有
+================================================================================
+  分母：out/ 里带 _run.json.gates.routeState 的产物 = 246（2026-12-07 扫描；该集合随 out/ 清理与在飞构建变化）
+
+  routeState 分布：
+    completed       214 / 246  (87.0%)
+    TIMEOUT          22 / 246  (8.9%)
+    null              4 / 246  (1.6%)
+    failed            3 / 246  (1.2%)
+    budget            2 / 246  (0.8%)
+    budgetNeverRan    1 / 246  (0.4%)
+
+  completed 的 DRC 叶子中位数：0（n=213）
+  非 completed 的叶子中位数：  105（n=29）
+
+  可疑样本（未完成 + 未恢复 + DRC 从未测量）：3 个
+    AIGLASS_HeadEnd_PWR_V0-20261129-184026         routeState=failed leaves=null
+    AI_闭环步进驱动板_58pha76-20261207-104340             routeState=failed leaves=null
+    ESP32S3_Wireless_Mic-20261126-134738           routeState=TIMEOUT leaves=null
+
+✗ 2 个产物：路由没跑完、恢复失败、**DRC 从未测量**，fabcheck 却判「可下单」：
+    AIGLASS_HeadEnd_PWR_V0-20261129-184026
+    ESP32S3_Wireless_Mic-20261126-134738
+  这违反契约第 3 条：读不到输入必须 exit 2 或报红，不许退化成「空集合 + 通过」。
+  DRC 从未测量却是「可下单」，比「不可下单」更危险 —— 它看起来通过了。
+  处置：fabcheck 应当在 drcLeafCount 缺失 + routeState 异常时判 exit 2（没测成），
+        而不是把它当作「没有 DRC 问题」。

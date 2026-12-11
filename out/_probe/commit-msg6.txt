@@ -1,0 +1,92 @@
+test(matrix): 把 15 板型可下单性矩阵接进 npm test —— 用声明式基线，并确认回归在提交树上
+
+## 三件事
+
+### 1 · 确认了别人记成「疑似」的那件事：回归**确实在提交树上**
+
+`docs/FAILURES.md §十二` 里上一轮会话留了诚实边界：三个产物都是中间态，
+「提交树 `23ffc40f1bf6` 是否仍有这个回归**未成立**，要重跑才知道」。
+
+我 21:15 那次 `build-board` 构建的产物 `_pipeline_rev.txt` 记的正是
+`sha256_12 = 23ffc40f1bf6` —— 也就是**当前 HEAD 的 pipeline3.js**。
+它的 `_run.json` 是 `drcPassed=false, drcLeafCount=4/8`，fabcheck 退 1。
+
+所以这条待办可以划掉：**回归在提交树上，不是中间态残留**。
+
+| 产物 | 造它的 pipeline3.js | leaf | fabcheck |
+|---|---|---|---|
+| `…13pc12u-20261206-135639` | `4b7436b68e56` | 0 | 0（可下单） |
+| `…13pc12u-20261207-211552` | **`23ffc40f1bf6`（=HEAD）** | **4** | **1（阻断）** |
+
+### 2 · 修掉「没样本被记成发现失败」
+
+`test/fabcheck-matrix.mjs` 原先把「`out/` 里找不到该板型产物」也记成 `bad++` 退 1。
+但 `.gitignore` 有 `/out/*`，产物不入库 —— 全新 clone 会报「15 个板型不合格」。
+这是「`dirs: 0` 不许读成 100 %」的同一条规矩的另一个方向。
+
+改法：把三种东西**分开计数**，不许塌成一个 `bad`
+- `notMeasured`（没产物）→ 归退出码 2
+- `envErr`（fabcheck 自己返回 2）→ 归退出码 2，且**优先级最高**
+- 未声明的失败 → 归退出码 1
+
+### 3 · 接进 `npm test`，用声明式基线避免「长期红着」
+
+这道矩阵此前**不在** `GATES` 清单里 —— 于是 51 道闸门全绿的同时它是红的
+（「一个不被跑的检查不是检查」）。但直接接进去，套件会长期红着，
+而**长期红着的闸门只会教人忽略它**。
+
+所以采用与 `numbers-consistency` 相同的形状：`docs/FABCHECK-MATRIX-BASELINE.json`
+
+- 基线里声明的失败 → 打印 ⚠ + 原因 + 追踪位置，**不计入失败**
+- 不在基线里的失败 → 退 1（**新**回归立刻红）
+- 基线里声明过、这次却没失败 → 提示缩小基线（**防止基线自腐成免罪符**）
+
+当前基线只有 1 条（`esp32-usbc`），写清了 why / trackedIn / 三条实证。
+
+## 决策表单独成模块 + 单测 + 反向证明
+
+把「该退 0/1/2」抽成纯函数 `test/_matrix-decide.mjs`，由
+`test/fabcheck-matrix-decide.mjs` 表驱动钉住（11 条用例 + 4 条结构断言）。
+抽出来是因为这三个码的处置方向完全相反：
+0 没事 / 1 去修板子 / **2 去备环境**。把 2 当成 1 是这里最贵的错。
+
+**反向证明（3 处独立注入，全部变红）**：
+
+| 注入 | 结果 |
+|---|---|
+| ①「一个都没量成 ⇒ 2」改成 false | ✓ 红 |
+| ② `undeclared` 含已声明（基线成免罪符） | ✓ 红 |
+| ③ `envErr` 优先级降到底 | ✓ 红 |
+
+### 反向证明逼出了我的一个假断言
+
+注入①第一次跑**仍然全绿**。原因：`notMeasured >= total` 失效后会落到
+`notMeasured > 0`，退出码还是 2 —— 我只断言了 `code`，分不出
+「全新 clone 一个样本都没有」和「跑了但漏了 3 个」。
+
+这两种情况对使用者的信息完全不同（前者去跑产物，后者去查为什么漏）。
+补了三条断言：空语料的 why 必须说「一个都没量成」、部分缺失的不许这么说、
+两者 why 必须不同。补完之后再注入①，红了。
+
+## 验证
+
+```
+node test/fabcheck-matrix-decide.mjs   PASS  11 用例 + 4 结构断言
+node test/fabcheck-matrix.mjs          PASS  14/15（esp32-usbc 已在基线声明）
+node out/_probe/prove-decide.py        3 处注入全部让闸门变红
+node scripts/run-gates.mjs             通过 50 / 跑了 51 / 清单 51，**失败 0**
+                                       （1 条环境问题：runall-exitcode-gate 锁被占，正确退 2）
+node test/numbers-consistency.mjs      PASS（分母 237，闸门数 49→51 已同步）
+```
+
+## 顺带
+
+- `docs/MEASUREMENTS.md` 冻结行闸门数 49 → 51（新增两道）
+- `scripts/run-gates.mjs` 清单接进两道，并注明为什么先跑 decide（纯函数、毫秒级）
+
+## 仍未解决
+
+`esp32-usbc` 的 `Clearance Error | Slot Region to Track`（2 条 GND 走线
+离槽 0.46/0.51mm）还没修。它在基线里记账，不在本版处理范围内 ——
+根因在 `scripts/pipeline3.js`，该文件本轮仍在被并发会话改写
+（今天已经换过 5 个哈希）。

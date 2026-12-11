@@ -1,0 +1,80 @@
+fix(build-board): 绝对路径被 join 拼坏 —— CLI/MCP 走这条路必然红；补闸门并反向证明
+
+## 真 bug：同一函数里 join 与 resolve 并存
+
+`scripts/build-board.mjs` 校验设计文件时用 `join(ROOT, designArg)`，
+而同一函数下面调 run-all 时用 `resolve(ROOT, designArg)`。
+
+  join(ROOT, '/abs/x.json')    →  ROOT + '/abs/x.json'   （第二参的绝对性被丢掉）
+  resolve(ROOT, '/abs/x.json') →  '/abs/x.json'          （正确）
+
+所以**绝对路径一律被判「不存在」**。实测报错原文：
+
+  ✗ 设计文件不存在: …\pcb-auto\designs\esp32-usbc.json
+
+而那个文件当时就在磁盘上（5299 B）。
+
+触发路径很自然：`core/ops.mjs` 的 `buildBoard` 会把 design 用 `resolve()`
+变成绝对路径再传进来 —— 于是从 CLI / MCP 走这条路**必然红**，
+而人手敲相对路径却是好的。这种「一条路径能跑、另一条路径不能」的 bug，
+不写测试就一定会被重新引入。
+
+## 顺带修掉一个更根本的问题：校验位置
+
+原先设计文件的校验写在 `if (!skipPipeline)` **里面**，所以
+`--skip-pipeline --out <dir> <abs.json>` 根本不校验设计路径。
+
+这是**反向证明时抓到的**：把 resolve 改回 join（真 bug）之后，
+我第一版闸门仍然全绿 —— 因为那个分支根本没走到那行。
+
+一个不触发被测路径的测试不是守卫。正确做法是把校验提到
+`if (!skipPipeline)` 外面：只要点了名给设计 JSON，它就必须存在，
+这与跳不跳过流水线无关。提到外面之后，两种模式校验的是同一行代码。
+
+## 新增闸门 test/build-board-args.mjs（已被反向证明会红）
+
+只测参数与路径解析，不跑构建（不占 EDA、不占锁、不写产物）：
+
+  · 绝对路径 → 不得被判「设计文件不存在」
+  · 相对路径 → 同上（防回归）
+  · 真不存在的路径 → 必须报错 + exit 2（「没能运行」不是「结论为否」）
+  · 不存在的路径 → out/ 目录数不变、没有耗时汇总（证明没真的开工）
+  · 绝对路径与相对路径结论必须一致
+
+**反向证明**：把 `resolve` 换回 `join` 后闸门变红，失败信息正是拼接坏的路径：
+
+  FAIL ★ 绝对路径不被判「设计文件不存在」
+    — ✗ 设计文件不存在: D:\…\pcb-auto\D:\…\pcb-auto\designs\a0-gen-….json
+  FAIL 绝对路径与相对路径结论一致  — abs=missing rel=ok
+
+已注册进 `scripts/run-gates.mjs`，清单 48 → 49 条。
+
+## 过程中自己踩的两个坑（都记在代码注释里）
+
+1. **第一版测试是假守卫**：用 `--skip-pipeline` 跑，而校验当时在那个分支外面
+   够不到 —— 见上。是反向证明把它逼出来的。
+2. **断言选了错的信号**：本来写「输出里不许出现 `[1/3] 流水线`」，
+   但那是脚本**启动横幅**，在设计校验之前就打印了，必然出现。
+   改成数 `out/` 的产物目录（真的开工才会多一个）。
+
+## 同步权威页
+
+`docs/MEASUREMENTS.md` 的冻结行「`npm test` 串起来的闸门数」48 → 49。
+这一页的职责就是记数字（带分母 / 窗口 / 时刻），所以必须跟；
+README 里则**不写**这个数（AGENTS.md「文件数别记：它会变」），
+改成「用 `--list` 查当前值」—— 上一版已改。
+
+## 验证
+
+  node scripts/run-gates.mjs        GATES=PASS  49/49（耗时 344.8s）
+  node test/build-board-args.mjs    BUILD-BOARD-ARGS=PASS
+  反向证明（resolve→join）          闸门变红，报出拼坏的绝对路径
+  node test/numbers-consistency.mjs NUMBERS-CONSISTENCY=PASS（16 入口，分母 237）
+
+## 仍未解决
+
+`build-board` 端到端跑 ESP32 板仍 exit 1：fabcheck 唯一阻断是
+`drc.leaves.open`（Clearance Error | Slot Region to Track，
+2 条 GND 走线离槽 0.46/0.51mm）。那是 pipeline3.js 层面的布线问题，
+且该文件正被并发会话持续改写（今天已换过 4 个哈希），不在本版处理。
+本版只保证：**这条 op 现在真的能跑起来**，并把「绝对路径必须能用」钉死。

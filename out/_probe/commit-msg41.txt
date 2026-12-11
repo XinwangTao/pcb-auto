@@ -1,0 +1,149 @@
+fix(drill): 93 个过孔冒充「插件焊盘孔」—— 孔数计费翻倍 + 厂会钻两遍
+
+## 第一层：重复
+
+EDA 导出三个钻孔文件（2026-12-08T07:0x，Mic_V3 063502）：
+
+| 文件 | 孔数 | 直径 |
+|---|---|---|
+| Drill_PTH_Through.DRL | 99（含 4 槽） | 0.29972 / 0.3048 / 0.8 / 0.90002 |
+| Drill_PTH_Through_Via.DRL | 93 | 0.29972 / 0.3048 |
+| Drill_NPTH_Through.DRL | 2 | 0.6 |
+
+逐孔核对：**Via 的 93 孔 100% 出现在 PTH 里**（93/93），直径全一致。
+三文件合计 **194 条孔记录 / 唯一坐标 101 / 93 组重复，全部跨文件**。
+
+后果：**孔数计费翻倍**（194 而非 101），**不去重的厂会在同一位置钻两遍**。
+
+## 第二层：语义（第一层掩盖了它）
+
+我第一版修法是「删掉 Via 文件」。fabcheck 立刻换成另一个告警：
+
+```
+drill.tht.mismatch: 插件焊盘孔 99 个，但 GBS 底层阻焊开窗只有 6 个
+```
+
+**因为过孔盖油不开窗。** 把过孔算成「插件焊盘孔」= 凭空多出 93 个元件引脚。
+
+逐孔 + 逐开窗核对给出真相：
+
+| 类别 | 直径 | 数量 | 对应 GBS 开窗 |
+|---|---|---|---|
+| **过孔**（PTH ∩ Via） | 0.29972 / 0.30480 mm | **93** | **不对应** |
+| **插件孔**（PTH − Via） | 0.8mm ×4（槽）+ 0.90002mm ×2 | **6** | **完全对应** |
+
+GBS 的 6 个 D03 开窗与那 6 个插件孔一一对应：
+```
+(17.75998,-31.75000) ← (17.760,-31.750) 0.9mm
+(15.25999,-31.75000) ← (15.260,-31.750) 0.9mm
+( 8.41769,-60.69889) ← ( 8.218,-60.699) 0.8mm 槽
+( 4.23786,-60.69889) ← ( 3.888,-60.699) 0.8mm 槽
+( 4.23786,-69.34911) ← ( 3.888,-69.349) 0.8mm 槽
+( 8.41769,-69.34911) ← ( 8.218,-69.349) 0.8mm 槽
+```
+
+⇒ **「删 Via」是错的，而且原来根本看不见**：它让 93 个过孔全部算作插件孔，
+`drill.duplicate` 消失但 `drill.tht.mismatch` 出现。**两个告警是同一缺陷的两面。**
+
+## 正确修法：从 PTH 删过孔，保留 Via
+
+```
+PTH_Through:  99 孔 →  6 孔（只剩 0.8mm 槽 + 0.9mm 插件孔）
+Via:          93 孔 → 93 孔（原样）
+NPTH:          2 孔 →  2 孔
+              194 → 101 = 唯一坐标 101
+```
+
+## 真实产物验证（Mic_V3，2026-12-08T07:05→07:19）
+
+| 项 | 修复前 063502 | 修复后 070557 |
+|---|---|---|
+| drill.duplicate | 93 处重复 | **消失** |
+| drill.tht.mismatch | 99 孔 vs 6 开窗 | **消失** |
+| declared / unique | 194 / 101 | **101 / 101** |
+| duplicateHoles | 93 | **0** |
+| **warnings 总数** | **4** | **1** |
+
+构建日志：
+```
+格式：[修正] 从 Drill_PTH_Through.DRL 移除 93 个过孔（它们属于
+  Drill_PTH_Through_Via.DRL，不是插件焊盘孔）：PTH 孔数 99 → 6，
+  与 GBS 阻焊开窗数一致；三文件声明孔数 192 → 99
+```
+
+## zip 编解码复用现成实现
+
+`scripts/normalize-exports.js` 已导出 `readZip`/`writeZip`：保留每个条目的
+localHeader/centralHeader/flags/crc，**未改动的条目原始压缩字节原样搬运**。
+
+我第一版手写了 zip 读取+重建+crc32（约 180 行），会丢时间戳/flags/extra，
+还可能算错 CRC —— 而这是**制造产物**。删掉后逐字节核对：
+**14 个条目全部相同，只少了改动的那个**。
+
+**「不要重复造轮子」在这里不是效率问题，是正确性问题。**
+
+## 无损判据（比「删文件」更严）
+
+| # | 判据 |
+|---|---|
+| ① | 要删的孔直径必须全 ≤ 0.5mm（过孔特征） |
+| ② | 剩下的孔直径必须全 > 0.5mm（插件孔特征） |
+| ③ | 重写后孔数必须正好等于预期，且孔集合完全一致 |
+| ④ | 任何一步不符 ⇒ 不改、报 degraded |
+
+## 第 87 道闸门 `test/drill-semantics.mjs`
+
+| # | 判据 |
+|---|---|
+| ① | dropRedundantDrill 存在，且有**非定义行**的调用点 |
+| ② | 方向是改写 PTH 内容，不是删 Via 文件 |
+| ③ | 有直径双判据（≤0.5mm / >0.5mm） |
+| ④a | 运行时：declared == unique |
+| ④b | 运行时：PTH 大孔数 == GBS 开窗数 |
+
+区分力已证明：未修真实产物 exit=1（194/101，重复 93），
+已修副本 exit=0（101/101，重复 0）。
+
+## 一个我自己的假判据
+
+闸门① 第一版写 `const wired = /dropRedundantDrill\(dir\)/.test(code)`。
+而函数签名 `function dropRedundantDrill(dir)` **本身就含** `dropRedundantDrill(dir)`，
+所以「只定义不调用」时也为 true ⇒ **判据永远通过 ⇒ 假判据**。
+
+反向证明的注入⑥（删掉调用）暴露了它：期望 exit 1，实际 exit 0。
+修法：调用行必须不以 `function ` 开头。改后注入⑥ 正确变红。
+
+**「一个永真的判据不是判据」** —— 与「读不到输入却沉默」同一族。
+反向证明的价值就在这里：**它逼出了我闸门自身的缺陷。**
+
+## 验证
+
+```
+node test/drill-semantics.mjs                       PASS
+node test/drill-semantics.mjs --artifact out/<产物>  运行时核对
+python out/_probe/prove-ds.py                        6 处注入全抓
+node out/_probe/drill-subset.mjs                     Via ⊆ PTH 逐孔核对
+node out/_probe/gbs-raw.mjs                          GBS 的 6 个 D03 开窗原文
+node scripts/fabcheck.js out/ESP32S3_Wireless_Mic_V3-20261208-070557
+node test/artifact-normalize-order / polygon-vertex-parse / leaf-type-breakdown /
+     obstacle-geometry-honesty / void-blocked-router / drc-leaf-variance /
+     coppervoids-built / orphan-artifacts / antenna-overhang-consistency /
+     absolute-coord-board-size / npth-void-generalization / negative-coverage /
+     enclosure-verify-selftest / zero-sample-behaviour / syntax-gate /
+     numbers-consistency / doc-refs / doc-links       全 PASS
+node scripts/run-gates.mjs --list                    清单 86 → 87
+```
+
+文档：`docs/ENCLOSURE.md` 新增 **§9.27**。
+
+## 边界
+
+- **1 次构建**（070557，~13 分钟，exit 1）。
+- **`Mic_V3` 仍不可下单**：还剩 1 个阻断 `drc.leaves.open`（6 条 DRC 叶子）
+  和 1 个警告 `gerber.coord.outside.silk`（46 个丝印超框）。**本轮未处理这两个。**
+- 本轮只证明「钻孔文件的过孔/插件孔分离」修好了，**没有**声称板子能下单。
+- 直径分界 0.5mm 是**实测归纳**（过孔 0.29972/0.3048，插件孔 0.8/0.90002），
+  不是规范值。若某设计用过孔 >0.5mm，该设计会走 degraded 分支（不改、报出），
+  而不是被误改 —— 这是有意的保守。
+- 只对 `Mic_V3` 这一块板验证过。**未**在全库 259 个产物上重跑。
+- 未纳入本次提交（别的会话在改）：无。

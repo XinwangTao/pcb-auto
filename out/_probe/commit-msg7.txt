@@ -1,0 +1,78 @@
+test(antenna): 补上「天线朝外」规则的盲区 —— 18 个带模组设计里 9 个无人守
+
+## 盲区是什么
+
+「天线必须朝外」这条规则由 `scripts/_enclosure-verify.mjs` 守着，但那个闸门
+**只在有外壳产物的目录上跑**。于是有一个口子：
+
+> 一个带 ESP32 模组的设计，只要还没有产物、或者还没出外壳，
+> 「天线朝外」这条规则对它**一个字都不会说**。
+
+实测清点（2026-12-07T21:53:41+08:00，分母 = `designs/` 下 65 个 JSON）：
+
+| | 数量 |
+|---|---|
+| 带天线模组的设计 | **18** |
+| 已有 `_placement`（天线朝向可控） | 9 |
+| **没有**（由 autoLayout 决定，朝向不可控） | **9** |
+
+已实测同款模组埋深 12.82 / 13.60 / 14.37mm，所以这 9 个一旦构建，
+天线大概率埋在板内；而发现它的成本是「先花 15 分钟 build 出一个废板」。
+
+## 清点时自己先踩了一个「空集」的坑
+
+第一版脚本按 `c.device` / `c.footprint` 取键，对 65 个设计全部返回
+「0 个带天线模组」—— 一个空集，看起来像「这条规则在本仓库不适用」。
+
+真相是设计 JSON 的元件形状是 `{ des, lcsc, value }`，**没有** device/footprint
+（那两个字段只有 PnP.csv 才有）。改用 value + lcsc 之后立刻出来 18 个。
+
+所以在闸门里加了一条反向断言：**0 个带天线模组 → 退 2 而不是 0**。
+空集可以是正确答案（`dirs: 0`），但这里不是 —— 65 个设计里至少有 esp32-usbc。
+
+## 新闸门 test/antenna-coverage.mjs
+
+判据不是「有没有 `_placement`」这么粗 —— 一张只写了 U2 的表也算有表。
+正确判据是：**`_placement` 里必须包含那个天线模组的位号**。
+
+- 覆盖 → 通过
+- 未覆盖但在基线 `docs/ANTENNA-COVERAGE-BASELINE.json` 里声明 → 豁免（打印原因 + 追踪位置）
+- 未覆盖且未声明 → **退 1**
+- 基线里声明过、其实已有 `_placement` → 提示缩小基线（防免罪符化）
+
+当前：覆盖 9 / 豁免 9 / 未覆盖 0（分母 18）。基线里 9 条都写了 why，且说明了
+**为什么现在不修**：`antenna-placement.mjs` 需要产物里的 PnP 实测坐标，
+这 9 个在 `out/` 里都没有产物（实测 `find-antenna-runs.mjs` → 0/9 可跑）。
+
+## 反向证明（3 处注入，全部按预期变化）
+
+| 注入 | 期望 | 实得 |
+|---|---|---|
+| ① 删掉基线文件 | 9 个未覆盖让闸门红 | ✓ exit=1 |
+| ② 从 `esp32-usbc._placement` 删掉 U1 | 「有表但表里没模组」红 | ✓ exit=1 |
+| ③ 整张 `_placement` 删掉 | 基线里没它 → 红 | ✓ exit=1 |
+| 恢复后 | PASS | ✓ exit=0 |
+
+② 是特意设计的：它证明判据不是「有没有表」而是「表里有没有那个模组」。
+
+## 验证
+
+```
+node test/antenna-coverage.mjs     PASS  覆盖 9 / 豁免 9 / 未覆盖 0（分母 18）
+node out/_probe/prove-antenna-coverage.py   3 处注入全部按预期，恢复后 PASS
+node scripts/run-gates.mjs         清单 51 → **52**
+node test/numbers-consistency.mjs  PASS（分母 237，闸门数已同步 52）
+```
+
+单独复跑 doc-anchors / doc-refs 均 PASS（全套那两条红是并发会话改
+`scripts/pipeline3.js` 时的瞬时中间态；`ANCHOR-BASE` 已被那个会话更新到
+`F04D1587E52D`，与本版无关）。
+
+## 仍未解决
+
+- 上面 9 个设计的天线摆放：每个都需要先 build 一次拿到 PnP 才能算。
+  这是「先有鸡还是先有蛋」——`antenna-placement` 依赖产物，
+  所以新设计第一次 build 必然天线不可控。要根治得让它支持「无产物估计」，
+  但估计摆位会绕过 autoLayout，风险需要单独评估。**下一轮做这个。**
+- `esp32-usbc` 的 `Clearance Error | Slot Region to Track` 仍在基线里记账，
+  根因在 `scripts/pipeline3.js`（本轮仍被并发会话改写）。

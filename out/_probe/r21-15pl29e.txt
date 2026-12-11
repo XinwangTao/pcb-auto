@@ -1,0 +1,53 @@
+(node:38216) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[pcb-auto] 复用祖先已持有的 EDA 锁（token pid=38216）
+[pcb-auto] 静态电气审计通过（引脚合法性 / 网络完整性 / 电源来源 / IC 接地）
+[pcb-auto] 流水线启动：AI_ESP32_C3_最小系统_15pl29e -> D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\AI_ESP32_C3_最小系统_15pl29e-20261208-024530
+[pcb-auto]   扩板策略：x-only(_placement 钉死 15 个器件)  W 1750->2188  H 1375->1375
+[pcb-auto] 尝试 [smart-fit] 板框 1750x1375 mil
+[pcb-auto] pipeline3.js 实际使用：pipeline3.js sha=be0d9ea0e71f 563105B mtime=2026-12-08 00:46:30
+[pcb-auto]   遥测 [smart-fit] ok=False 26.1KB -> _log-1-smart-fit.json
+[pcb-auto] [smart-fit] 未通过：DRC 违规组 0
+[pcb-auto]     无违规类型明细（_log.json 里没有 drcLeaves）
+[pcb-auto]     下单资格（诊断用）exit=0 verdict=PASS 阻断 0 / 警告 4
+[pcb-auto] 尝试 [expand-1.25x] 板框 2188x1375 mil
+[pcb-auto] pipeline3.js 实际使用：pipeline3.js sha=be0d9ea0e71f 563105B mtime=2026-12-08 00:46:30
+[pcb-auto]   遥测 [expand-1.25x] ok=False 26.1KB -> _log-2-expand-1.25x.json
+[pcb-auto] [expand-1.25x] 未通过：DRC 违规组 0
+[pcb-auto]     无违规类型明细（_log.json 里没有 drcLeaves）
+[pcb-auto]     下单资格（诊断用）exit=0 verdict=PASS 阻断 0 / 警告 4
+[pcb-auto]   跳过 [expand-1.25x-retry]：生效尺寸 2188 x 1375 与第 2 档 [expand-1.25x] 相同，且 _placement 已钉死 1 个器件 —— 同一输入，重跑不产生新信息
+[pcb-auto]   跳过 [expand-1.25x-retry2]：生效尺寸 2188 x 1375 与第 2 档 [expand-1.25x] 相同，且 _placement 已钉死 1 个器件 —— 同一输入，重跑不产生新信息
+[pcb-auto] 自愈探索汇总：计划 4 档，实际跑过的不同板尺寸 2 个，按尺寸重复跳过 2 档
+[pcb-auto]   跳过明细：[expand-1.25x-retry] 2188x1375 与 [expand-1.25x] 同尺寸
+[pcb-auto]   跳过明细：[expand-1.25x-retry2] 2188x1375 与 [expand-1.25x] 同尺寸
+
+================ 结果 ================
+通过           : False
+工程 UUID      : 09ec0eb0b68e7ff5f19c5bb106c14d8c73d44a8e6deeca9553c0f219c9c574d5
+器件           : U1=C2934560, R1=C25804, C1=C14663, SW1=C2832146, U2=C6186, C2=C440198, C3=C440198, C4=C14663, C5=C14663, H1=C5156617, USB1=C165948, R2=C25905, R3=C25905, D1=C7519, D2=C2827625
+网表不一致     : 0
+原理图 DRC     : True
+PCB 导入       : True
+板框           : True
+自动布局       : 
+自动布线       : completed
+PCB DRC 通过   : True
+DRC 违规组数   : 0
+耗时           : 172.3s（自愈策略：expand-1.25x）
+产物           : Gerber.zip(72430B), BOM.xlsx(7749B), PnP.csv(7036B), Netlist.json(39284B), TestPoints.xlsx(8297B), Board.pdf(547701B), Schematic.zip(178735B), Board.step(22359822B)
+错误:
+  - antennaKeepout: 天线未悬出板边 overhang=-608mil（板边 -1380 / 器件 -771.6）
+提醒（不阻断，建议下单前人工复核）:
+  - low-trust part C2832146 for SW1 (社区上传件，无原厂/datasheet，下单前建议人工复核)
+  - valueCodeMismatch U1(C2934560): 设计写 ESP32-C3-WROOM-02-N4，器件实际 2.4GHz
+  - valueCodeMismatch SW1(C2832146): 设计写 轻触开关，器件实际 Switch3x4x2
+  - valueCodeMismatch USB1(C165948): 设计写 TYPE-C-16P，器件实际 TYPE-C-31-M-12
+产物目录       : D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\AI_ESP32_C3_最小系统_15pl29e-20261208-024530
+日志           : D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\logs\AI_ESP32_C3_最小系统_15pl29e-20261208-024530.json
+======================================
+[pcb-auto] 终判不通过：流水线自述未通过；产物校验未通过或未执行；独立 DRC 复核未通过或未执行；可打样检查未通过或未执行；产物格式有硬伤或未检查；交付文档未齐全：未尝试（产物校验未通过，不给废板配文档）
+[pcb-auto] 退出码 1 = 测过且不通过：流水线自述、产物校验
+[pcb-auto] 跳过放锁：锁已属于 pid=38216（本进程 37560），不删别人的锁
+独立闸门证据   : D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\AI_ESP32_C3_最小系统_15pl29e-20261208-024530\_gates.independent.json
+out\latest 已更新（4 个判据文件 + accept.js → D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\AI_ESP32_C3_最小系统_15pl29e-20261208-024530）

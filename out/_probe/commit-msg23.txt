@@ -1,0 +1,119 @@
+feat(delivery): 目标第 2 条达成 —— esp32-usbc 首次 pcb_fabcheck 退出码 0
+
+## 结果（三处独立复核一致）
+
+产物 `out/AI_ESP32_C3_最小系统_13pc12u-20261208-005227`，
+构建 2026-12-08T00:52–00:56+08:00（235.9 s）：
+
+| 复核方式 | 读数 |
+|---|---|
+| `node scripts/fabcheck.js <dir>` | **exit 0**，`verdict: PASS`，**0 阻断** / 2 警告 / 7 说明 |
+| `node cli/pcb.mjs fabcheck <dir>` | `orderable:true, exitCode:0, blockerCount:0` |
+| `node cli/pcb.mjs verify` | `verdict:PASS, pass:21, fail:0, errorCount:0, nosample:0` |
+
+配套：`drcPassed=true`、`drcLeafCount=0`、`routeState=completed`。
+
+## 根因：DRC 说的「Slot Region」不是槽，是**不镀铜的定位柱**
+
+前 13 轮一直把它当「槽孔」问题：建槽禁区（10/11 轮）、修槽朝向（13 轮）—— 都不解决。
+
+这轮换了问法：**那个障碍物到底是什么？**
+
+| 读数 | 值 |
+|---|---|
+| DRC 障碍物 bbox | 24.5 × 24.5 mil（正方形） |
+| 中心 | (531.17, −270.47) / (302.83, −270.47) |
+| `Drill_NPTH_Through.DRL` T01 | **0.6 mm = 23.62 mil** |
+| 柱心 ↔ 障碍物中心 | **0.0 mil** |
+
+⇒ TYPE-C 的 **0.6 mm NPTH 定位柱**，DRC 把它归类成 `Slot Region`。
+再用 `dist(叶子, 柱心) − 柱半径 ≈ cur` 验证 4 个叶子：**3/4 吻合**
+（偏差 0.03 / 0.04 / 1.37 mil），第 4 条偏 3.75 mil 但方向一致。
+
+**不是单板现象。** 全库普查（`test/drc-slot-is-npth.mjs`，分母 = 45 产物 / 105 条
+`slotGeoCmp` 障碍物，2026-12-08）：**44 条（41.9%）实为 NPTH 定位柱**，61 条附近无 NPTH。
+
+## 为什么藏了 13 轮：一个「看起来正常的 0」
+
+`pipeline3.js` L4729-4756 的 NPTH 普查**只遍历 `pcb_PrimitivePad`**。EDA 探针实测：
+75 个 pad 里 `getState_Metallization() === false` 有 **0 个**；目标位置附近
+pad/via/region/fill/pour/polyline 的 bbox 中心**全部不命中**。
+⇒ 定位柱不是焊盘，普查报 `npthCount: 0`，被读成「板上没有 NPTH」。
+**一个读不到输入的普查，沉默地给出了一个看起来正常的数字。**
+
+## 修法：声明式禁布区（几何来自钻孔文件）
+
+柱心 (531.17,−270.46) / (302.83,−270.46)，直径 23.62 mil。
+盒边长 = 直径 + 2 × clearance need(11.811) = **47.24 mil**：
+`[508,−294,555,−247]` / `[279,−294,326,−247]`。
+安全校验：GTS 0/71、GBS 0/14、GTL 0/105、GBL 0/44 在盒内 —— **0 焊盘**。
+实测 `copperVoids: declared=2 built=2 skipped=0, padsIn:0`，**叶子 4 → 0**。
+
+## 与 §9.9 那次失败的区别（同机制，结果相反）
+
+| | §9.9（失败） | 本次（成功） |
+|---|---|---|
+| 罩什么 | 4 条 GND **长槽** 31.5×59.1 | 2 个**不镀铜圆孔** Ø23.62 |
+| 电气需连通 | **需要**（GND 壳体脚） | **不需要** |
+| 盒子算法 | 槽本体 + 0 余量 | 孔 + 恰好 need 的余量 |
+| 盒内焊盘 | 未检查 | **已检查，0 个** |
+| 结果 | 4 → **7** | 4 → **0** |
+
+⇒ `_copperVoids` 对「电气上不该有走线的区域」有效；对「需要连通但走线太近的区域」
+会把走线挤到别处。**不是机制坏，是用错了地方。**
+
+## 完整交付确认（不只 fabcheck 绿）
+
+| 项 | 读数 |
+|---|---|
+| 安装孔（Ø3.2） | **3** 个（非 4，见下） |
+| 外壳螺柱 | `postCount:3, postSource:"holes"` —— 由孔派生，**同轴性由构造保证** |
+| 外壳水密 | `watertight:true, boundary_edges:0, non_manifold:0` |
+| USB-C 开口 | `side:"+Y"`，由 rotation 推出墙面，9.5×4.1 mm |
+
+## 闸门：新增 + 修两处「把不适用判成失败」
+
+**新增 `test/drc-slot-is-npth.mjs`** —— DRC「Slot Region」同一性分类
+（NPTH 定位柱 / 附近无 NPTH / 不明），并要求不明 < 20%。
+
+**修 `test/slot-void-geometry.mjs` 三处**：
+1. 匹配目标从「只有 G85 槽」扩成「钻孔特征全集 = G85 槽 ∪ 圆孔」
+   （第一版把罩 NPTH 圆孔的禁区判成「与槽不符」）
+2. 判据①从「边对边相等」改成「**包住**某个钻孔特征」（中心距 ≤ 2.5、余量 0–20 mil）
+   —— 盒本来就是「特征 + 余量」，不是等于特征
+3. 判据②「每条 G85 槽都必须被覆盖」改成**如实报告**（不强制）——
+   是否全罩是设计决策，§9.9 已证明罩 GND 长槽更糟
+4. 反向证明 ② 原为「删一条盒子」，修完语义后成了 no-op，换成「盒子挪到无钻孔特征处」
+
+## 一个如实记录的遗留问题：3 个安装孔而非 4 个
+
+缺的是右下角 `(40.95,−31.425) mm = (1612,−1237) mil` —— 落在天线禁布区
+`[994,−1375,1702,−1151]` 内，`mounting-holes.mjs` 的 `checkKeepout` 丢弃了它。
+
+这是**板子变成 1750 mil 真实宽度后新出现的**（此前被 `expand-1.25x` 撑到 2188 mil，
+右下角不落进禁布区，所以有 4 个孔）。外壳 3 螺柱与 3 孔一致（`postSource:"holes"`），
+但三柱盖子的支撑不如四柱。这是设计取舍（天线净空 vs 第 4 个螺丝位），不是流水线缺陷。
+**记在这里，不假装四角都有。**
+
+## 验证
+
+```
+node scripts/fabcheck.js out/AI_ESP32_C3_最小系统_13pc12u-20261208-005227   exit 0
+node cli/pcb.mjs verify                                                     PASS 21/21
+node test/drc-slot-is-npth.mjs                                              PASS 44/105 实为 NPTH
+node test/slot-void-geometry.mjs                                            PASS 中心距 0.33、余量 11.36
+python out/_probe/prove-slot-void-geometry.py                               3 处注入全按预期
+node test/slot-orientation.mjs / coppervoids-effectiveness / ...            全部 exit 0
+node test/syntax-gate.mjs                                                   PASS 906 文件
+node test/numbers-consistency.mjs                                           PASS（分母 237）
+node scripts/run-gates.mjs --list                                           清单 67 → 68
+```
+
+文档：`docs/ENCLOSURE.md` 新增 **§9.11**；`docs/MEASUREMENTS.md` 记录首个可下单产物
+（带分母、settle 说明、ISO 8601 时刻）。
+
+## 边界
+
+- 这是**一个产物**的读数，不是通过率。`docs/MEASUREMENTS.md` 里写明了口径。
+- 本轮跑 1 次构建（235.9 s），`ENCLOSURE-VERIFY=PASS`。
+- 改动了 `designs/esp32-usbc.json`（加 2 条 `_copperVoids`）。未改 `pipeline3.js`（本轮）。

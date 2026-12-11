@@ -1,0 +1,117 @@
+fix(pipeline): 槽长轴朝向判反 180°（202/202 条实证）—— 但它不是那 4 个叶子的原因，我上一版归因错了
+
+## 一、真实的 bug（证据链干净，已修）
+
+`scripts/pipeline3.js` L6564-6565：
+
+```js
+const horiz = Math.abs(((rot % 180) + 180) % 180) < 45;
+const hx = horiz ? len / 2 : d / 2, hy = horiz ? d / 2 : len / 2;
+```
+
+`rot = 180` ⇒ `horiz = true`（长轴沿 X）。但钻孔文件的 **G85 槽段**（制造业权威）
+在同一个槽上给的是 `Δx = 0, Δy = 0.7 mm` —— 长轴沿 **Y**。
+
+证据用**槽中心 ↔ 钻孔槽中心**匹配（中心距 0.3–0.7 mil），**202 条样本**：
+
+| rot | mod 180 | 钻孔水平 | 钻孔竖直 |
+|---|---|---|---|
+| 0 | 0 | 0 | 16 |
+| 180 | 0 | 0 | 36 |
+| 90 | 90 | 150 | 0 |
+
+- 代码当前写法正确 **0 / 202**
+- 反过来（`>= 45` ⇒ 水平）正确 **202 / 202**
+
+物理解释：槽长轴在封装**本地坐标系**里沿 Y。`rot=0/180` 保持 Y（竖直），
+`rot=90` 把长轴转到 X（水平）。原注释把本地轴假设成了 X。
+
+**已修**（L6575 `>= 45`）。改前 `sha256_12 = E20350316213`，备份
+`out/_probe/pipeline3.before-horizfix.js`。已 grep 确认没有别处按旧 `horiz` 反向补偿。
+
+## 二、归因是错的（证伪）
+
+我上一版（commit `34e7120`）说这个 bug 是 `esp32-usbc` 那 4 个 `Slot Region` 叶子的根因。
+**不对。**
+
+`out/_probe/falsify-attribution.mjs` 读数：
+
+| 产物 | DRC 报的障碍物 bbox | 尺寸 | 最近钻孔槽距 | `violInRealHole` |
+|---|---|---|---|---|
+| 233329（修复前） | [519,−283,543,−258] | **24×25 mil（正方形）** | 59.6 mil | **false** |
+| 003234（修复后） | [291,−283,315,−258] | **24×25 mil（正方形）** | 59.6 mil | **false** |
+
+钻孔槽是 **31.5×47.2 / 31.5×59.1 mil（长圆）**。尺寸不符、距离 59.6 mil、
+且明确 `violInRealHole: false` —— **DRC 说的「Slot Region」不是钻孔文件里的槽。**
+
+实测对照（2026-12-08T00:32–00:41+08:00）：
+
+| 产物 | 叶子 | `Slot Region` | `clearanceReverted.to` | 耗时 |
+|---|---|---|---|---|
+| 233329（修复前） | 4 | 4 | 9 | 253 s |
+| 003234（修复后） | **4** | **4** | **6** | 261 s |
+
+**叶子 4 → 4 未变，坐标一模一样**（515,−270 / 295,−252 / 291,−270 / 519,−282）。
+唯一改善是 `clearanceReverted.to` 从 9 降到 6 —— 少了一条错误匹配路径。
+
+## 三、我错在哪
+
+我用「DRC 叶子坐标 → 最近槽」做归因。但 **DRC 叶子的坐标是违规对象（走线）的位置，
+不是槽的位置**。这个匹配假设从未被验证过。
+
+**一个正确的 bug 修复 + 一个错误的归因 = 看起来像找到了根因。**
+
+这是本 session 第五次同类错误：
+
+| 轮次 | 错误归因 | 证伪方式 |
+|---|---|---|
+| §9.7 | 禁区有害（其实是路由超时） | 第二次构建同配置 |
+| §9.8 | 71% 的可下单没量过 DRC | 查 drcFalseNegative + 比 Gerber 哈希 |
+| §9.9 | 布线器不尊重 _copperVoids | 全库 58/74 是干净的 |
+| §9.10 | horiz 是 4 个叶子的根因 | 比障碍物尺寸 |
+
+共同点：**「一个反例 → 一条机制级结论」，都跳过了「样本可比性」这一步。**
+
+## 四、落地
+
+1. **修复保留**（202/202 证据）
+2. `test/slot-orientation.mjs` 改成两段式：
+   - ① 真实的 bug（证据链干净、已修）
+   - ② 但**不是** 4 个叶子的原因（**未查明**）
+   - 新增判据⓪：DRC 的 `Slot Region` 障碍物尺寸必须与钻孔槽相符。
+     现状 24/24 不符，作为**已声明状态**如实呈现
+   - 新增判据⓪b：`slotGeoCmp` 必须有样本（否则这条诊断在空转）
+   - 判据③：源码谓词必须可分类（`buggy` / `fixed` / 认不出→退 1）
+   - 反向证明 4 处注入全按预期
+3. `docs/ENCLOSURE.md` §9.10 **整节重写**（原标题「找到了机制性根因」是错的）
+
+## 五、验证
+
+```
+node test/slot-orientation.mjs                 PASS  24 条可对照、24 条朝向相反；判据⓪ 24/24 尺寸不符已声明
+python out/_probe/prove-slot-orientation.py    4 处注入全按预期
+node out/_probe/falsify-attribution.mjs        证伪：24×25 ≠ 31.5×59.1，距 59.6 mil
+node out/_probe/verify-inversion-hypothesis.mjs 202/202 朝向相反
+node out/_probe/compare-horiz-fix-effect.mjs   修复前后 A/B（叶子 4→4）
+node test/syntax-gate.mjs                      PASS  893 个有可检语法的文件
+node test/doc-links.mjs                        PASS  306 个链接
+```
+
+## 六、真正剩下的问题（未查明）
+
+`esp32-usbc` 的 4 个叶子指向一个 **24×25 mil 的方形 region**：
+
+- 它是什么？
+- 为什么被 DRC 归类为 `Slot Region`？
+- 它由谁创建？（`idxSizes.region: 1`，`geoUnparsedSrc` 说 `owner=region` 但
+  `hasCplx/hasPoly` 全 `undefined`、`pts: 0` —— 读不出几何）
+
+这三个问题没答完之前，目标第 2 条不可能达成。
+
+## 七、边界
+
+- 本轮跑了 1 次构建（516.7 s），`ENCLOSURE-VERIFY=PASS`。
+- `numbers-consistency` 仍有 1 项红：`artifacts[A2]` 的 `verify-delivery.ps1` 哈希不符
+  —— 该文件被**另一会话**改动（`M`，我未触碰），既有红，提交时已排除。
+- 修改了 `scripts/pipeline3.js`（前两轮由另一会话持有）。本轮实测：工作区该文件干净、
+  `.pipeline.lock` 不存在。按「一个文件一个写者」：改前备份、改后只提交这一个文件。

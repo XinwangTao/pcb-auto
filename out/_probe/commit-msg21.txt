@@ -1,0 +1,109 @@
+fix(diag): 找到目标第 2 条头号阻断的根因 —— 槽矩形朝向整体反了 180°，24/24 条、零例外
+
+## 结论
+
+`esp32-usbc` 那 4 个 `Clearance Error | Slot Region to Track` 永远消不掉，
+根因不在 clearance 的重试策略，而在**槽矩形朝向判反了**。
+
+`scripts/pipeline3.js` L6564-6565：
+
+```js
+const horiz = Math.abs(((rot % 180) + 180) % 180) < 45;
+const hx = horiz ? len / 2 : d / 2, hy = horiz ? d / 2 : len / 2;
+```
+
+`rot = 180` ⇒ `(180%180+180)%180 = 0` ⇒ `horiz = true`（长轴沿 X）。
+而钻孔文件的 **G85 槽段**（制造业权威）在同一个槽上给的是 `Δx = 0, Δy = 0.7 mm`
+—— 长轴沿 **Y**。
+
+## 实测（分母 = out/ 里带 slotHoleUsed 遥测的 12 个产物 / 24 条槽）
+
+中心匹配容差 15 mil，扫描时刻 2026-12-08（Asia/Shanghai），受 cleanup.ps1 影响：
+
+| 读数 | 条数 |
+|---|---|
+| 可对照 | 24 |
+| **朝向一致** | **0（0.0 %）** |
+| **朝向不一致** | **24（100.0 %）** |
+
+**24 条全部不一致，零例外**，且方向完全反、不是随机错：
+
+| pipeline 判定 | 钻孔实际 | 条数 |
+|---|---|---|
+| 水平 | 竖直 | 14 |
+| 竖直 | 水平 | 10 |
+
+样本跨 5 个设计，中心距 0.3–0.7 mil：
+
+| 设计 | slotXY | pipeline | 钻孔 |
+|---|---|---|---|
+| AI_ESP32_C3_最小系统_13pc12u | [247,−290] | 59×32 | **31×59** |
+| AI_USB_C_入口板_8pvva6 | [257,−290] | 59×31 | **31×59** |
+| ESP32S3_Wireless_Mic_V5 | [133,−390] | 32×59 | **59×31** |
+
+## 它怎么造成「修不动」
+
+clearance 按这个矩形推走线。矩形旋转 90° 后推离的是错误方向的边缘，真槽边上仍然违规。
+日志两步互证：
+
+```
+clearanceRound:    {"round":0,"violations":4,"fixed":4}
+clearanceReverted: {"from":4,"to":9,"deleted":6,"restored":4,
+                    "why":"这一轮 clearance 越修越多，整轮撤回"}
+```
+
+修 4 条 → 变 9 条 → 整轮撤回 → 最终仍是 4 个叶子。
+
+## 这解释了前三轮为什么都没成
+
+| 尝试 | 结果 | 现在看是为什么 |
+|---|---|---|
+| 自动探测建槽禁区（第 10 轮） | `found` 恒 0（248/248） | 查 Fill 而非 Pad，与朝向无关，另一处缺陷 |
+| 声明式 `_copperVoids`（第 11 轮） | 建成了但被穿过，叶子 4→7 | 我给的禁区几何**是对的**（按钻孔），而底层 clearance 用的是旋转 90° 的错几何 —— 两套几何互相打 |
+| 调设计参数（本轮备选） | 未做 | 不需要了 —— 根因不在参数 |
+
+第二条最值得记：**「我算对了」不等于「系统会按我算的做」。**
+
+## 落地：test/slot-orientation.mjs
+
+- 从 `Gerber.zip` → `Drill_PTH_Through.DRL` 的 G85 段取权威朝向
+- 与遥测 `slotHoleUsed.holeBox` 按中心匹配后比较
+- 报：可对照 / 一致 / 不一致 / 方向分布 / 样本
+- 已声明状态（100% 不一致 + 根因 + 修点 + 收紧条件）；出现「一致」样本会提示复核
+- 反向证明 4 处注入全按预期：声明不符→红、槽解析空→退 2、遥测名错→退 2、python 缺失→退 2
+
+**不修**：修点在 `pipeline3.js` L6564，由另一条会话持有（本轮持续 `M`）。
+
+## 顺带修掉一个自己写的静默吞错
+
+闸门第一版 `catch { return null }`，把「读失败」与「没有钻孔文件」混成一个 `null` ——
+12 个产物全被算成「无钻孔文件」，闸门打印「一条可对照的槽都没有」，
+而真因是 `execFileSync` 的 `timeout` 被我写成了字符串 `'120000'`（必抛）。
+**一个必抛的参数错，被我自己的 catch 吞成了「数据不存在」。**
+
+改成三态返回 `ok` / `no-file` / `error`，`error` 会让闸门报红（新增判据⓪）。
+这正是 AGENTS.md 禁止的「catch {} 退回空集合」形状。
+
+## 验证
+
+```
+node test/slot-orientation.mjs                PASS  24 条可对照、24 条朝向相反（100%）
+python out/_probe/prove-slot-orientation.py   4 处注入全按预期
+node out/_probe/slot-orientation-census.mjs   全库普查原始读数
+node out/_probe/check-slot-orientation.mjs    单产物逐条对照 + clearance 证据链
+node test/syntax-gate.mjs                     PASS  878 个有可检语法的文件
+node test/doc-links.mjs                       PASS  306 个链接
+node scripts/run-gates.mjs --list             清单 66 → 67
+```
+
+文档：`docs/ENCLOSURE.md` 新增 **§9.10**。`docs/MEASUREMENTS.md` 的 as-of 从 12-07 更新到 12-08。
+
+## 边界
+
+- **本版没有修**那个 bug，只把它查清并钉成闸门。修点在另一会话持有的文件里。
+  这是目标第 2 条十轮未成**最精确的解释**：不是「缺构建」、不是「缺设计参数」，
+  而是一个 6 行函数里的朝向判定反了，且它让所有下游修复（禁区、clearance 重试）
+  都在错误几何上工作。
+- `numbers-consistency` 仍有 1 项红：`artifacts[A2]` 的 `verify-delivery.ps1` 哈希不符
+  —— 该文件被**另一会话**改动（`M`，我未触碰），既有红，提交时已排除。
+- 本轮未跑构建（没有可验证的改动需要构建；根因在别处文件）。

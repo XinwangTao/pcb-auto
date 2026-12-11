@@ -1,0 +1,121 @@
+fix(lock): 修掉「自己等自己 900 秒」的误包陷阱 —— 15 分钟白跑，报错还把人引向错误归因
+
+## 血换的现场（2026-12-07T22:57–23:12+08:00，实测）
+
+七轮以来第一次锁释放（`eda-lock status` → `state=none`）。我按 AGENTS.md 的
+推荐形态跑构建：
+
+```
+node cli/pcb.mjs eda-lock run --label lead-r7-build -- \
+  node scripts/build-board.mjs --design designs/esp32-usbc.json
+```
+
+结果：
+
+```
+[1/3] 流水线…
+✗ .pipeline.lock 等待超过 900 秒，放弃（别的会话在跑同一仓库）
+exit=2，耗时 15 分钟
+```
+
+**一次都没真正开始构建。**
+
+## 根因
+
+`eda-lock run` 抢到锁、写下 `PCB_AUTO_EDA_LOCK_TOKEN`、启动子进程。
+但 `build-board.mjs` **不认识那个令牌** —— 它只有 `waitLock(900)`，
+无条件等 `.pipeline.lock` 消失：
+
+```
+父进程持锁 → 子进程等锁 → 自己等自己 → 900 秒后放弃
+```
+
+对比证据（同一轮实测）：
+
+| 文件 | 认识令牌 | 结果 |
+|---|---|---|
+| `run-all.ps1` L394–395, L422 | 是 | 可被 `eda-lock run` 包裹 |
+| `core/eda-lock.mjs` L336 | 写令牌 | — |
+| `scripts/build-board.mjs` | **否**（全文无 TOKEN 字样） | 自己等自己 |
+
+AGENTS.md 四条硬规则第 4 条写的就是「必须可重入」，但那条只覆盖
+`run-all.ps1` 内部调 `verify-drc.js` 那条路。`build-board.mjs` 这条路此前没人检查。
+
+## 这个缺陷险恶在哪
+
+它报的是「**别的会话在跑同一仓库**」—— 一句看起来完全合理、而且确实经常成立的话。
+于是 15 分钟会被归因成「并发冲突」，而不是「这个脚本不支持被包在锁里」。
+**归因错了，下次还会重犯。**
+
+## 修法：不是等更久，是 1 秒内把误用指出来
+
+`waitLock()` 开头加守卫：带 `PCB_AUTO_EDA_LOCK_TOKEN` + 锁文件存在 ⇒
+极可能就是我们自己的父辈持有它。**不清空、不重试，直接 exit 2 并说清正确用法。**
+
+实测（伪造锁 pid=999999 + 令牌=999999）：
+
+```
+✗ 检测到「自己等自己」的锁（不是并发冲突，是用法错误）
+  PCB_AUTO_EDA_LOCK_TOKEN="999999"，锁文件里的 pid=999999 —— **两者相同，就是本进程的父辈持有它**
+  正确用法（本脚本内部自己抢锁，不要再包一层）：
+    node scripts/build-board.mjs --design designs/<X>.json
+  exit=2（1 秒内返回，不是 900 秒）
+```
+
+## 新闸门 test/lock-reentrancy.mjs：第二版，前五版全部作废
+
+第一版我用文本正则去**猜**「哪些脚本在等 .pipeline.lock」。五版全被误判逼着改：
+
+| 版本 | 做法 | 结果 |
+|---|---|---|
+| ① | 整文件上两个正则分别成立 | **假阳性**：`run-gates.mjs` 仅注释提到锁 |
+| ② | 剥注释 | **假阳性**：`preflight.mjs` 的 `Start-Sleep` 在**字符串字面量**里 |
+| ③ | 连字符串一起剥 | **假阴性**：`run-all.ps1` 用 `$LockFile` 间接引用，唯一字面量被剥掉，分母 5→1 |
+| ④ | 放宽到 `$lockFile` 泛名 | **假阳性**：`record-final.ps1` 的 `$lockFile` 是 `out\.rec-board.json`（另一把锁） |
+| ⑤ | 收紧到变量名含 pipeline | **假阴性**：`run-all.ps1` 又掉回（字面量 L104、`Start-Sleep` L365，不在同窗口） |
+
+每修一个方向就破另一个方向 —— 说明**「会不会等锁」不是文本能可靠判定的**
+（变量间接、跨函数、跨文件）。所以第二版改判**能精确判定**的事：
+
+1. `build-board.mjs` 引用令牌名（防御在位）
+2. 常量值与 `core/eda-lock.mjs` 的 `TOKEN_ENV` 一致（**从源码取权威值，不在闸门里写死**；
+   改名后防御不能悄悄失效）
+3. 有「自等自己 ⇒ exit 2」的**完整代码结构**（读令牌 + 查锁 + 退出分支）
+4. `run-all.ps1` **剥注释后**仍真的读写令牌
+5. 令牌名只有一处定义（无重复字面量）
+
+## 反向证明（4 处注入，全部按预期）
+
+| 注入 | 期望 | 实得 |
+|---|---|---|
+| ① `core/eda-lock.mjs` 删掉 `TOKEN_ENV` 导出 | **退 2**（没测成，不是通过） | ✓ exit=2 |
+| ② `build-board` 常量值改错一个字母 | 退 1 | ✓ `FAIL ② 常量值与 core 一致 — 本地='…TOKEM'` |
+| ③ 删掉「自等自己」分支 | 退 1 | ✓ `FAIL ② … 读令牌=false` |
+| ④ `run-all.ps1` 去掉令牌赋值 | 退 1 | ✓ `FAIL ③ … 读取=true 赋值=false` |
+| 恢复后 | PASS | ✓ |
+
+③④ 第一版**没抓到**：判据只看「文件里有没有这些词」，而 `sameProcess` / 令牌名
+在别处（含**注释**）仍然存在。改成剥注释 + 要求真实代码结构后才抓到。
+这又是同一个毛病：**判「文本存在」而不是判「行为成立」**。
+
+## 验证
+
+```
+python out/_probe/prove-reentrancy.py      4 处注入全部按预期，恢复后 PASS
+node test/lock-reentrancy.mjs              PASS  5 条断言
+node test/syntax-gate.mjs                  PASS  802 个有可检语法的文件
+node scripts/run-gates.mjs --list          清单 58 → 60
+node test/numbers-consistency.mjs          PASS（分母 237，闸门数已同步 60）
+```
+
+顺带：`out/_probe/fab-census.json` 又被并发 census 重写成 23:12:04 版，
+导致 numbers-consistency 假红。按 FAILURES.md 指定处置
+`git checkout -- out/_probe/fab-census.json` 还原入库快照后 PASS。
+
+## 边界
+
+- 只改了 `scripts/build-board.mjs` 的 `waitLock()`（+45 行，含 20 行注释说明现场），
+  没碰 `pipeline3.js`（仍是并发会话的 `M`）。
+- **构建本身仍未完成**：本次修的是「为什么 15 分钟白跑」，不是「板子能不能下单」。
+  修好后可用正确形态 `node scripts/build-board.mjs --design designs/esp32-usbc.json`
+  直接跑（它内部自己抢锁）。目标第 2 条（fabcheck exit 0）依然未推进。

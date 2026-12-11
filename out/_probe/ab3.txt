@@ -1,0 +1,29 @@
+A/B 可比性闸门：用产物做前后对比前，先看路由跑完没有
+================================================================================
+  分母：out/ 里带 _run.json.gates.routeState 的产物 = 246（2026-12-07 扫描；该集合随 out/ 清理与在飞构建变化）
+
+  routeState 分布：
+    completed       214 / 246  (87.0%)
+    TIMEOUT          22 / 246  (8.9%)
+    null              4 / 246  (1.6%)
+    failed            3 / 246  (1.2%)
+    budget            2 / 246  (0.8%)
+    budgetNeverRan    1 / 246  (0.4%)
+
+  completed 的 DRC 叶子中位数：0（n=213）
+  非 completed 的叶子中位数：  105（n=29）
+
+  可疑样本（未完成 + 未恢复 + DRC 从未测量）：3 个
+    AIGLASS_HeadEnd_PWR_V0-20261129-184026         routeState=failed leaves=null
+    AI_闭环步进驱动板_58pha76-20261207-104340             routeState=failed leaves=null
+    ESP32S3_Wireless_Mic-20261126-134738           routeState=TIMEOUT leaves=null
+
+  [33m豁免[0m 2 个已声明（已知坏、本轮不修）：
+    AIGLASS_HeadEnd_PWR_V0-20261129-184026
+      [90m原因: routeState=failed、routeRecovered=false、drcLeafCount=null（DRC 从未测量），而 fabcheck 判可下单 —— 「没测成」被当成了「没问题」。[0m
+      [90m追踪: docs/FAILURES.md（待补条目）[0m
+    ESP32S3_Wireless_Mic-20261126-134738
+      [90m原因: routeState=TIMEOUT、routeRecovered=false、drcLeafCount=null（DRC 从未测量），而 fabcheck 判可下单。同上。[0m
+      [90m追踪: docs/FAILURES.md（待补条目）[0m
+
+AB-COMPARABILITY=PASS  29 个非 completed 样本已在统计中标出（不可进 A/B 分母）；2 个「未完成却可下单」已声明、0 个未声明

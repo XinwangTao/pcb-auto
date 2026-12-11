@@ -1,0 +1,619 @@
+{
+  "tool": "fabcheck",
+  "version": 1,
+  "dir": "D:\\Users\\陶鑫旺\\Documents\\deepseek-harness\\default-workspace\\pcb-auto\\out\\AI_ESP32_C3_最小系统_13pc12u-20261208-005227",
+  "run": {
+    "designName": "AI_ESP32_C3_最小系统_13pc12u",
+    "boardWidthMil": 1750,
+    "boardHeightMil": 1375,
+    "generatedAt": "2026-12-07T16:55:57.760Z",
+    "ok": true
+  },
+  "verdict": "PASS",
+  "exit": 0,
+  "summary": {
+    "blockers": 0,
+    "warnings": 2,
+    "notes": 7,
+    "passes": 14,
+    "line": "可打样：0 阻断 / 2 项警告 / 7 项说明"
+  },
+  "blockers": [],
+  "warnings": [
+    {
+      "id": "gerber.coord.outside.silk",
+      "level": "warn",
+      "msg": "GTO 有 18 个图元超出板框（丝印会被裁，可接受）",
+      "evidence": {
+        "count": 18,
+        "example": [
+          [
+            44.442,
+            -36.598
+          ],
+          [
+            44.442,
+            -36.134
+          ],
+          [
+            44.411,
+            -36.042
+          ]
+        ]
+      }
+    },
+    {
+      "id": "drill.duplicate",
+      "level": "warn",
+      "msg": "同一孔位被登记了 31 次（声明 81 孔 / 唯一 50 孔）：嘉立创 CAM 通常自动去重，但孔数计费翻倍，且不去重的厂会二次钻孔",
+      "evidence": {
+        "pairs": [
+          {
+            "at": [
+              40.492,
+              -27.238
+            ],
+            "dia": 0.3048,
+            "files": [
+              "Drill_PTH_Through.DRL",
+              "Drill_PTH_Through_Via.DRL"
+            ]
+          },
+          {
+            "at": [
+              21.592,
+              -25.038
+            ],
+            "dia": 0.3048,
+            "files": [
+              "Drill_PTH_Through.DRL",
+              "Drill_PTH_Through_Via.DRL"
+            ]
+          },
+          {
+            "at": [
+              24.492,
+              -13.238
+            ],
+            "dia": 0.3048,
+            "files": [
+              "Drill_PTH_Through.DRL",
+              "Drill_PTH_Through_Via.DRL"
+            ]
+          },
+          {
+            "at": [
+              21.842,
+              -11.388
+            ],
+            "dia": 0.3048,
+            "files": [
+              "Drill_PTH_Through.DRL",
+              "Drill_PTH_Through_Via.DRL"
+            ]
+          },
+          {
+            "at": [
+              18.142,
+              -12.938
+            ],
+            "dia": 0.3048,
+            "files": [
+              "Drill_PTH_Through.DRL",
+              "Drill_PTH_Through_Via.DRL"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "notes": [
+    {
+      "id": "scope.electrical",
+      "level": "note",
+      "msg": "本闸门**不查**电气间距 / 短路 / 网表连通性 —— 那三件由 EDA 的 DRC 与独立复核 scripts/verify-drc.js 负责。本文件的 PASS 只表示「产物本身可制造」；若需下单，请同时看 DRC 与独立复核的结论"
+    },
+    {
+      "id": "gerber.layer.empty",
+      "level": "note",
+      "msg": "GBO 是 0 图元层（只有文件头，631 字节）",
+      "evidence": {
+        "d01": 0,
+        "d03": 0
+      }
+    },
+    {
+      "id": "antenna.keepout.silk",
+      "level": "note",
+      "msg": "天线净空带内有 22 个丝印图元（油墨，非铜，不构成电气遮挡；禁布区规则类型里没有丝印档位）",
+      "evidence": {
+        "silkHits": 22,
+        "layers": [
+          {
+            "layer": "GTO",
+            "copper": false,
+            "segHits": 22,
+            "segs": 448,
+            "flashHits": 0,
+            "flash": 0
+          },
+          {
+            "layer": "GBO",
+            "copper": false,
+            "segHits": 0,
+            "segs": 0,
+            "flashHits": 0,
+            "flash": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "gerber.extra",
+      "level": "note",
+      "msg": "Gerber.zip 里附带厂商说明文件: PCB下单必读.txt"
+    },
+    {
+      "id": "drill.slots",
+      "level": "note",
+      "msg": "4 条 G85 胶囊槽按 1 个电镀孔计（口径见 parseDrill 注释）；槽长 0.40mm,0.70mm,0.70mm,0.40mm"
+    },
+    {
+      "id": "pnp.unit",
+      "level": "note",
+      "msg": "PnP 坐标没写单位，按板框拟合判定为 mm（fit-mm）"
+    },
+    {
+      "id": "gerber.silk.bottom.empty",
+      "level": "note",
+      "msg": "GBO 底层丝印 0 图元（全是顶面器件，属正常）"
+    }
+  ],
+  "passes": [
+    {
+      "id": "files.present",
+      "level": "pass",
+      "msg": "6 个交付文件齐全且非空"
+    },
+    {
+      "id": "gerber.outline",
+      "level": "pass",
+      "msg": "GKO 闭合，1 个轮廓（4 段 D01），尺寸 44.45×34.92mm"
+    },
+    {
+      "id": "gerber.outline.size",
+      "level": "pass",
+      "msg": "板框尺寸与 _run.json 一致（44.45×34.92mm）"
+    },
+    {
+      "id": "antenna.keepout",
+      "level": "pass",
+      "msg": "天线净空带（25.248..43.231 × -34.925..-29.235 mm）在 2 个铜层上均无走线/铺铜/焊盘：3453 段 D01 + 151 个闪点全部在带外",
+      "evidence": {
+        "boxMm": {
+          "x0": 25.248,
+          "x1": 43.231,
+          "y0": -34.925,
+          "y1": -29.235
+        },
+        "layers": [
+          {
+            "layer": "GTL",
+            "copper": true,
+            "segHits": 0,
+            "segs": 2105,
+            "flashHits": 0,
+            "flash": 106
+          },
+          {
+            "layer": "GBL",
+            "copper": true,
+            "segHits": 0,
+            "segs": 1348,
+            "flashHits": 0,
+            "flash": 45
+          },
+          {
+            "layer": "GTO",
+            "copper": false,
+            "segHits": 22,
+            "segs": 448,
+            "flashHits": 0,
+            "flash": 0
+          },
+          {
+            "layer": "GBO",
+            "copper": false,
+            "segHits": 0,
+            "segs": 0,
+            "flashHits": 0,
+            "flash": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "gerber.copper",
+      "level": "pass",
+      "msg": "GTL 2105 线/106 焊盘, GBL 1348 线/45 焊盘"
+    },
+    {
+      "id": "drill.tht",
+      "level": "pass",
+      "msg": "插件孔 14 = GBS 开窗 14，两层自洽"
+    },
+    {
+      "id": "bom.lcsc",
+      "level": "pass",
+      "msg": "BOM 9 行全部带 LCSC 编号"
+    },
+    {
+      "id": "bom.value",
+      "level": "pass",
+      "msg": "阻容标注值与物料编码一致（核对 1 行）"
+    },
+    {
+      "id": "pnp.inside",
+      "level": "pass",
+      "msg": "13 个器件中心全部落在板框内"
+    },
+    {
+      "id": "bom.pnp",
+      "level": "pass",
+      "msg": "BOM 与 PnP 位号集合互等（各 13 个）"
+    },
+    {
+      "id": "gerber.mask.top",
+      "level": "pass",
+      "msg": "GTS 顶层阻焊 111 图元"
+    },
+    {
+      "id": "gerber.silk.top",
+      "level": "pass",
+      "msg": "GTO 顶层丝印 448 图元"
+    },
+    {
+      "id": "gerber.mask.bottom",
+      "level": "pass",
+      "msg": "GBS 底层阻焊 14 图元"
+    },
+    {
+      "id": "pdf.ok",
+      "level": "pass",
+      "msg": "Board.pdf 508258 字节 / 6 页"
+    }
+  ],
+  "facts": {
+    "dir": "out\\AI_ESP32_C3_最小系统_13pc12u-20261208-005227",
+    "files": {
+      "Gerber.zip": 64255,
+      "BOM.xlsx": 7534,
+      "PnP.csv": 2413,
+      "Netlist.json": 33420,
+      "Board.pdf": 508258,
+      "TestPoints.xlsx": 8260
+    },
+    "board": {
+      "minX": 0,
+      "maxX": 44.45,
+      "minY": -34.925,
+      "maxY": 0,
+      "w": 44.45,
+      "h": 34.925,
+      "src": "GKO"
+    },
+    "run": {
+      "designName": "AI_ESP32_C3_最小系统_13pc12u",
+      "boardWidthMil": 1750,
+      "boardHeightMil": 1375,
+      "generatedAt": "2026-12-07T16:55:57.760Z",
+      "ok": true
+    },
+    "drcSelfReport": {
+      "leaves": 0,
+      "passed": true
+    },
+    "gerberFiles": [
+      "Drill_NPTH_Through.DRL",
+      "Drill_PTH_Through.DRL",
+      "Drill_PTH_Through_Via.DRL",
+      "FlyingProbeTesting.json",
+      "Gerber_BoardOutlineLayer.GKO",
+      "Gerber_BottomLayer.GBL",
+      "Gerber_BottomSilkscreenLayer.GBO",
+      "Gerber_BottomSolderMaskLayer.GBS",
+      "Gerber_DocumentLayer.GDL",
+      "Gerber_DrillDrawingLayer.GDD",
+      "Gerber_TopLayer.GTL",
+      "Gerber_TopPasteMaskLayer.GTP",
+      "Gerber_TopSilkscreenLayer.GTO",
+      "Gerber_TopSolderMaskLayer.GTS",
+      "PCB下单必读.txt"
+    ],
+    "layers": {
+      "GTL": {
+        "d01": 2105,
+        "d02": 195,
+        "d03": 106,
+        "regions": 2,
+        "elems": 2213,
+        "bytes": 63396
+      },
+      "GBL": {
+        "d01": 1348,
+        "d02": 65,
+        "d03": 45,
+        "regions": 1,
+        "elems": 1394,
+        "bytes": 37547
+      },
+      "GTS": {
+        "d01": 36,
+        "d02": 4,
+        "d03": 71,
+        "regions": 4,
+        "elems": 111,
+        "bytes": 4462
+      },
+      "GBS": {
+        "d01": 0,
+        "d02": 0,
+        "d03": 14,
+        "regions": 0,
+        "elems": 14,
+        "bytes": 1350
+      },
+      "GTP": {
+        "d01": 680,
+        "d02": 26,
+        "d03": 39,
+        "regions": 26,
+        "elems": 745,
+        "bytes": 18761
+      },
+      "GTO": {
+        "d01": 448,
+        "d02": 176,
+        "d03": 0,
+        "regions": 0,
+        "elems": 448,
+        "bytes": 16380
+      },
+      "GBO": {
+        "d01": 0,
+        "d02": 0,
+        "d03": 0,
+        "regions": 0,
+        "elems": 0,
+        "bytes": 631
+      }
+    },
+    "antennaKeepout": {
+      "boxMm": {
+        "x0": 25.248,
+        "x1": 43.231,
+        "y0": -34.925,
+        "y1": -29.235
+      },
+      "layers": [
+        {
+          "layer": "GTL",
+          "copper": true,
+          "segHits": 0,
+          "segs": 2105,
+          "flashHits": 0,
+          "flash": 106
+        },
+        {
+          "layer": "GBL",
+          "copper": true,
+          "segHits": 0,
+          "segs": 1348,
+          "flashHits": 0,
+          "flash": 45
+        },
+        {
+          "layer": "GTO",
+          "copper": false,
+          "segHits": 22,
+          "segs": 448,
+          "flashHits": 0,
+          "flash": 0
+        },
+        {
+          "layer": "GBO",
+          "copper": false,
+          "segHits": 0,
+          "segs": 0,
+          "flashHits": 0,
+          "flash": 0
+        }
+      ],
+      "copperHits": 0,
+      "silkHits": 22
+    },
+    "drill": {
+      "files": [
+        {
+          "name": "Drill_PTH_Through.DRL",
+          "kind": "PTH",
+          "holes": 45,
+          "tools": [
+            [
+              1,
+              0.3048
+            ],
+            [
+              2,
+              0.30505
+            ],
+            [
+              3,
+              0.8
+            ],
+            [
+              4,
+              1.10002
+            ]
+          ]
+        },
+        {
+          "name": "Drill_PTH_Through_Via.DRL",
+          "kind": "VIA",
+          "holes": 31,
+          "tools": [
+            [
+              1,
+              0.3048
+            ],
+            [
+              2,
+              0.30505
+            ]
+          ]
+        },
+        {
+          "name": "Drill_NPTH_Through.DRL",
+          "kind": "NPTH",
+          "holes": 5,
+          "tools": [
+            [
+              2,
+              3.2
+            ],
+            [
+              1,
+              0.6
+            ]
+          ]
+        }
+      ],
+      "declared": 81,
+      "unique": 50,
+      "byDia": [
+        {
+          "dia": 0.3048,
+          "holes": 60
+        },
+        {
+          "dia": 0.30505,
+          "holes": 2
+        },
+        {
+          "dia": 0.6,
+          "holes": 2
+        },
+        {
+          "dia": 0.8,
+          "holes": 4
+        },
+        {
+          "dia": 1.10002,
+          "holes": 10
+        },
+        {
+          "dia": 3.2,
+          "holes": 3
+        }
+      ],
+      "duplicateHoles": 31,
+      "slots": [
+        {
+          "x": 6.26684,
+          "y": -3.38993,
+          "x2": 6.26684,
+          "y2": -2.98994,
+          "len": 0.3999900000000003,
+          "tool": 3,
+          "dia": 0.8,
+          "file": "Drill_PTH_Through.DRL"
+        },
+        {
+          "x": 6.26684,
+          "y": -7.71986,
+          "x2": 6.26684,
+          "y2": -7.01986,
+          "len": 0.6999999999999993,
+          "tool": 3,
+          "dia": 0.8,
+          "file": "Drill_PTH_Through.DRL"
+        },
+        {
+          "x": 14.91676,
+          "y": -7.71983,
+          "x2": 14.91676,
+          "y2": -7.01984,
+          "len": 0.6999899999999997,
+          "tool": 3,
+          "dia": 0.8,
+          "file": "Drill_PTH_Through.DRL"
+        },
+        {
+          "x": 14.91676,
+          "y": -3.38993,
+          "x2": 14.91676,
+          "y2": -2.98994,
+          "len": 0.3999900000000003,
+          "tool": 3,
+          "dia": 0.8,
+          "file": "Drill_PTH_Through.DRL"
+        }
+      ],
+      "slotCount": 4
+    },
+    "bom": {
+      "rows": 9,
+      "designators": 13,
+      "qtySum": 13,
+      "lcscMissing": 0
+    },
+    "bomValueCheck": {
+      "checked": 9,
+      "mismatches": 0
+    },
+    "pnp": {
+      "rows": 13,
+      "unit": "mm",
+      "unitSrc": "fit-mm",
+      "sep": "comma",
+      "encoding": "utf8-bom",
+      "designators": [
+        "C1",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "H1",
+        "R1",
+        "R2",
+        "R3",
+        "SW1",
+        "U1",
+        "U2",
+        "USB1"
+      ]
+    },
+    "netlist": {
+      "components": 13,
+      "designators": 13
+    },
+    "bomVsPnp": {
+      "bom": 13,
+      "pnp": 13,
+      "missingInPnp": [],
+      "missingInBom": []
+    },
+    "maskSilk": {
+      "GTS": 111,
+      "GBS": 14,
+      "GTO": 448,
+      "GBO": 0,
+      "bottomParts": 0
+    },
+    "pdf": {
+      "bytes": 508258,
+      "pages": 6,
+      "eof": true
+    }
+  }
+}

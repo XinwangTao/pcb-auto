@@ -132,6 +132,19 @@ desktop.ini
 /out/_probe/*.mp4
 /out/_probe/v11-still-*.png
 
+# 四份**带不出仓库的文档**：它们会被 `test/doc-links.mjs` 抓成断链，而入库又无法自洽。
+# 闸门只扫**已跟踪**的 .md，所以这几份不入库时它对它们本来就不表态（这是对的：
+# 一个人桌上的历史副本不该被要求维持全仓库的链接自洽）。
+#   ① *.before-*.md  是 docs/FAILURES.md / ENCLOSURE.md 的**改前副本**，里面的相对链接
+#      是按原目录写的，搬进 out/_probe/ 后 `MEASUREMENTS.md` / `REPRODUCE.md` 就指不到了。
+#      它们本来就违反「改前副本必须带 sha256_12」那条约定（同 *.bak-* 的理由）。
+#   ② cost/REPORT.md 唯一一条断链是它**引用的**一句原文：
+#      「[README](../README.md) 的板框面积优化一节…」—— 那是在记录 docs/STATUS.md
+#      的指针已腐烂（见该文件 §侦察中撞到的两条文档漂移）。链接属于被引用的那份文档，
+#      不属于本文件；为了让闸门变绿去改这句引文，等于改证据来迁就量具。
+/out/_probe/*.before-*.md
+/out/_probe/cost/REPORT.md
+
 # --- 3D 转台（board-reel 的第 9 个 take）-----------------------------------
 # 按本仓库既有约定（同上「成片、抽帧…都是可重跑的中间物」），转台帧**不入库**：
 #   turn/          120 帧裁边后的贴图帧，一条命令重出（约 82 s）

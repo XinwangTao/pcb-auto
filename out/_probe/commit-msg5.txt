@@ -1,0 +1,46 @@
+docs(enclosure): 记下端到端实测 —— 外壳 32/32 全绿，唯一红灯是 PCB 布线 DRC
+
+## 背景
+
+`build-board` op 修好绝对路径之后（上一版），第一次端到端跑完整条链。
+本节把这个结果写进文档，因为它是「打印出来真能用」这条主张目前最硬的证据。
+
+## 实测（2026-12-07T21:30+08:00）
+
+命令：`node cli/pcb.mjs build-board designs/esp32-usbc.json`
+产物：`out/AI_ESP32_C3_最小系统_13pc12u-20261207-211552`，耗时 908.3s
+
+| 阶段 | 结果 |
+|---|---|
+| pipeline | ✗ exit 1（DRC slot-region） |
+| fabcheck（注入前） | ✗ 1 项阻断 |
+| mounting-holes | ✓ 注入 4 个 3.2mm NPTH 孔 |
+| fabcheck（注入后） | ✗ 仍是同 1 项阻断 |
+| enclosure | ✓ |
+| **enclosure-verify** | **✓ 32/32 项通过，含「天线 U1 朝外（朝 −Y）」** |
+
+关键点：**外壳那一整套判据在一份全新构建的产物上全绿** ——
+开口墙按腔口朝向、螺柱与安装孔同轴、天线朝外，三条都过。
+剩下唯一的红灯在 PCB 布线层，与外壳无关。
+
+## 普查（带分母、时刻、为什么会变）
+
+2026-12-07T21:21:17+08:00 实测：`out/` 下含 `enclosure/proof.json` 的目录
+19 个（分母），闸门通过 16 / 判据不过 3。
+
+3 个红的全部只因同一条：天线埋在板内（12.82 / 13.60 / 14.37mm）。
+它们是 `_placement` 修复之前的**旧产物**，不会自己好；重新构建即按新摆放贴边。
+另有 1 个此前因「缺 3.2mm 安装孔」而红，用 `build-board --skipPipeline` 补注入后转绿 ——
+那正是「`build` 产出是半份交付物」的实证。
+
+复算：`node out/_probe/enclosure-census.mjs`（自带分母、ISO 8601 时刻、
+以及「为什么这个分母会变」）。
+
+## 验证
+
+  node scripts/_enclosure-verify.mjs out/AI_ESP32_C3_最小系统_13pc12u-20261207-211552
+    → ENCLOSURE-VERIFY=PASS  32/32
+  node test/doc-links.mjs     → PASS 305 个本地链接
+  node test/doc-refs.mjs      → PASS 136 处引用（58 处核对内容锚点）
+  node test/doc-anchors.mjs   → PASS 26 符号 / 143 处引用
+  node test/numbers-consistency.mjs → PASS（16 入口，分母 237）

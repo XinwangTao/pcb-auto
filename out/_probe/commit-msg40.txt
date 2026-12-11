@@ -1,0 +1,103 @@
+fix(artifacts): 98% 的失败轮次交出的贴片文件，机器读不了
+
+## 缺陷：产物规范化被放在「自述通过」之后
+
+`run-all.ps1` 里 `fix-artifacts.js`（产物格式规范化）在 L1343，
+而失败分支在 L1330 就 `continue` 了。
+
+**于是任何 ok=false 的尝试，其产物从未被规范化** —— 交付的 `PnP.csv`
+还是 EDA 原版：UTF-16LE + TAB 分隔 + 坐标带 `mm` 后缀（`21.935mm`）。
+贴片机按逗号解析只读到 1 列；ERP 普遍只吃 UTF-8。
+
+## 实测（分母 = 有 _run.json + PnP.csv 的 269 个产物，2026-12-08T06:4x）
+
+| 流水线自述 | 样本 | 原始格式（UTF-16 / TAB / 带 mm） | 比例 |
+|---|---|---|---|
+| **ok=false** | 99 | **97** | **98.0%** |
+| ok=true | 170 | 13 | 7.6% |
+
+**98.0% vs 7.6%，落差 90.3 个百分点。** 不是抽样噪声，是控制流决定的：
+两条路径只有一条能到规范化那一行。
+
+## 为什么不是「反正失败了不该下单，无所谓」
+
+1. **fabcheck 警告被污染**：失败轮次的 `pnp.sep`/`pnp.encoding` 其实是
+   「规范化没跑」，不是「产物真有缺陷」。一条读数承载两种含义会让人修错地方。
+2. **失败轮次的产物是唯一可得的诊断证据**：`Mic_V3` 至今每轮 ok=false，
+   要诊断它就必须看得懂它的产物。
+3. **「能不能下单」必须基于最终交付格式**。放在成功之后，
+   等于只在已经成功时才知道格式对不对。
+
+## 修法
+
+把握手点提到「自述失败 ⇒ continue」**之前**。规范化与「这轮算不算通过」无关，
+只决定产物以什么格式落盘。`fix-artifacts` 幂等，成功分支改为读
+`$script:LastFmtBad`，不再重复调用。
+
+## 决定性对比：两个失败轮次
+
+| 产物 | 自述 | UTF-16 | TAB | 带 mm | 结论 |
+|---|---|---|---|---|---|
+| `054712`（修复前） | ok=false | **是** | **17** | **是** | 原始 |
+| `063502`（修复后） | ok=false | 否 | 0 | 否 | **已规范化** |
+
+两个都是 `exit 1`，只有修复后的能被贴片机读懂。
+构建日志里也能看到：修复后的失败轮次会打印
+`格式：[修正] PnP.csv 规范化为 UTF-8/逗号/去单位`。
+
+## 第 86 道闸门 `test/artifact-normalize-order.mjs`
+
+| # | 判据 |
+|---|---|
+| ① | 能定位 fix-artifacts 调用 / 成功分支入口 / 失败分支 continue 三处 |
+| ② | 规范化行号 **<** 失败分支 continue 行号 |
+| ③ | 成功分支不重复对 $OutDir 调规范化 |
+| ④ | 报出全量语料落差（**证据，不是当前状态**） |
+| ④b | **修复后构建的产物**必须全部规范化 |
+
+## 一个我差点犯的错：让闸门永久红
+
+第一版判据④ 是「落差 <= 25 个百分点」。实测 90.3 ⇒ **必然红、永远红** ——
+那 97 个历史产物无法回溯修复，**且 `out/` 被 git 追踪（253 个文件），
+它们是仓库内容，不能改写**。
+
+本仓库的教训：「一个一半文件都红的闸门，只会教人忽略它。」
+
+改为 baseline 式（与 §9.24 `SRC_FIX_AT`、§9.25 `POLY_FIX_AT` 同一套）：
+- 用 `run-all.ps1` 的 **mtime** 当分界（本次修的正是这个文件）
+- 产物目录 mtime 晚于它 ⇒ 新语料，必须规范化（④b，严格）
+- 早于它 ⇒ 历史旧账，如实报出但不判红（④，证据）
+
+用 mtime 而非版本文件：`_pipeline_rev.txt` 只记 `pipeline3.js`，
+**不记 `run-all.ps1`** —— 而本次修的正是后者的控制流。
+方向也安全：若有人 touch `run-all.ps1`，只会把更多产物判成「历史」，
+即 fail-open 到「少报」而非「误报」。
+
+## 验证
+
+```
+node test/artifact-normalize-order.mjs        PASS（④b 有样本，④ 报证据）
+python out/_probe/prove-ano.py                 6 处注入全抓
+node out/_probe/check-normalize-ordering.mjs   98.0% vs 7.6% 分组统计
+node test/polygon-vertex-parse / leaf-type-breakdown / obstacle-geometry-honesty /
+     void-blocked-router / drc-leaf-variance / coppervoids-built / orphan-artifacts /
+     antenna-overhang-consistency / absolute-coord-board-size /
+     npth-void-generalization / negative-coverage / enclosure-verify-selftest /
+     zero-sample-behaviour / syntax-gate / numbers-consistency / doc-refs / doc-links
+                                               全 PASS
+node scripts/run-gates.mjs --list              清单 85 → 86
+```
+
+文档：`docs/ENCLOSURE.md` 新增 **§9.26**。
+
+## 边界
+
+- **1 次构建**（063502，~14 分钟，exit 1）。判据④b 的样本目前只有 **1 个**。
+- **`Mic_V3` 仍不可下单**（叶子 6）。**没有**修好它 ——
+  本轮修的是「失败轮次的产物机器读不了」，那是独立的交付缺陷。
+- 历史 97 个原始格式产物**没有被改写**（`out/` 受 git 追踪，且它们本身是可复现的）。
+- 判据④ 的落差数字（89.4 个百分点）**只会随新语料缓慢下降**，
+  不会因为修复完成而立刻变好。这是如实记录，不是未完成。
+- `drill.duplicate`（93 处重复孔位，孔数计费翻倍、不去重的厂会二次钻孔）
+  与 `gerber.coord.outside.silk`（46 个丝印超框）**本轮未处理**。
+- 未纳入本次提交（别的会话在改）：无。

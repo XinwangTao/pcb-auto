@@ -1,0 +1,111 @@
+docs(failures): 查清 esp32-usbc 不可下单的根因 —— 槽禁布区从未成功创建过一次
+
+## 一句话
+
+`pipeline3.js` 7.4 节的「把板上的槽罩成禁布区，让布线器一开始就绕开」
+在整个语料上 **created 恒为 0**。它只查 MULTI 层**填充**，而这批板的槽是
+**焊盘级 SLOT 孔**。布线器因此不知道槽在哪，把 GND 走线画到槽旁，
+DRC 报 `Clearance Error | Slot Region to Track` —— 这是 `esp32-usbc`
+不可下单的**唯一**阻断。
+
+## 实测（分母写清、时刻写清）
+
+2026-12-07T22:16:00+08:00，分母 = `out/` 下带 `slotKeepout` 遥测的产物目录
+**239 个**（该集合会随 `out/` 清理与在飞构建而变）。
+
+| 读数 | 值 |
+|---|---|
+| `_log.json` 里有 `slotKeepout` 事件 | 239 / 239 |
+| **`created > 0`（禁布区真的被建过）** | **0 / 239** |
+| 板上有 SLOT 孔 | 101 / 239 |
+| 有槽孔 且 `created === 0` | 101 / 239 |
+| 有槽孔 且 `created === 0` 且 DRC 已报槽违规 | **34 / 239**（10 个设计） |
+
+239 次里一次都没成功，概率上不可能是偶发 —— **整条 keepout 路径是死的**。
+
+## 根因（读源码确认，不是猜）
+
+7.4 的普查只有一句：
+`await eda.pcb_PrimitiveFill.getAllPrimitiveId(12)`（只要 MULTI 层填充）。
+而同一份遥测里 `holeTypes = {ROUND:14, SLOT:4}` —— 槽是焊盘级 SLOT 孔
+（USB-C 的两对槽形脚），不是 `PrimitiveFill`。
+
+所以 `found = 0`：对「板上有几个 MULTI 层填充」是**正确答案**，
+对「板上有几个槽」是**错误答案** —— 而后续所有保护都建立在这一个数上。
+
+## 第二个缺陷：它记了，但没人读
+
+7.4 的注释明确承诺「必须记 found/created/failed/areas，不许写一句
+『已加禁布区』就算完」。它确实记了，还额外记了 `censusEmpty` 与 `fillCensus`。
+**239/239 产物都带着这条「我没找到槽」的记录继续交付。**
+
+一个被记录、又被无视的失败，效果和没记录一样。这是 AGENTS.md
+「一个在读不到输入时保持沉默的检查，不是检查」的镜像：
+**记录了失败但无人读取的检查，同样不是检查。**
+
+## 与十二节的关系：症状 vs 根因
+
+`AI_ESP32_C3_最小系统_13pc12u` 最早的产物（`20261206-135639`）`created` 同样是 0、
+同样没建禁布区，但 DRC 是 **0 违规、可下单**。
+所以**缺陷一直在，只是 12-07 那轮布线改动之后才变得致命**。
+
+十二节记的是症状（leaf 从 0 变 2/4），本节给出根因（保护从未生效，
+需要它的时刻到了）。两节是同一件事的两面。
+
+## 新增闸门 test/slot-keepout-telemetry.mjs
+
+只读 `_log.json` 遥测，不跑 EDA（毫秒级）。对「板上有槽孔但一个禁布区都没建」
+的设计逐个判：不在 `docs/SLOT-KEEPOUT-BASELINE.json` 里就退 1。
+
+- 基线按**设计名**记，不按产物目录名（`out/` 会被清理，目录名基线天天变脏）
+- 当前基线 16 个设计 / 101 个产物，每条带 why + trackedIn
+- 修好之后闸门会提示缩小基线（防免罪符化）
+- 空集不是通过：`out/` 里一个遥测都没有 → 退 2（扫描逻辑坏了）
+
+### 反向证明（4 处注入，全部按预期）
+
+| 注入 | 期望 | 实得 |
+|---|---|---|
+| ① 删掉基线 | 16 个设计全红 | ✓ exit=1，16 个 FAIL 行 |
+| ② 只删 `USBC_Power_ESD` | 恰好它一个红 | ✓ exit=1，FAIL 行=1，含目标 |
+| ③ `created=1`（模拟已修） | 提示缩小基线 | ✓ stale 提示=True |
+| ④ `SLOT=0`（模拟无槽） | 该产物被跳过，不因此红 | ✓ exit=0 |
+| 恢复后 | PASS | ✓ exit=0 |
+
+**反向证明自己第一版是错的**：用 `out.count('FAIL ')` 数失败行得到 0 ——
+因为 FAIL 前后有 ANSI 色码，字节里没有裸 `FAIL ` 子串。于是打出
+「✓ 红 …… 0 个 FAIL 行」这种自相矛盾的明细。
+一个带矛盾明细的 ✓ 比 ✗ 更危险（让人以为验过了）。改为先 strip ANSI 再匹配。
+
+## 验证
+
+```
+node test/slot-keepout-telemetry.mjs   PASS  有槽孔 101 个产物 / 16 设计 → 豁免 16 / 未声明 0
+node out/_probe/prove-slot-gate.py     4 处注入全部按预期
+node test/doc-refs.mjs                 PASS  136 处引用（59 处核对内容锚点）
+node test/doc-anchors.mjs              PASS  26 符号 / 143 处引用
+node test/doc-links.mjs                PASS  306 个链接
+node test/numbers-consistency.mjs      PASS（分母 237，闸门数 53→54 已同步）
+node scripts/run-gates.mjs             清单 54
+```
+
+`run-gates` 全套这次是 FAIL，**但不是本版造成的**：
+`test/sch-gap-gate.mjs` / `sch-paper-gate.mjs` / `sch-flag-anchor-gate.mjs`
+报 `ReferenceError: D is not defined`。它们是另一条会话的闸门，用 eval 从
+`pipeline3.js` 抽函数体；而 `68b97da`（也是别会话的提交）往 `pipeline3.js`
+L1432 加了 `const _colOverride = (D && D._blockCol ...)`，被抽出来后 `D` 越界。
+我这轮没碰 `pipeline3.js`，也没碰这些闸门。
+
+顺带：`out/_probe/fab-census.json` 被并发的 census 重写成 22:14:23 的版本，
+导致 numbers-consistency 假红 10 项。按 FAILURES.md 指定处置
+`git checkout -- out/_probe/fab-census.json` 还原入库快照后转 PASS。
+
+## 处置与边界
+
+- **没修根因**。修点在 `scripts/pipeline3.js` 的 7.4，该文件由另一条会话持有写权
+  （12-07 当天换过 6 个 sha256_12）。集成者不改别人正在写的文件。
+- 修法方向（未验证）：把焊盘级 SLOT 孔纳入禁布区。API 是现成的
+  （`eda.pcb_PrimitiveRegion.create`），缺的是**从 SLOT 焊盘反推槽的矩形几何**；
+  7.4 原有的面积上限（`sArea > 640000` 跳过）新路径同样需要，否则整板变禁区。
+- 本版做的是：把这个「从未生效」变成**可判定、会红、有基线、有反向证明**的事实，
+  并把根因写进 FAILURES 第十三节。

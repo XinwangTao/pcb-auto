@@ -1,0 +1,218 @@
+闸门链：54 条
+==============================================================================
+ 1/54 PASS    14.8s  test/syntax-gate.mjs
+ 2/54 PASS     0.5s  test/dev-path-scan.mjs
+ 3/54 FAIL     0.6s  test/doc-refs.mjs
+      ┌── 末 25 行输出 ──
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:6930  锚点「log('clearanceRevertViaRestoreFail'」已不在这一行（现在这行是「}」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:6932  锚点「log('clearanceRevertViaUnverified'」已不在这一行（现在这行是「viaRestoreFail.push(m.id);」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:6927  锚点「log('clearanceReverted', rb)」已不在这一行（现在这行是「} else {」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:6889  锚点「log('viaRestoreDiag'」已不在这一行（现在这行是「// 差别只在这第 6 个参数。」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8077  锚点「for (const v of connErrs)」已不在这一行（现在这行是「try {」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8089  锚点「log('patchNoNet'」已不在这一行（现在这行是「if (await delObj(c)) {」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8121  锚点「log('patchNoGeo'」已不在这一行（现在这行是「const nameNet = String(net).toUpperCase();」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8028  锚点「closestPair」已不在这一行（现在这行是「for (const id of (await eda.pcb_PrimitiveVia.getAllPrimitive」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8172  锚点「log('patchedCrossLayer'」已不在这一行（现在这行是「// （2026-11-25 实测事故）。一个孔径 24（半径 12）的孔已同时盖住两端。」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8165  锚点「log('patchCrossLayerNoObj'」已不在这一行（现在这行是「// 两者是 GND 的 Track 与 SMD Pad、相距 0.01，判不连通。旧代码一律归入」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8197  锚点「log('patchIslandPair'」已不在这一行（现在这行是「targets.push({ net, ids: [String(ed.obj1 || ''), String(ed.o」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8204  锚点「log('patchTooFar'」已不在这一行（现在这行是「}」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8243  锚点「log('patchNoObj'」已不在这一行（现在这行是「try {」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:7797  锚点「log('clearanceRound', { round, violations」已不在这一行（现在这行是「obsSrc: obs.src || 'contour',」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8186  锚点「let coverage = null;」已不在这一行（现在这行是「const cx = cp.ax, cy = cp.ay;」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:7369  端点那一行是空的
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:4051  锚点「const bw0 = D.boardWidthMil」已不在这一行（现在这行是「// `{"0":123,"1":10,...}`（实测：6847 字节的字节对象，不是 JSON）。」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:4401  锚点「log('antennaKeepout', antennaKeepout)」已不在这一行（现在这行是「} catch (e) { log('antennaVerifyErr', String(e && e.message)」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:4059  端点那一行是空的
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:5777  锚点「let skipNoAnchor = 0, skipTooFar = 0;」已不在这一行（现在这行是「log('stitchAnchors', { nets: anchorsByNet.size,」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:5872  端点那一行是空的
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:5872  锚点「if (myIsland < 0 || myD > 12) { skipNoAnchor++; continue; }」已不在这一行（现在这行是「」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:5963  锚点「log('stitchRound', { round」已不在这一行（现在这行是「if (matchFwd || matchRev) {」）
+      │ 
+      │   DOCREFS=FAIL  发布文档 33 处 + 对账 0 处 + 闸门自身 0 处
+ 4/54 FAIL     0.1s  test/doc-anchors.mjs
+      ┌── 末 25 行输出 ──
+      │     ✗ clearanceRevertViaRestoreFail —— 文档引用的行里没有它（真实在 6830, 6956）
+      │     ✗ clearanceRevertViaUnverified —— 文档引用的行里没有它（真实在 6958）
+      │     ✗ viaRestoreDiag —— 文档引用的行里没有它（真实在 6915, 6922, 6933）
+      │     ✗ stitchErr —— 文档引用的行里没有它（真实在 5919, 5925, 7942）
+      │     ✗ stitchRound —— 文档引用的行里没有它（真实在 5783, 5802, 5989）
+      │     ✗ patchNoGeo —— 文档引用的行里没有它（真实在 8125, 8147）
+      │     ✗ patchNoNet —— 文档引用的行里没有它（真实在 8115）
+      │     ✗ patchNoObj —— 文档引用的行里没有它（真实在 8068, 8269）
+      │     ✗ patchTooFar —— 文档引用的行里没有它（真实在 8230）
+      │     ✗ patchIslandPair —— 文档引用的行里没有它（真实在 7877, 8223）
+      │     ✗ patchCrossLayerNoObj —— 文档引用的行里没有它（真实在 8191）
+      │     ✗ patchedCrossLayer —— 文档引用的行里没有它（真实在 8198）
+      │     ✗ coverage —— 文档引用的行里没有它（真实在 5548, 8212, 8220, 8225）
+      │     ✗ connErrs —— 文档引用的行里没有它（真实在 7983, 7996, 8001, 8005, 8103, 8131）
+      │     ✗ skipNoAnchor —— 文档引用的行里没有它（真实在 5803, 5898, 5909, 5989）
+      │     ✗ createPolygon —— 文档引用的行里没有它（真实在 4083, 4309, 4348, 4355, 4556, 4955）
+      │     ✗ outlineFit —— 文档引用的行里没有它（真实在 4227, 4250, 4265, 4271, 4325）
+      │     ✗ PAD_OFFBOARD_TOL —— 文档引用的行里没有它（真实在 4237, 4247, 4249）
+      │     ✗ MAX_ROUTE_ITERS —— 文档引用的行里没有它（真实在 5122, 5147）
+      │     ✗ routeIter —— 文档引用的行里没有它（真实在 5199, 5200, 5201, 5202, 5380, 5383）
+      │     ✗ variants —— 文档引用的行里没有它（真实在 5062, 5161, 5162, 5256, 5257, 5311）
+      │     ✗ NO_WIRES —— 文档引用的行里没有它（真实在 4405, 4448, 4479, 4551, 4589, 4689）
+      │     ✗ antennaKeepout —— 文档引用的行里没有它（真实在 4343, 4345, 4423, 4427, 4430, 4432）
+      │     ✗ 显式摆放 —— 文档引用的行里没有它（真实在 4089, 4095, 4171, 4255, 4261, 4267）
+      │   修法：按内容重锚，不要加偏移（漂移量不是常数）。改完更新文档头部的 ANCHOR-BASE 哈希。
+ 5/54 PASS     0.2s  test/doc-links.mjs
+ 6/54 PASS     3.4s  test/brief-check.mjs
+ 7/54 PASS     0.1s  test/capability-gate.mjs
+ 8/54 PASS     0.1s  test/vendor-drift.mjs
+ 9/54 PASS     5.4s  test/review-gate.mjs
+10/54 PASS     0.3s  test/place-audit-gate.mjs
+11/54 PASS     0.2s  test/numbers-consistency.mjs
+12/54 PASS    23.5s  test/numbers-consistency-adversarial.mjs
+13/54 PASS     0.8s  test/tz-consistency.mjs
+14/54 PASS     2.7s  test/placement-rules.mjs
+15/54 PASS     0.6s  test/acoustic-voids-gate.mjs
+16/54 PASS     0.1s  test/log-timeline-gate.mjs
+17/54 PASS     3.0s  test/console-encoding-gate.mjs
+18/54 PASS     0.4s  test/relayout-formfactor-gate.mjs
+19/54 FAIL     0.1s  test/sch-layout-gate.mjs
+      ┌── 末 25 行输出 ──
+      │ <anonymous_script>:275
+      │   const _colOverride = (D && D._blockCol && typeof D._blockCol === 'object') ? D._blockCol : null;
+      │                        ^
+      │ 
+      │ ReferenceError: D is not defined
+      │     at planSchematicLayout (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-layout-gate.mjs:60:10), <anonymous>:275:24)
+      │     at file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-layout-gate.mjs:117:13
+      │     at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+      │     at async node:internal/modules/esm/loader:643:26
+      │     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+      │ 
+      │ Node.js v24.19.0
+20/54 FAIL     0.1s  test/sch-corpus-gate.mjs
+      ┌── 末 25 行输出 ──
+      │ [ok] 能从源码里读出排版常量（GAP_MIN / STUB_BASE / FLAG_EXT）
+      │   [ok] FLAG_EXT 是正的整数（实测 netflag 图元 10×21）
+      │   [ok] 抽出来的 planSchematicLayout 能解析成函数
+      │   [ok] 抽出来的 chooseSchematicPaper 能解析成函数（图幅判据与出货代码同源）
+      │   [ok] 符号几何夹具覆盖面足够（31 种料号）
+      │   [ok] 语料覆盖面足够（61 个设计 ≥ 30）
+      │ <anonymous_script>:275
+      │   const _colOverride = (D && D._blockCol && typeof D._blockCol === 'object') ? D._blockCol : null;
+      │                        ^
+      │ 
+      │ ReferenceError: D is not defined
+      │     at planSchematicLayout (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-corpus-gate.mjs:108:12), <anonymous>:275:24
+      │     at candOf (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-corpus-gate.mjs:108:12), <anonymous>:1232:15)
+      │     at chooseSchematicPaper (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-corpus-gate.mjs:108:12), <anonymous>:1236:
+      │     at file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-corpus-gate.mjs:141:15
+      │     at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+      │     at async node:internal/modules/esm/loader:643:26
+      │     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+      │ 
+      │ Node.js v24.19.0
+21/54 PASS     0.1s  test/sch-wire-route-gate.mjs
+22/54 FAIL     0.1s  test/sch-flag-anchor-gate.mjs
+      ┌── 末 25 行输出 ──
+      │ <anonymous_script>:275
+      │   const _colOverride = (D && D._blockCol && typeof D._blockCol === 'object') ? D._blockCol : null;
+      │                        ^
+      │ 
+      │ ReferenceError: D is not defined
+      │     at planSchematicLayout (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-flag-anchor-gate.mjs:73:12), <anonymous>:27
+      │     at candOf (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-flag-anchor-gate.mjs:73:12), <anonymous>:1232:15)
+      │     at chooseSchematicPaper (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-flag-anchor-gate.mjs:73:12), <anonymous>:1
+      │     at file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-flag-anchor-gate.mjs:211:15
+      │     at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+      │     at async node:internal/modules/esm/loader:643:26
+      │     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+      │ 
+      │ Node.js v24.19.0
+23/54 FAIL     0.1s  test/sch-gap-gate.mjs
+      ┌── 末 25 行输出 ──
+      │ <anonymous_script>:275
+      │   const _colOverride = (D && D._blockCol && typeof D._blockCol === 'object') ? D._blockCol : null;
+      │                        ^
+      │ 
+      │ ReferenceError: D is not defined
+      │     at planSchematicLayout (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-gap-gate.mjs:71:12), <anonymous>:275:24)
+      │     at candOf (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-gap-gate.mjs:71:12), <anonymous>:1232:15)
+      │     at chooseSchematicPaper (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-gap-gate.mjs:71:12), <anonymous>:1236:14)
+      │     at file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-gap-gate.mjs:107:15
+      │     at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+      │     at async node:internal/modules/esm/loader:643:26
+      │     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+      │ 
+      │ Node.js v24.19.0
+24/54 FAIL     0.1s  test/sch-paper-gate.mjs
+      ┌── 末 25 行输出 ──
+      │ R3 阈值 = 80；padScale 下限 = 0.25；A2 门槛：A3 挤 = pad<0.4 或 gap<48，A2 更松 = pad+0.1 或 gap+32（全部从源码读）
+      │   [ok] 源码保留 args.enableA3 的 true / false 两条强制通道
+      │ <anonymous_script>:275
+      │   const _colOverride = (D && D._blockCol && typeof D._blockCol === 'object') ? D._blockCol : null;
+      │                        ^
+      │ 
+      │ ReferenceError: D is not defined
+      │     at planSchematicLayout (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-paper-gate.mjs:70:12), <anonymous>:275:24)
+      │     at candOf (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-paper-gate.mjs:70:12), <anonymous>:1232:15)
+      │     at chooseSchematicPaper (eval at <anonymous> (file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-paper-gate.mjs:70:12), <anonymous>:1236:14
+      │     at file:///D:/Users/%E9%99%B6%E9%91%AB%E6%97%BA/Documents/deepseek-harness/default-workspace/pcb-auto/test/sch-paper-gate.mjs:132:15
+      │     at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+      │     at async node:internal/modules/esm/loader:643:26
+      │     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+      │ 
+      │ Node.js v24.19.0
+25/54 PASS     0.1s  test/sch-accept.mjs --selftest
+26/54 PASS     0.2s  test/sch-nc-audit.mjs --selftest
+27/54 ENV      0.1s  test/sch-quality-gate.mjs
+      ┌── 末 25 行输出 ──
+      │ SCH-QUALITY-GATE  12 条判据（退出码：0 通过 / 1 发现失败 / 2 环境问题）
+      │   源码 D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\scripts\pipeline3.js
+      │   语料 designs/*.json = 61 个文件，可解析 61 个
+      │   夹具 D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\test\fixtures\symbol-geometry.json：31 种料号；兜底几何 40×30 用于 93 个器件
+      │   图幅：每个设计量**出货代码会选中的那一档**（A4 1061×716 / A3 1545×1060 / A2 2299×1614，可用区含标题栏禁区）；测于 2026-12-07T22:18:33+08:00
+      │   SCHQUALITY=ENVSKIP  整个语料没有「恰好 2 引脚的非电源网」，R1 无法测量
+28/54 PASS     0.1s  test/sch-pin-repair-gate.mjs
+29/54 PASS     0.1s  test/route-order-gate.mjs
+30/54 PASS     0.1s  test/sizes-accuracy-gate.mjs
+31/54 PASS     0.1s  test/drc-verdict-gate.mjs
+32/54 PASS     0.4s  test/fabcheck-drc-scope-gate.mjs
+33/54 PASS     0.5s  test/fabcheck-selftest.mjs
+34/54 PASS     0.1s  test/via-restore-accounting.mjs
+35/54 PASS     0.1s  test/epvia-size-gate.mjs
+36/54 PASS     0.1s  test/stitch-crossnet-accounting.mjs
+37/54 ENV      0.6s  test/runall-exitcode-gate.mjs
+      ┌── 末 25 行输出 ──
+      │ RUNALLEXIT=ENVSKIP  流水线锁被占用（pid=18812，已持有 1 分钟）——
+      │   run-all.ps1 会等锁最多 90 分钟，而本闸门只等 180 秒；那会把「没量成」记成「失败」。
+      │   等那轮构建结束（.pipeline.lock 消失）后重跑本闸门。
+38/54 PASS     3.3s  test/runall-fabcheck-on-fail.mjs
+39/54 PASS     0.1s  test/rundir-space-gate.mjs
+40/54 PASS   126.9s  test/smoke.mjs
+41/54 PASS    23.7s  test/plugin-harness.mjs
+42/54 PASS     9.9s  test/cli-contract.mjs
+43/54 PASS     2.0s  test/mutants.mjs
+44/54 PASS     0.1s  scripts/_catalog-verify.mjs
+45/54 PASS     0.1s  test/catalog-index.test.mjs
+46/54 PASS     0.9s  test/catalog-verify-selftest.mjs
+47/54 PASS     2.1s  test/mounting-holes.test.mjs
+48/54 PASS     6.5s  test/enclosure-verify-selftest.mjs
+49/54 PASS     0.4s  test/build-board-args.mjs
+50/54 PASS     0.1s  test/fabcheck-matrix-decide.mjs
+51/54 PASS     3.8s  test/fabcheck-matrix.mjs
+52/54 PASS     0.1s  test/antenna-coverage.mjs
+53/54 PASS     0.1s  test/place-mst.test.mjs
+54/54 PASS     0.4s  test/slot-keepout-telemetry.mjs
+==============================================================================
+通过 45 / 跑了 54 / 清单 54
+
+✗ 发现失败 7 条：
+    test/doc-refs.mjs
+    test/doc-anchors.mjs
+    test/sch-layout-gate.mjs
+    test/sch-corpus-gate.mjs
+    test/sch-flag-anchor-gate.mjs
+    test/sch-gap-gate.mjs
+    test/sch-paper-gate.mjs
+
+⚠ 环境问题 2 条（不是代码失败，是这台机器缺东西）：
+    test/sch-quality-gate.mjs
+    test/runall-exitcode-gate.mjs
+耗时 239.9s
+
+GATES=FAIL

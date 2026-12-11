@@ -1,0 +1,158 @@
+feat(diagnosis): 「几何不允许」混着两种事 —— 77.7% 是结构性无解
+
+## 缺陷：一句话说了两件事
+
+`clearanceSkipTooShort` 的文案是「len < push*4 且两条端桩也达不到 NEED（几何不允许）」。
+但它把两种后果完全不同的情形混在一起：
+
+| 情形 | legA/legB | 能否修 |
+|---|---|---|
+| 只是长度不够，但腿够远 | >= need | **能修** —— 换走廊或断线重连有解 |
+| **端点贴着障碍物** | < need | **结构性无解** —— dogleg 保持端点不动，端点永远违规 |
+
+第二类才是真「几何不允许」，但它和第一类用了同一个字。
+
+## 实测（2026-12-08T07:5x，分母 = 215 条去重记录 / 44 个产物）
+
+| 项 | 数 |
+|---|---|
+| **结构性无解（腿 < need）** | **167 = 77.7%** |
+| 只是长度不足 | 46 = 21.4% |
+| **缺 legA/legB（旧放弃分支）** | **2 = 0.9%** |
+| 含结构性无解的产物 | **43 / 43 = 100%** |
+
+腿距离分布（分母 426 个腿）：
+```
+最小 0    p25 1.58   中位 6.17   p75 14.79   最大 100.04
+leg = 0（端点正好在障碍物边界上）: 82
+0 < leg < 1                      : 19
+1 <= leg < 6                     : 64
+6 <= leg                         : 261
+```
+
+## 一个具体的拓扑实例（Mic_V3 073410 的 4 条短路）
+
+EDA 探针读原始几何（scripts/_probe-target-pad.js、_probe-tracks.js）：
+
+| 走线 | 端点 | 中心线距 GND 焊盘 | 半宽 | 铜边缘距 | 需再让开 |
+|---|---|---|---|---|---|
+| 76de0e84 | (136.06,-2461.84)→(126.22,-2452.00) | 6.17 | 5 | **1.17** | 4.81 |
+| ffd12c11 | (108.51,-2442.15)→(110.47,-2440.18) | 0.53 | 5 | **-4.47** | 10.45 |
+| b4dc6dfc | (122.29,-2452.00)→(110.47,-2440.18) | 0.00 | 5 | **-5.00** | 10.98 |
+| e6546e71 | (108.51,-2456.14)→(108.51,-2442.15) | 2.50 | 3.25 | **-0.75** | 6.73 |
+
+（负值 = 铜真的压进焊盘。need = 5.98。）
+
+障碍是 USB-C 的 **GND** POLYGON 焊盘 b8ec768da4ec08b1e36，
+box = [111.001, -2445.827, 162.181, -2422.204]（51.18 × 23.62 mil）。
+
+**这四条互相串联**：共享结点 (108.51,-2442.15) 与 (110.47,-2440.18)。
+所以不能单独平移一条 —— 必须整链重布，否则断网造出 Connection Error。
+
+## Mic_V3 6 条叶子的分类
+
+```
+结构性无解 4 / 6 条
+  ✓ f3ee59ca  len=13.92  push=8.82   legA=16.01  legB=6.17  need=6   ← 可修
+  ✓ 41705e40  len=3.94   push=8.82   legA=6.17   legB=6.17  need=6   ← 可修
+  ✗ ef0d8929  len=2.78   push=17.98  legA=2.5    legB=0.53  need=6   ← 无解
+  ✗ 3960c7bc  len=16.7   push=15.98  legA=6.17   legB=0.53  need=6   ← 无解
+  ✗ 97020c9e  len=19.49  push=15.98  legA=0.53   legB=14.31 need=6   ← 无解
+  ✗ a9a113af  len=15.98  push=9.98   legA=12.56  legB=2.5   need=6   ← 无解
+```
+
+**4 条无解（legB=0.53 / legA=0.53），2 条可修。**
+这解释了 §9.29 的 `6 → 6`：净距参数修准了，但那 4 条本来就不是净距能解决的。
+
+## 那 2 条缺 legA/legB 的记录
+
+Crystal_RTC_Clock-20261126-051342 的 2 条，why 是**旧文案**：
+「len < push*4，平移到障碍物另一侧会扯断与两端焊盘的连接」
+
+它们走的是**旧的放弃分支** —— 没做腿的几何验证就放弃了。
+所以无法判断它是结构性无解还是长度不足。
+
+闸门判据④ 把这类记录**排除在任何一类之外**并单独报出。
+不许静默算进「够远」（那是把「没量」当成「合格」）。
+
+## 第 90 道闸门 `test/structural-infeasibility.mjs`
+
+| # | 判据 |
+|---|---|
+| ① | 能读到 clearanceSkipTooShort 的 leg/need（不是空集合） |
+| ② | 报出「结构性无解」与「长度不足」的分母与比例 |
+| ③ | 两类之和 **+ 缺字段记录** == 总记录数 |
+| ④ | **缺 legA/legB 的记录必须被单独记账**，不许静默算进任何一类 |
+| ⑤ | 指定 --dir 时给出该产物的逐条明细（✓ 可修 / ✗ 无解） |
+
+判据④ 是关键：**「腿不足」和「没验腿」是两件事**，
+前者是结论，后者是没有结论。混在一起，就会把「没量」当成「量过了」。
+
+反向证明 6 处注入全部按预期。
+
+## 这一轮改了什么、没改什么
+
+**改了**：把「几何不允许」拆成可判定的两档，并定位到一个具体拓扑实例。
+**没改**：**没有修任何一条叶子。Mic_V3 仍是 6 条、仍不可下单。**
+
+为什么仍然提交：本轮产出的是**判据**，不是修复。
+它回答了一个此前无法回答的问题：**「再试一次」对这 4 条有没有意义？答案是没有。**
+没有这个判据，§9.29 那种「调参数 → 叶子不变」的实验还要再重复 N 次。
+
+## 下一条可执行的路径（已定位，本轮未实施）
+
+这 4 条是一条连通的 5V 供电链，需要整体左移：
+
+| 走线 | 当前最大 x | 需要的最大 x | 左移量 |
+|---|---|---|---|
+| b4dc6dfc | 122.28 | 100.02 | **22.26** |
+| ffd12c11 | 110.47 | 100.02 | **10.45** |
+| e6546e71 | 108.51 | 101.77 | **6.73** |
+| 76de0e84 | 136.06 | 100.02 | **36.04** |
+
+`eda.pcb_PrimitiveLine.modify(id, { startX, startY, endX, endY })` 已在
+pipeline3.js L6217 被证实可用（`{ endX, endY }` 的既有用法）。
+
+**未实施的理由**：这是「整链重布」，必须成组移动共享结点，否则断网。
+一次改 4 条走线 + 2 个结点、还要保证不造新违规，风险高于本轮可验证的范围。
+按「不知道就不动」的规矩，本轮只做测量。
+
+## 验证
+
+```
+node test/structural-infeasibility.mjs                    PASS
+node test/structural-infeasibility.mjs --dir ESP32S3_Wireless_Mic_V3-20261208-073410
+python out/_probe/prove-si.py                             6 处注入全抓
+node out/_probe/r34-leg-stats.mjs                         77.7% 的分布
+node out/_probe/r34-physics.mjs                           每条走线要让开多少
+node out/_probe/r34-exit-direction.mjs                    7/8 端点超安全线
+node out/_probe/r34-usb-topology.mjs                      USB-C 引脚网表与间距
+node out/_probe/r34-find-nan-leg.mjs                      那 2 条缺字段的记录
+node test/need-halfwidth / short-circuit-severity / drill-semantics /
+     artifact-normalize-order / polygon-vertex-parse / leaf-type-breakdown /
+     obstacle-geometry-honesty / void-blocked-router / drc-leaf-variance /
+     coppervoids-built / orphan-artifacts / antenna-overhang-consistency /
+     absolute-coord-board-size / npth-void-generalization / negative-coverage /
+     enclosure-verify-selftest / zero-sample-behaviour / syntax-gate /
+     numbers-consistency / doc-refs / doc-links         全 PASS
+node scripts/run-gates.mjs --list                         清单 89 → 90
+```
+
+新增 EDA 探针：`scripts/_probe-line-modify.js`（探测 Line 的 modify 字段能力）。
+文档：`docs/ENCLOSURE.md` 新增 **§9.30**。
+
+## 边界
+
+- **纯诊断，零修复**。本轮没有改 `pipeline3.js`，没有改任何布线逻辑。
+- **`Mic_V3` 仍不可下单**（6 条叶子不变，4 短路 + 2 间距）。
+- 分母是 **215 条 `clearanceSkipTooShort` 去重记录 / 44 个产物**，
+  不是全部 259 个产物 —— 只有触发过该事件的产物才在这条判据里。
+- 「腿 < need ⇒ 结构性无解」依赖**一个推理**：dogleg 保持两端点不动，
+  所以端点距障碍物不足时平移无解。这条推理基于代码阅读（L7815/L7875 的端点不变），
+  **未**用 EDA 实际执行一次 dogleg 来验证。
+- 只对 `Mic_V3` 做了逐条几何核对（4 条），其余 43 个产物**未逐条验证**。
+- 4 条走线的左移量是按几何算的，**未实际执行**，也未验证左移后不会造出新违规。
+- `scripts/_probe-line-modify.js` 未能枚举出 Line 实例的方法（Proxy 不可枚举），
+  modify 支持 `startX/startY/endX/endY` 这个结论来自 `pipeline3.js` L6217 的既有用法，
+  不是本轮实测。
+- 未纳入本次提交（别的会话在改）：无。

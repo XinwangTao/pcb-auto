@@ -1,0 +1,141 @@
+feat(honesty): 70% 的障碍物几何来源被一个默认值冒充成「轮廓」
+
+## 缺陷：`obs.src || 'contour'`
+
+`resolveObstacle` 的几何对象有六条来源路径，三条返回外接盒四角（伪轮廓），
+三条是真实读数。改前只有**一条**路径设了 `src`：
+
+| 路径 | 返回的几何 | 改前 src |
+|---|---|---|
+| `resolveByOwner('line')` | 真实线段读数 | ✗ 未设 |
+| `resolveByOwner('via')` | 真实圆读数 | ✗ 未设 |
+| **`resolveByOwner('pad')`** | **外接盒 4 角（伪轮廓）** | ✗ 未设 |
+| `resolveByOwner('region'…)` | 真多边形 / 解析失败 | ✗ 未设 |
+| `universalGeo` | 外接盒 4 角（伪轮廓） | ✓ `bbox` |
+| `slotHole` | 真槽孔 | ✓ `slotHole` |
+
+下游三处遥测都写 `obsSrc: obs.src || 'contour'` ⇒ **焊盘的外接盒被打印成
+`obsSrc: 'contour'`**。而 L6505 的注释自己写着「焊盘用外接矩形当轮廓」。
+**注释说它是盒子，遥测说它是轮廓。**
+
+## 规模（新闸门第一次运行就量出来）
+
+```
+扫描 260 个产物目录，有 obsSrc 的遥测 210 条（分母）
+  contour    147 条   70%    ← 那个不劳而获的默认值
+  bbox        60 条   28.6%  伪几何
+  slotHole     3 条    1.4%
+```
+
+**98.6% 的障碍物几何不是真轮廓。**
+
+## 为什么这不只是命名问题
+
+`Mic_V3` 的 `SMD Pad to Track` 五次构建**恒定为 7**（§9.23），其中一条：
+```
+clearanceSkipNoPush: obstacleType="SMD Pad", padKind="POLYGON",
+  obsSrc="contour", obsBox=[-263,-263,656,656], obsWH=[919,919],
+  bothSidesTried=true
+```
+板坐标 x∈[0,1625]、y∈[-3700,0]，那个盒子 **y 最大 +656** —— 板上没有正 y。
+919×919 mil ≈ 23×23 mm，不可能是 SMD 焊盘轮廓。
+**假的大盒子让布线器以为两侧都堵死而直接放弃。**
+只有标签诚实，才能统计「多少条违规是因为几何是假的而修不动」。
+
+## 改法（只改标签，不动几何/决策）
+
+line→`line`、via→`via`、**pad→`pad-bbox`**、
+region/polyline/fill→`poly.src` 或 `poly-unparsed`、universalGeo→`bbox`（不变）、
+slotHole→`slotHole`（不变）；下游 `|| 'contour'` → `|| 'unlabeled'`。
+
+几何数值、判定逻辑、返回结构一律不动 ⇒ 不影响任何已有结果，只让遥测说真话。
+
+## 第 83 道闸门 `test/obstacle-geometry-honesty.mjs`
+
+| # | 判据 |
+|---|---|
+| ① | 代码里不许再有 `obs.src \|\| 'contour'` 默认值（**注释里可以引用**旧写法） |
+| ② | `resolveByOwner` 每个几何返回点必须显式设 `src` |
+| ③ | 历史遥测 obsSrc 落在闭集内；`contour` 进**已废弃**集合 |
+| ③b | **改动后**（> 2026-12-07T21:10:00Z）的产物不许再有废弃标签 |
+| ④ | 报出伪几何占比（分母 = 有 obsSrc 的遥测条数） |
+
+③ 是 baseline 式：历史 147 条是旧账（改不了），但**改后一条不许有** ——
+旧账不会变成永久沉默。③b 无样本时明确报「无样本」，不冒充 0 违规。
+
+## 我把一份 1800 行的文档砍成了 30 行
+
+修 `doc-refs` 行号漂移时替换公式错两次：
+
+**错 1：漏掉匹配之后的文本**
+```python
+text = text[:m.start()] + repl + m.group(0)[q:]
+#                                        ↑ 只到匹配结束，text[m.end():] 从未拼回
+```
+循环是 `reversed(matches)`，**第一次就处理最右侧匹配** ⇒ 它之后的整个尾巴被砍。
+实测替换 #1 就把 78204 字符砍到 30253。
+
+**错 2：吃掉行号与引号之间的空格** ⇒ `pipeline3.js:8366"…"`。
+语义没变但**文档被「修」成排版错乱，同样算损坏**。
+
+救了我的是上一版顺手加的「写回前行数自检」：
+```
+AssertionError: 行数会从 1800 掉到 35 —— 拒绝写回（这是截断，不是修改）
+```
+**自检救了文件，但修复必须是公式正确，不是靠自检兜底。**
+
+正确公式（三段 + 分隔符）：
+```python
+q = m.group(0).index('"')
+head = m.group(0)[:q]
+sep = head[len(head.rstrip()):]
+text = text[:m.start()] + repl + sep + m.group(0)[q:] + text[m.end():]
+```
+
+## 还有三条教训
+
+1. **修复范围要一开始就是「全部 docs/*.md」** —— 改 pipeline3.js 会让所有
+   引用它的文档同时漂移，而我前三轮都只修「报错列表里第一个文件」。
+2. **引用可以是行号列表**：`pipeline3.js:7051,7025,7036 "log('viaRestoreDiag'"`，
+   锚点正好 3 处。正则只写 `(\d+)(?:,(\d+))?` 最多匹配 2 个 ⇒ 整条漏掉。
+   正确处理：列表↔列表按顺序映射，数量不符则不猜。
+3. **我自己写的代码示例被当成了真引用**：§9.24 里写了
+   `原文是 pipeline3.js:8348 "…"`，doc-refs 去核对锚点「…」（14 处）当然红。
+   改闸门忽略省略号是给错误开口子；正确做法是**代码示例不该长得像真引用**
+   —— 换成 `pipeline3.js:<旧行号> "…"`。
+
+修好后 doc-refs 的锚点核对数从 **47** 升到 **63** —— 说明这些修复让更多引用
+真的对上了内容，而不只是「指到非空行」。
+
+## 验证
+
+```
+node test/obstacle-geometry-honesty.mjs                      PASS（③b 报无样本）
+python out/_probe/prove-ogh.py                               7 处注入全抓
+node out/_probe/check-label-state.mjs                        六个几何路径 src 现状
+python out/_probe/debug-transform.py                         截断 bug 逐步复现
+python out/_probe/fix-docrefs-all-docs.py                    全部 docs 一次修完
+python out/_probe/fix-my-own-example.py                      代码示例不再像真引用
+node test/leaf-type-breakdown / void-blocked-router / drc-leaf-variance /
+     coppervoids-built / orphan-artifacts / antenna-overhang-consistency /
+     absolute-coord-board-size / npth-void-generalization / negative-coverage /
+     enclosure-verify-selftest / zero-sample-behaviour / syntax-gate /
+     numbers-consistency / doc-refs / doc-links              全 PASS
+node scripts/run-gates.mjs --list                            清单 82 → 83
+docs/FAILURES.md 行数 1800（与 HEAD 一致，"统计口径"/"32 条" 完好）
+```
+
+文档：`docs/ENCLOSURE.md` 新增 **§9.24**。
+
+## 边界
+
+- **本轮 0 次构建**。改动只涉及遥测标签，不影响几何/决策，
+  所以不需要重建板子验证行为不变 —— 语法闸门 + 反向证明已覆盖。
+- **没有**声称 `SMD Pad to Track = 7` 被修好。本轮只是让它**可归因**：
+  现在能区分「几何是真的、走线该挪」和「几何是假的、布线器被误导」。
+- 判据③b 当前**无样本**（改动后还没有产物）。这是已知的、明确报出的缺口，
+  **不是通过**。
+- 那个 919×919 mil 障碍物**仍未查清是什么**（`padKind=POLYGON`、`obsSrc=contour`）。
+  改标签只是让这个问题下一次可被量化，不是解决它。
+- 未纳入本次提交（别的会话在改）：`test/blocked-artifact-staleness.mjs`（已知红旗、
+  归因有误，属另一会话文件）。

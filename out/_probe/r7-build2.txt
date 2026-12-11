@@ -1,0 +1,16 @@
+[1/3] 流水线…
+  ✗ pipeline — run-all exit=1（此码不代表可下单，见下）
+  提示：run-all 非 0 不等于不可下单，继续看 fabcheck
+  ✓ find-output — out\AI_ESP32_C3_最小系统_13pc12u-20261207-231232
+  ✗ fabcheck — FAIL AI_ESP32_C3_最小系统_13pc12u-20261207-231232 — 不能下单：2 项阻断 / 5 项警告
+[2/3] 安装孔…
+  ✓ mounting-holes — 已注入 Drill_NPTH_Through.DRL（4 孔，249 B）
+  ✗ fabcheck-after-holes — FAIL AI_ESP32_C3_最小系统_13pc12u-20261207-231232 — 不能下单：2 项阻断 / 5 项警告
+[3/3] 3D 外壳…
+  ✓ enclosure
+  ✓ enclosure-verify — ENCLOSURE-VERIFY=PASS
+
+产物: out\AI_ESP32_C3_最小系统_13pc12u-20261207-231232
+耗时: 1084.1s
+
+✗ 3 个阶段失败: pipeline, fabcheck, fabcheck-after-holes

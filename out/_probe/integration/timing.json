@@ -1,0 +1,74 @@
+[
+  {
+    "key": "board-class-gate",
+    "argv": "test/board-class-gate.mjs",
+    "note": "主入口（无参数）",
+    "exit": 0,
+    "ms": 4017,
+    "sec": 4.02
+  },
+  {
+    "key": "monotonic-ladder-gate",
+    "argv": "test/monotonic-ladder-gate.mjs",
+    "note": "主入口（无参数）",
+    "exit": 0,
+    "ms": 7034,
+    "sec": 7.03
+  },
+  {
+    "key": "monotonic-ladder-gate+selftest",
+    "argv": "test/monotonic-ladder-gate.mjs --selftest",
+    "note": "--selftest",
+    "exit": 0,
+    "ms": 7453,
+    "sec": 7.45
+  },
+  {
+    "key": "monotonic-ladder-wire-gate",
+    "argv": "test/monotonic-ladder-wire-gate.mjs",
+    "note": "主入口（若文件存在）",
+    "exit": 0,
+    "ms": 1399,
+    "sec": 1.4
+  },
+  {
+    "key": "determinism-probe",
+    "argv": "test/determinism-probe.mjs --no-write --json",
+    "note": "主入口 --no-write（扫全库）",
+    "exit": 1,
+    "ms": 415,
+    "sec": 0.41
+  },
+  {
+    "key": "determinism-probe+selftest",
+    "argv": "test/determinism-probe.mjs --selftest",
+    "note": "--selftest",
+    "exit": 0,
+    "ms": 95,
+    "sec": 0.1
+  },
+  {
+    "key": "judgment-recall",
+    "argv": "test/judgment-recall.mjs --out D:\\Users\\陶鑫旺\\Documents\\deepseek-harness\\default-workspace\\pcb-auto\\out\\_probe\\integration\\_judgment-recall.json",
+    "note": "主入口 --out（指到集成目录）",
+    "exit": 1,
+    "ms": 49766,
+    "sec": 49.77
+  },
+  {
+    "key": "judgment-recall+selftest",
+    "argv": "test/judgment-recall.mjs --selftest",
+    "note": "--selftest",
+    "exit": 0,
+    "ms": 338,
+    "sec": 0.34
+  },
+  {
+    "key": "cost-tier",
+    "argv": "test/cost-tier.mjs --no-write",
+    "note": "主入口 --no-write",
+    "exit": 0,
+    "ms": 2874,
+    "sec": 2.87
+  }
+]

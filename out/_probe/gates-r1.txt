@@ -1,0 +1,122 @@
+闸门链：52 条
+==============================================================================
+ 1/52 PASS    15.3s  test/syntax-gate.mjs
+ 2/52 PASS     0.6s  test/dev-path-scan.mjs
+ 3/52 FAIL     0.7s  test/doc-refs.mjs
+      ┌── 末 25 行输出 ──
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:4344  锚点「NO_WIRES(5)/NO_FILLS(6)/NO_POURS(7)」已不在这一行（现在这行是「const allow = new Set((K.allowDesignators || []).map(String)」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:5061  锚点「const MAX_ROUTE_ITERS = 4;」已不在这一行（现在这行是「// iter 上限 7（已回退）：连接错误 16（Track 2 / SMD 13 / TH 1）间距错误 31」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:5322  锚点「log('routeIter', { iter, stillUnconnected」已不在这一行（现在这行是「if (n.errorType === 'Connection Error') leaves.push(n);」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:6895  锚点「log('clearanceRevertViaRestoreFail'」已不在这一行（现在这行是「viaRestoreUnverified.push(m.id);」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:6897  锚点「log('clearanceRevertViaUnverified'」已不在这一行（现在这行是「net: m.net || '', args: createArgs, viaTypeRaw: m.viaType ==」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:6892  锚点「log('clearanceReverted', rb)」已不在这一行（现在这行是「} else {」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:6854  锚点「log('viaRestoreDiag'」已不在这一行（现在这行是「// create(net, x, y, holeDiameter, diameter,」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8042  锚点「for (const v of connErrs)」已不在这一行（现在这行是「// 只删本条新建的对象。旧代码在 patchNoObj 分支直接 continue，」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8054  锚点「log('patchNoNet'」已不在这一行（现在这行是「: await eda.pcb_PrimitiveLine.delete(c.id);」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8086  锚点「log('patchNoGeo'」已不在这一行（现在这行是「// 拉一条底层长铜 —— 面上的 net 对，实际全是垃圾铜，而且照 fixed++ 记成功。」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:7993  锚点「closestPair」已不在这一行（现在这行是「try {」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8137  锚点「log('patchedCrossLayer'」已不在这一行（现在这行是「// 【先分层，再谈孤岛】d<=1.0 只说明两者在 XY 上已经贴合，它**推不出**」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8130  锚点「log('patchCrossLayerNoObj'」已不在这一行（现在这行是「// 两者都已贴在一起却判不连通 —— 它们是同一块**死铜孤岛**上的两个图元」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8162  锚点「log('patchIslandPair'」已不在这一行（现在这行是「const cvid = cv?.getState_PrimitiveId?.();」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8169  锚点「log('patchTooFar'」已不在这一行（现在这行是「// 本条之后才声明同名清理数组，这里绝不能提前引用。」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8208  锚点「log('patchNoObj'」已不在这一行（现在这行是「// 一端是过孔则可以走到另一端那层；两端都是过孔走底层即可；只有跨层且都不是过孔才必须打孔。」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:7762  锚点「log('clearanceRound', { round, violations」已不在这一行（现在这行是「fixed++;」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:8151  锚点「let coverage = null;」已不在这一行（现在这行是「const layerNear = (o) => {」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:4016  锚点「const bw0 = D.boardWidthMil」已不在这一行（现在这行是「schDrcErrors, schDrcWarns,」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:4366  锚点「log('antennaKeepout', antennaKeepout)」已不在这一行（现在这行是「overhangDetail = {」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:5742  锚点「let skipNoAnchor = 0, skipTooFar = 0;」已不在这一行（现在这行是「}」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:5837  锚点「if (myIsland < 0 || myD > 12) { skipNoAnchor++; continue; }」已不在这一行（现在这行是「log('stitchReverted', {」）
+      │   ✗ docs/FAILURES.md → scripts/pipeline3.js:5928  锚点「log('stitchRound', { round」已不在这一行（现在这行是「try { L2 = await eda.pcb_PrimitiveLine.get(lid); } catch (e2」）
+      │ 
+      │   DOCREFS=FAIL  发布文档 30 处 + 对账 0 处 + 闸门自身 0 处
+ 4/52 FAIL     0.1s  test/doc-anchors.mjs
+      ┌── 末 25 行输出 ──
+      │     ✗ clearanceRound —— 文档引用的行里没有它（真实在 5988, 6006, 6981, 7008, 7051, 7400）
+      │     ✗ clearanceReverted —— 文档引用的行里没有它（真实在 6021, 6759, 6927, 7402）
+      │     ✗ clearanceRevertViaRestoreFail —— 文档引用的行里没有它（真实在 6804, 6930）
+      │     ✗ clearanceRevertViaUnverified —— 文档引用的行里没有它（真实在 6932）
+      │     ✗ viaRestoreDiag —— 文档引用的行里没有它（真实在 6889, 6896, 6907）
+      │     ✗ stitchErr —— 文档引用的行里没有它（真实在 5893, 5899, 7916）
+      │     ✗ stitchRound —— 文档引用的行里没有它（真实在 5757, 5776, 5963）
+      │     ✗ patchNoGeo —— 文档引用的行里没有它（真实在 8099, 8121）
+      │     ✗ patchNoNet —— 文档引用的行里没有它（真实在 8089）
+      │     ✗ patchTooFar —— 文档引用的行里没有它（真实在 8204）
+      │     ✗ patchIslandPair —— 文档引用的行里没有它（真实在 7851, 8197）
+      │     ✗ patchCrossLayerNoObj —— 文档引用的行里没有它（真实在 8165）
+      │     ✗ patchedCrossLayer —— 文档引用的行里没有它（真实在 8172）
+      │     ✗ coverage —— 文档引用的行里没有它（真实在 5522, 8186, 8194, 8199）
+      │     ✗ connErrs —— 文档引用的行里没有它（真实在 7957, 7970, 7975, 7979, 8077, 8105）
+      │     ✗ skipNoAnchor —— 文档引用的行里没有它（真实在 5777, 5872, 5883, 5963）
+      │     ✗ createPolygon —— 文档引用的行里没有它（真实在 4057, 4283, 4322, 4329, 4530, 4929）
+      │     ✗ outlineFit —— 文档引用的行里没有它（真实在 4201, 4224, 4239, 4245, 4299）
+      │     ✗ MAX_ROUTE_ITERS —— 文档引用的行里没有它（真实在 5096, 5121）
+      │     ✗ routeIter —— 文档引用的行里没有它（真实在 5173, 5174, 5175, 5176, 5354, 5357）
+      │     ✗ variants —— 文档引用的行里没有它（真实在 5036, 5135, 5136, 5230, 5231, 5285）
+      │     ✗ NO_WIRES —— 文档引用的行里没有它（真实在 4379, 4422, 4453, 4525, 4563, 4663）
+      │     ✗ antennaKeepout —— 文档引用的行里没有它（真实在 4317, 4319, 4397, 4401, 4404, 4406）
+      │     ✗ 显式摆放 —— 文档引用的行里没有它（真实在 4063, 4069, 4145, 4229, 4235, 4241）
+      │   修法：按内容重锚，不要加偏移（漂移量不是常数）。改完更新文档头部的 ANCHOR-BASE 哈希。
+ 5/52 PASS     0.2s  test/doc-links.mjs
+ 6/52 PASS     4.0s  test/brief-check.mjs
+ 7/52 PASS     0.1s  test/capability-gate.mjs
+ 8/52 PASS     0.2s  test/vendor-drift.mjs
+ 9/52 PASS     6.8s  test/review-gate.mjs
+10/52 PASS     0.4s  test/place-audit-gate.mjs
+11/52 PASS     0.2s  test/numbers-consistency.mjs
+12/52 PASS    27.9s  test/numbers-consistency-adversarial.mjs
+13/52 PASS     0.6s  test/tz-consistency.mjs
+14/52 PASS     2.8s  test/placement-rules.mjs
+15/52 PASS     0.9s  test/acoustic-voids-gate.mjs
+16/52 PASS     0.2s  test/log-timeline-gate.mjs
+17/52 PASS     4.4s  test/console-encoding-gate.mjs
+18/52 PASS     0.4s  test/relayout-formfactor-gate.mjs
+19/52 PASS     2.1s  test/sch-layout-gate.mjs
+20/52 PASS    24.3s  test/sch-corpus-gate.mjs
+21/52 PASS     0.1s  test/sch-wire-route-gate.mjs
+22/52 PASS    23.6s  test/sch-flag-anchor-gate.mjs
+23/52 PASS    22.7s  test/sch-gap-gate.mjs
+24/52 PASS    23.0s  test/sch-paper-gate.mjs
+25/52 PASS     0.1s  test/sch-accept.mjs --selftest
+26/52 PASS     0.2s  test/sch-nc-audit.mjs --selftest
+27/52 PASS    23.2s  test/sch-quality-gate.mjs
+28/52 PASS     0.1s  test/sch-pin-repair-gate.mjs
+29/52 PASS     0.1s  test/route-order-gate.mjs
+30/52 PASS     0.2s  test/sizes-accuracy-gate.mjs
+31/52 PASS     0.1s  test/drc-verdict-gate.mjs
+32/52 PASS     0.5s  test/fabcheck-drc-scope-gate.mjs
+33/52 PASS     0.5s  test/fabcheck-selftest.mjs
+34/52 PASS     0.1s  test/via-restore-accounting.mjs
+35/52 PASS     0.1s  test/epvia-size-gate.mjs
+36/52 PASS     0.1s  test/stitch-crossnet-accounting.mjs
+37/52 ENV      0.6s  test/runall-exitcode-gate.mjs
+      ┌── 末 25 行输出 ──
+      │ RUNALLEXIT=ENVSKIP  流水线锁被占用（pid=792，已持有 7 分钟）——
+      │   run-all.ps1 会等锁最多 90 分钟，而本闸门只等 180 秒；那会把「没量成」记成「失败」。
+      │   等那轮构建结束（.pipeline.lock 消失）后重跑本闸门。
+38/52 PASS     3.0s  test/runall-fabcheck-on-fail.mjs
+39/52 PASS     0.1s  test/rundir-space-gate.mjs
+40/52 PASS   121.9s  test/smoke.mjs
+41/52 PASS    22.4s  test/plugin-harness.mjs
+42/52 PASS     8.4s  test/cli-contract.mjs
+43/52 PASS     1.6s  test/mutants.mjs
+44/52 PASS     0.1s  scripts/_catalog-verify.mjs
+45/52 PASS     0.1s  test/catalog-index.test.mjs
+46/52 PASS     0.7s  test/catalog-verify-selftest.mjs
+47/52 PASS     1.9s  test/mounting-holes.test.mjs
+48/52 PASS     6.3s  test/enclosure-verify-selftest.mjs
+49/52 PASS     0.4s  test/build-board-args.mjs
+50/52 PASS     0.1s  test/fabcheck-matrix-decide.mjs
+51/52 PASS     3.7s  test/fabcheck-matrix.mjs
+52/52 PASS     0.1s  test/antenna-coverage.mjs
+==============================================================================
+通过 49 / 跑了 52 / 清单 52
+
+✗ 发现失败 2 条：
+    test/doc-refs.mjs
+    test/doc-anchors.mjs
+
+⚠ 环境问题 1 条（不是代码失败，是这台机器缺东西）：
+    test/runall-exitcode-gate.mjs
+耗时 358.1s
+
+GATES=FAIL

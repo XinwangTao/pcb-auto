@@ -1,0 +1,14 @@
+[1/3] 流水线…
+  ✓ pipeline — run-all exit=0（此码不代表可下单，见下）
+  ✓ find-output — out\USBC_Power_ESD-20261208-021522
+  ✓ fabcheck — PASS USBC_Power_ESD-20261208-021522 — 可打样：0 阻断 / 1 项警告 / 6 项说明
+[2/3] 安装孔…
+  ✓ mounting-holes — 已注入 Drill_NPTH_Through.DRL（3 孔，352 B）
+  ✓ fabcheck-after-holes — PASS USBC_Power_ESD-20261208-021522 — 可打样：0 阻断 / 1 项警告 / 6 项说明
+[3/3] 3D 外壳…
+  ✓ enclosure
+  ✓ enclosure-verify — ENCLOSURE-VERIFY=PASS
+
+产物: out\USBC_Power_ESD-20261208-021522
+耗时: 830.6s
+BUILD-BOARD=PASS

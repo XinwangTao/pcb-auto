@@ -1,0 +1,36 @@
+
+──────────────────────────────────────────────────────────────────
+  NUMBERS-CONSISTENCY · 权威源 out/_probe/fab-census.json
+──────────────────────────────────────────────────────────────────
+  快照：237 目录 / 174 可下单（73.4 %）/ 63 有阻断（26.6 %）
+        fabcheck=FA5D001397BD  measured_at=2026-12-07T18:50:05+08:00
+
+  PASS  根 README（中文首页）
+  PASS  根 README（英文）
+  PASS  llms.txt（机器可读入口）
+  PASS  MCP instructions（模型直接读到）
+  PASS  AGENTS.md（随包发布的作业契约）
+        （放行 2 行历史语句 —— 已显式声明为「记录过去」）
+  PASS  能力状态页
+  PASS  数字权威页
+        （放行 6 行历史语句 —— 已显式声明为「记录过去」）
+  PASS  CHANGELOG（本版记录）
+        （放行 2 行历史语句 —— 已显式声明为「记录过去」）
+  PASS  发布证据（test-report）
+  PASS  阻断分类（blocker_ids 逐项）
+  PASS  as-of 合理性（不许未来时间）
+  FAIL  读数索引：as-of 不早于它声称的那棵树
+        1 处不符（共申报 9 条）
+        → artifacts[A2] 的 sha256_12 与现算不符（verify-delivery.ps1 现算 64cfb5e5fc1f，索引写 E8D0380CF00C）
+  PASS  手抄计数（对抗用例条数）
+  PASS  文件行数（写了就得是真值）
+  PASS  否定语境（结论被说反）
+  PASS  闸门条数（必须等于 package.json 的 scripts.test 段数）
+        一致（66，源：scripts/run-gates.mjs GATES）
+
+──────────────────────────────────────────────────────────────────
+  NUMBERS-CONSISTENCY=FAIL  1 / 16 个入口与快照不一致
+  这不是「数字算错了」，是「有入口过期了或自相矛盾」—— 同一事实在多点各存一份必然漂。
+  修法：权威值只从 docs/MEASUREMENTS.md 取，带上同一个 as-of；旧值要写就标「已过期」。
+──────────────────────────────────────────────────────────────────
+

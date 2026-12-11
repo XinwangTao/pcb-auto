@@ -1,0 +1,130 @@
+feat(ab): _copperVoids 确实有效，但必须先修好量具的两处失真
+
+## §9.21 说「18 → 7 不成立」——那句话范围错了
+
+§9.21 的闸门判：
+```
+--check-claim ESP32S3_Wireless_Mic_V3 18 7
+  范围 [7, 62]（7,13,18,33,62）→ 7 在范围内 → 改善不成立
+```
+
+那个 `[7, 62]` **混了三种板框**：
+
+| 板框 | 叶子 |
+|---|---|
+| 1300×3700 | 62, 33 |
+| 1625×**4625** | 33（旧 expand 把 H 也扩了） |
+| 1625×3700 | 33,18,13（无盒）/ **7,7,7**（有盒） |
+
+板框不同 ⇒ 布局空间不同 ⇒ 叶子数不可比。合并后得到一个谁也突破不了的宽范围，
+于是**任何**改善声明都被判不成立。
+
+**一个过严的判据和过松一样会误导。** 过松放过假改善；过严否掉真改善 ——
+后者更隐蔽，因为「拒绝下结论」看起来像严谨。
+
+## 正确的 A/B（本轮补做 2 次构建）
+
+`Mic_V3` 固定 1625×3700：
+
+| 组 | 次数 | Slot Region | 叶子 |
+|---|---|---|---|
+| **有盒** | 3 | 0, 0, 0 | **7, 7, 7** |
+| **无盒** | 3 | 10, 3, 2 | **33, 18, 13** |
+
+```
+--ab-claim ESP32S3_Wireless_Mic_V3 1625x3700
+  ⇒ 两组不重叠（处理组最大 7 < 对照组最小 13）✓ 分离成立
+```
+
+**改善成立，但前提是「同板框 + 重复次数」，不是单次对单次。**
+
+## 更重要的发现：指标的选择比样本量更重要
+
+同一个闸门检查 `Mic_V5 @1300×3700`（全库最大样本）：
+
+```
+处理组 52 次：0(×47), 2, 3, 5, 6, 7
+对照组  6 次：5, 5, 20, 20, 26, 26
+⇒ 两组**重叠**于 [5, 7]   ✗ 按叶子数判定不成立
+```
+
+换一个指标，结论反转：
+
+| 指标 | 有盒 | 无盒 |
+|---|---|---|
+| 叶子数归零率 | 47/52 = 90% | 0/6 = 0% |
+| **布线器撞上 Slot Region** | **0/52** | **6/6** |
+
+布线器撞上是**当场行为**，不是下游统计：
+```json
+trackRerouted: { obstacleType: "Slot Region", need: 12, cur: 0,
+                 padBBox: [174, -2458, 199, -2434] }
+trackDogleg:   { obstacleType: "Slot Region", bBox: [642, -240, 658, -223] }
+```
+它自己把那个位置报成 Slot Region 障碍并给出坐标。二元信号，无噪声。
+
+**同一个改动、同一批 52 vs 6 构建，换个指标结论反转 —— 因为一个是噪声量，
+一个是二元的当场行为。**
+
+## 第 81 道闸门 `test/void-blocked-router.mjs`
+
+| # | 判据 |
+|---|---|
+| ① | 有盒构建里，布线器不许点名落在禁布区范围内的 Slot Region 障碍（硬失败） |
+| ② | 必须存在**同板框**的「无盒」对照，且对照里确实观察到撞上 |
+
+实测：
+```
+ESP32S3_Wireless_Mic_V5 @1300x3700   有盒 52  无盒 6   无盒撞上 6/6
+ESP32S3_Wireless_Mic_V3 @1625x3700   有盒 2   无盒 3   无盒撞上 2/3
+共 2 个（设计 × 板框）对照块成立，覆盖 54/77 次有盒构建
+```
+
+## 我自己在两个量具上各错了两次
+
+| # | 错 | 怎么发现 |
+|---|---|---|
+| 1 | `--check-claim` 混板框算范围，导致任何改善被判不成立 | 按 1625×3700 分组后两组不重叠 |
+| 2 | 盒子比对用 `keepoutBox`（含 inflate 12 mil），一条都匹配不上 | 布线器报的是障碍物本身，要用 `box` |
+| 3 | 深挖脚本只取 `keepoutBox`，得到「0/6 撞上」的假结果 | 打印两组坐标差 12 mil，看到 inflate |
+| 4 | 计数口径：`pairsWithControl` 数的是构建却写成「个设计」，报出「54 个设计」（语料只有 6 个） | 数字明显不合常理 |
+
+第 4 条是提醒：**不合常理的数字要被当成信号**，不是排版问题。
+
+## 补 §9.21 的后半句
+
+§9.21：「改善不是后一次数字更小，是后一次突破了历史分布。」
+本轮补：「**历史分布**必须是同一条件下的分布。混进不同条件（板框、板尺寸），
+得到的范围既可能过宽（否掉真改善）也可能过窄（放过假改善）。」
+
+## 验证
+
+```
+node test/void-blocked-router.mjs                                       PASS
+node test/drc-leaf-variance.mjs --ab-claim ..._Mic_V3 1625x3700         分离成立 exit 0
+node test/drc-leaf-variance.mjs --ab-claim ..._Mic_V5 1300x3700         重叠 exit 1
+python out/_probe/prove-ab-claim.py                                     7 处注入全抓
+python out/_probe/deep-micv5-2.py                                       Mic_V5 52 vs 6 原始数据
+python out/_probe/verify-ab-by-board.py                                 Mic_V3 按板框分组
+python out/_probe/proof-router-names-slot-region.py                     布线器遥测点名障碍
+python out/_probe/verify-ab-prereq.py                                   A/B 前提：布局/板框一致
+node test/drc-leaf-variance / coppervoids-built / orphan-artifacts /
+     antenna-overhang-consistency / absolute-coord-board-size /
+     npth-void-generalization / negative-coverage / enclosure-verify-selftest /
+     zero-sample-behaviour / syntax-gate / numbers-consistency /
+     doc-refs / doc-links                                             全 PASS
+node scripts/run-gates.mjs --list                                      清单 80 → 81
+```
+
+文档：`docs/ENCLOSURE.md` 新增 **§9.22**。
+
+## 边界
+
+- **本轮 3 次构建**：04:27:37、04:42:56、04:57:37（各约 15 分钟，exit 1）。
+  失败项均为 `SMD Pad to Track` 布线叶子，与几何无关。
+  累计 `Mic_V3 @1625x3700`：有盒 3 次 / 无盒 3 次 —— 这是 A/B 的完整依据。
+- **`Mic_V3` 仍不可下单**（best 7 leaves）。**没有**声称它修好了。
+- `Mic_V5` 的叶子数 A/B **不成立**（重叠），这一点如实记录，没有藏。
+- 「布线器撞上」判据只覆盖 `trackRerouted` / `trackDogleg` 两条遥测 ——
+  布线器可能有别的路径撞上而不记这两条。这是该判据的已知覆盖边界。
+- 未纳入本次提交（别的会话在改）：无。`doc-refs` / `doc-links` 全绿。

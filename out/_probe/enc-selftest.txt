@@ -1,0 +1,87 @@
+  ok   好几何 → exit 0
+  ok   好几何 → 打印 PASS
+  ok   不水密 → exit 1
+  ok   不水密 → 指出 base 水密
+  ok   少一个螺柱 → exit 1（截面环数抓到）
+  ok   少一个螺柱 → 指出螺柱数量
+  ok   缺 section 输出 → exit 1（不静默通过）
+  ok   缺 section 输出 → 指出模板少自查
+  ok   内腔没掏（体积=实心）→ exit 1
+  ok   尺寸不符 → exit 1
+  ok   尺寸不符 → 指出宽不符
+  ok   内腔太矮 → exit 1
+  ok   内腔太矮 → 指出容不下
+  ok   高度是回退值 → exit 1
+  ok   高度是回退值 → 指出未实测
+  ok   产物过小 → exit 1
+  ok   产物过小 → 指出非空判据
+  ok   缺 proof.json → exit 2
+  ok   缺 .step → exit 1
+  ok   缺 .step → 指出缺失
+  ok   开口不覆盖板厚 → exit 1
+  ok   开口不覆盖板厚 → 指出覆盖
+  ok   开口没切穿侧壁 → exit 1
+  ok   开口没切穿侧壁 → 指出切穿
+  ok   开口不在墙上 → exit 1
+  ok   开口不在墙上 → 指出位置
+  ok   正确开口 → exit 0
+  ok   3 螺柱 loops=8 → exit 0（公式跟着孔数走）
+  ok   3 螺柱却出现 10 环 → exit 1
+  ok   3 螺柱却出现 10 环 → 指出环数
+  ok   ★ 螺柱与孔错位 1mm → exit 1
+  ok   ★ 错位 → 指出对不上的坐标
+  ok   ★ 钻孔少一个孔 → exit 1
+  ok   ★ 声称无孔但钻孔里有孔 → exit 1
+  ok   ★ 矛盾 → 指出两边不一致
+  ok   ★ 没有钻孔文件 → exit 1（未验证不等于通过）
+  ok   ★ 没有钻孔文件 → 说明读不到
+  ok   支撑柱 + 钻孔无 Ø3.2 孔 → exit 0
+  ok   ★ 开口开在对面墙（±Y 镜像）→ exit 1
+  ok   ★ 镜像 → 指出应为哪面墙
+  ok   同 PnP 开在正确墙 → exit 0
+  ok   天线端悬出板边 → exit 0
+  ok   ★ 天线埋在板内 13.6mm → exit 1
+  ok   ★ 埋天线 → 指出埋深
+  ok   ★ 模组封装不在几何表 → exit 1（不许沉默）
+  ok   ★ 说来由
+  ok   ★ 有 base 部件 被改坏 → exit 1
+  ok   ★ 有 base 部件 → 指出是哪一项
+  ok   ★ base 宽 被改坏 → exit 1
+  ok   ★ base 宽 → 指出是哪一项
+  ok   ★ base 高 被改坏 → exit 1
+  ok   ★ base 高 → 指出是哪一项
+  ok   ★ base 厚 被改坏 → exit 1
+  ok   ★ base 厚 → 指出是哪一项
+  ok   ★ base 底面不在 z=0 被改坏 → exit 1
+  ok   ★ base 底面不在 z=0 → 指出是哪一项
+  ok   ★ base 体积翻倍 被改坏 → exit 1
+  ok   ★ base 体积翻倍 → 指出是哪一项
+  ok   ★ 缺 section 自查行 → exit 1（环数读不到不许沉默）
+  ok   ★ 缺 section 行 → 说明读不到
+  ok   ★ 内腔高度不够 → exit 1
+  ok   ★ 内腔不够 → 指出容不下
+  ok   ★ 最高器件高度用了回退 → exit 1（没实测 ≠ 通过）
+  ok   ★ 回退 → 指出非实测
+  ok   ★ 缺 enclosure.step → exit 1
+  ok   ★ 缺 step → 指出不存在
+  ok   ★ 产物文件过小 → exit 1
+  ok   ★ 过小 → 指出字节数不足
+  ok   ★ lid 水密 被改坏 → exit 1
+  ok   ★ lid 水密 → 指出是哪一项
+  ok   ★ lid 无非流形边 被改坏 → exit 1
+  ok   ★ lid 无非流形边 → 指出是哪一项
+  ok   ★ lid 无边界边 被改坏 → exit 1
+  ok   ★ lid 无边界边 → 指出是哪一项
+  ok   ★ lid 无退化面 被改坏 → exit 1
+  ok   ★ lid 无退化面 → 指出是哪一项
+  ok   ★ lid 单连通 被改坏 → exit 1
+  ok   ★ lid 单连通 → 指出是哪一项
+  ok   ★ lid 宽 = 规划值 被改坏 → exit 1
+  ok   ★ lid 宽 = 规划值 → 指出是哪一项
+  ok   ★ lid 高 = 规划值 被改坏 → exit 1
+  ok   ★ lid 高 = 规划值 → 指出是哪一项
+  ok   ★ 缺 lid 部件 → exit 1
+  ok   ★ 缺 lid 部件 → 指出没有 lid
+  ok   ★ 运行时确实播下了断言
+
+外壳自证闸门自测：全部符合预期（好样本通过，52 条 ★ 反例全部被抓，共 85 条断言，含 lid 8 项 / 天线埋入 / 极性未知三类反例）

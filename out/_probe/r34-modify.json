@@ -1,0 +1,3 @@
+
+{"ok":true,"value":{"lineStaticKeys":[],"pcbApiNames":["pcb_Dfm","pcb_Document","pcb_Drc","pcb_Event","pcb_Layer","pcb_ManufactureData","pcb_MathPolygon","pcb_Net","pcb_Primitive","pcb_PrimitiveArc","pcb_PrimitiveAttribute","pcb_PrimitiveComponent","pcb_PrimitiveFill","pcb_PrimitiveDimension","pcb_PrimitiveImage","pcb_PrimitiveLine","pcb_PrimitiveObject","pcb_PrimitivePad","pcb_PrimitivePolyline","pcb_PrimitivePour","pcb_PrimitivePoured","pcb_PrimitiveRegion","pcb_PrimitiveString","pcb_PrimitiveVia","pcb_RayTracerEngine","pcb_SelectControl"]},"logs":[],"durationMs":26}
+

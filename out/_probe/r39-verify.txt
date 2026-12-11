@@ -1,0 +1,77 @@
+(node:40460) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[pcb-auto] 复用祖先已持有的 EDA 锁（token pid=40460）
+[pcb-auto] 静态电气审计通过（引脚合法性 / 网络完整性 / 电源来源 / IC 接地）
+[pcb-auto] 流水线启动：Crystal_RTC_Clock -> D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\Crystal_RTC_Clock-20261208-091815
+[pcb-auto]   扩板策略：both  W 1400->1750  H 1100->1375
+[pcb-auto] 尝试 [smart-fit] 板框 1400x1100 mil
+[pcb-auto] pipeline3.js 实际使用：pipeline3.js sha=484db80212db 574534B mtime=2026-12-08 07:32:09
+[pcb-auto]   遥测 [smart-fit] ok=True 21.9KB -> _log-1-smart-fit.json
+[pcb-auto] [smart-fit] 流水线自述通过，开始独立校验
+[pcb-auto]     格式：[修正] PnP.csv 规范化为 UTF-8/逗号/去单位：编码UTF-16LE->UTF-8, 分隔符TAB->逗号, 去单位 66 处
+[pcb-auto]     格式：[修正] Schematic.zip 解出 SCH_Schematic1_2026-12-08.pdf -> Schematic.pdf (166842B, method=0)
+[pcb-auto]     格式：[修正] Schematic.pdf 发丝线已加粗（0 宽 -> 0.60pt，导线 -> 0.85pt；文字与坐标未改）
+[pcb-auto]     格式：[修正] Board.step 正常 (10.2 MB)
+[pcb-auto]     格式：[修正] 从 Drill_PTH_Through.DRL 移除 19 个过孔（它们属于 Drill_PTH_Through_Via.DRL，不是插件焊盘孔）：PTH 孔数 27 → 8，与 GBS 阻焊开窗数一致；三文件声明孔数 46 → 27
+[pcb-auto] [smart-fit] 独立 DRC 复核通过
+[pcb-auto] [smart-fit] 独立校验通过
+[pcb-auto] 填充率 31% 偏低，但 11 个器件 / 面积 1,540,000 mil² 仍在 5×5cm 同价区内，跳过紧凑优化
+[pcb-auto] 自愈探索汇总：计划 4 档，实际跑过的不同板尺寸 1 个，按尺寸重复跳过 0 档
+
+================ 结果 ================
+通过           : True
+工程 UUID      : 957397e2b478f692d92397f999cb0051906e42fe009899e0b1a07f8e5de5889b
+器件           : Y1=C9002, C1=C1548, C2=C1548, Y2=C32346, C3=C1548, C4=C1548, U1=C2040, C5=C14663, C6=C14663, C7=C440198, H1=C9900192758
+网表不一致     : 0
+原理图 DRC     : True
+PCB 导入       : True
+板框           : True
+自动布局       : completed
+自动布线       : completed
+PCB DRC 通过   : True
+DRC 违规组数   : 0
+耗时           : 177.3s（自愈策略：smart-fit）
+产物           : Gerber.zip(39868B), BOM.xlsx(7350B), PnP.csv(4948B), Netlist.json(31011B), TestPoints.xlsx(8173B), Board.pdf(431543B), Schematic.zip(166998B), Board.step(10712157B)
+提醒（不阻断，建议下单前人工复核）:
+  - low-trust part C9900192758 for H1 (社区上传件，无原厂/datasheet，下单前建议人工复核)
+产物目录       : D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\Crystal_RTC_Clock-20261208-091815
+日志           : D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\logs\Crystal_RTC_Clock-20261208-091815.json
+[pcb-auto] 最终独立校验（只读产物文件，不复用流水线结论）
+独立校验: Crystal_RTC_Clock-20261208-091815  ←  _design.snapshot.json
+  设计: Crystal_RTC_Clock / 11 器件 / 45 连接
+
+  [PASS] 器件完整性：11 个全部匹配
+  [PASS] 网络连通性：45 条连接全部正确
+  [PASS] 网络集合：实际 8 个，均为设计声明
+  [PASS] BOM：7 种物料 / 数量合计 11 = 器件数
+  [PASS] BOM 位号集合：11 个与 Netlist 完全一致
+  [PASS] BOM 与 Netlist 的 LCSC 编号全部一致
+  [PASS] PnP：11 条坐标 = 器件数
+  [PASS] Gerber：14 个文件，8 个必需层齐全
+  [PASS] PnP 坐标：跨度 651×475 mil 在板框 1400×1100 内
+  [PASS] 无器件重叠：11 个坐标互不重合
+  [PASS] 顶层铜：1516 个图元（1412 线 / 104 焊盘），铜区 37 块
+  [PASS] 底层铜：649 个图元（622 线 / 27 焊盘），铜区 9 块
+  [PASS] 板框层：4 个图元
+  [PASS] Board.pdf：431543 字节
+  [PASS] TestPoints.xlsx：8173 字节，xlsx 容器合法
+  [PASS] 接地：GND 共 13 个连接点
+  [PASS] 电源域：3V3/1V1 均有 ≥2 个连接点
+  [PASS] 信号网络：每个都有 ≥2 个连接点或引到连接器
+  [PASS] 电源来源：3V3/1V1 均能追溯到源件
+
+  结果: 全部通过 （19 通过 / 0 失败 / 0 备注）
+
+======================================
+[pcb-auto] 生成制造交付文档（打样清单 / 装配说明 / 成本估算）
+已生成:
+  D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\Crystal_RTC_Clock-20261208-091815\打样检查清单.md
+  D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\Crystal_RTC_Clock-20261208-091815\装配说明.md
+  D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\Crystal_RTC_Clock-20261208-091815\成本估算.md
+
+[pcb-auto] 交付文档：三份文档齐全；解释器：C:\Users\UserX\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe
+[pcb-auto] 退出码 0 = 六道独立闸门都测过且通过
+[pcb-auto] 跳过放锁：锁已属于 pid=40460（本进程 23992），不删别人的锁
+独立闸门证据   : D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\Crystal_RTC_Clock-20261208-091815\_gates.independent.json
+交付文档已按最终门禁重渲染（门禁行不再显示「未验证」）
+out\latest 已更新（4 个判据文件 + accept.js → D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\Crystal_RTC_Clock-20261208-091815）

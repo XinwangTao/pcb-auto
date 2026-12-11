@@ -1,0 +1,100 @@
+[
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 8259,
+    "anchor": "let coverage = null;",
+    "newLine": 8261
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 7003,
+    "anchor": "log('clearanceRevertViaRestoreFail'",
+    "newLine": 7005
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 7005,
+    "anchor": "log('clearanceRevertViaUnverified'",
+    "newLine": 7007
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 7000,
+    "anchor": "log('clearanceReverted', rb)",
+    "newLine": 7002
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 8150,
+    "anchor": "for (const v of connErrs)",
+    "newLine": 8152
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 8162,
+    "anchor": "log('patchNoNet'",
+    "newLine": 8164
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 8194,
+    "anchor": "log('patchNoGeo'",
+    "newLine": 8196
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 8245,
+    "anchor": "log('patchedCrossLayer'",
+    "newLine": 8247
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 8238,
+    "anchor": "log('patchCrossLayerNoObj'",
+    "newLine": 8240
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 8270,
+    "anchor": "log('patchIslandPair'",
+    "newLine": 8272
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 8277,
+    "anchor": "log('patchTooFar'",
+    "newLine": 8279
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 8316,
+    "anchor": "log('patchNoObj'",
+    "newLine": 8318
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 7870,
+    "anchor": "log('clearanceRound', { round, violations",
+    "newLine": 7872
+  },
+  {
+    "doc": "docs/FAILURES.md",
+    "file": "scripts/pipeline3.js",
+    "line": 8259,
+    "anchor": "let coverage = null;",
+    "newLine": 8261
+  }
+]

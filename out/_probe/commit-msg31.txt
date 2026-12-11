@@ -1,0 +1,125 @@
+feat(gate): expand-1.25x 会静默毁掉所有绝对坐标 —— 第 73 道闸门把它钉住
+
+## 起点：我要重建 3 个旧产物，撞出更大的问题
+
+目标的已知待修要求重建失败的旧产物。先查三份失败的：
+
+| 产物 | 设计 | 失败项 |
+|---|---|---|
+| `15pl29e-20261206-141003` | `esp32-usbc-esd.json` | 天线 U1 朝外（埋深 14.37 mm） |
+| `13pc12u-20261206-135639` | `esp32-usbc.json` | 天线 U1 朝外（埋深 13.6 mm） |
+| `12pvch8-20261206-132942` | `esp32-mic.json` | 天线 U1 朝外（埋深 12.82 mm） |
+
+查 `_design.snapshot.json`：这三份**都没有 `_placement` 也没有 `_antennaKeepout`**
+—— 构建于 2026-12-06，字段由后续提交 `6d84a1a` 补上。**那次报错是正确的。**
+
+## 但重建 `15pl29e` 后仍然红，原因完全不同
+
+```
+✗ antennaKeepout: 天线未悬出板边 overhang=-608mil（板边 -1380 / 器件 -771.6）
+```
+
+| | 声明 | 产物 |
+|---|---|---|
+| `esp32-usbc-esd`（重建） | 1750 × 1375 | **2188 × 1375** |
+| `esp32-usbc`（通过版） | 1750 × 1375 | **1750 × 1375** |
+
+`1750 × 1.2503 = 2188` —— **走了 `expand-1.25x` 重试阶梯**。
+
+而 `_placement` / `_antennaKeepout` 是**绝对 PCB 坐标**（mil，x: 0..W，y: -H..0）。
+板宽 1750 → 2188，坐标全部指错：
+
+```
+_antennaKeepout 声明: x[51, 759]     y[-224, 0]
+在新板上应为:        x[63.8, 949.0]  y[-224, 0]
+```
+
+## 最阴险：它可能不报错
+
+同一次构建遥测：
+
+```json
+explicitPlacement: { "requested": 15, "moved": 15, "maxErrMil": 0 }
+```
+
+**摆放"全部成功"，误差 0 mil** —— 因为它是按原坐标摆的，操作本身完全正确。
+但板变宽 438 mil，所有器件的**相对位置**都变了。
+
+与 §9.12 反复记的错误形状同源：
+**「操作正确」+「坐标基准变了」= 一切看起来正常，只有装进壳里才发现插不进去。**
+
+## 影响范围（有分母、有时刻）
+
+测量 2026-12-08T02:55+08:00，分母 = designs/ 里声明了
+`_placement`/`_antennaKeepout`/`_copperVoids` 的设计：
+
+```
+声明了绝对坐标机制的设计：8 / 61
+产物板尺寸与声明一致：    6 / 8   ← 坐标有效
+产物板尺寸不一致：        2 / 8   ← 绝对坐标全部失效
+```
+
+| 设计 | 声明 | 产物 | 状态 |
+|---|---|---|---|
+| `AI_ESP32_C3_最小系统_15pl29e` | 1750×1375 | 2188×1375 | **已报错**（antennaKeepout 越界） |
+| `ESP32S3_Wireless_Mic_V3` | 1300×3700 | 1625×3700 | **静默**（2026-11-26T10:43:16Z 构建，当时还没越界检查） |
+
+第 2 个是关键：**它可能早就失效了，但一直没人发现。**
+
+## 为什么只加闸门、不修代码
+
+根因在重试阶梯 `smart-fit → expand-1.25x → retry → retry2`。要修就得在 expand 时
+**同步变换**所有绝对坐标，还要处理「板中心变了」这个基准问题：
+模型坐标 `modelX = pcbX − W/2`，W 变了，同一个 `modelX` 对应的 `pcbX` 就变了。
+
+这动的是流水线重试规划，风险高、需多次真实构建验证。`AGENTS.md` 已记载
+「重试阶梯会让结果变差」（有设计第 1 次 1 个 DRC 组，第 4 次变成 2 个组）。
+
+**所以这一版把问题钉死，而不是假装修好。**
+
+## 第 73 道闸门 `test/absolute-coord-board-size.mjs`
+
+| # | 判据 |
+|---|---|
+| ① | 每个声明绝对坐标的设计都有产物可核 |
+| ② | 产物板尺寸 = 设计声明板尺寸 |
+| ③ | 不一致的必须在 `docs/ABS-COORD-BASELINE.json` 里登记 |
+
+声明式基线（本仓库第 11 次用这个模式）：已登记 → ⚠ 不计失败；
+未登记 → exit 1；登记了但已相符 → 提示缩小基线（防腐烂）。
+
+## 反向证明（4 处注入全抓）
+
+| 注入 | 期望 | 实测 |
+|---|---|---|
+| 删基线里的已知项 | 「未登记」→ exit 1 | ✓ |
+| 一致的设计板尺寸改成 9999 | 未登记不一致 → exit 1 | ✓ |
+| 清空所有绝对坐标机制 | 分母 0 → exit 2 | ✓ |
+| 已登记项修回一致 | 提示缩小基线，exit 0 | ✓ |
+
+只碰临时副本（`PCB_AUTO_ABS_ROOT`）。
+
+## 验证
+
+```
+node test/absolute-coord-board-size.mjs   PASS 8 个（6 一致 / 2 已登记）
+python out/_probe/prove-abs-coord.py       4 处注入全按预期
+node out/_probe/census-abs-coords.mjs      影响范围原始测量
+node out/_probe/probe-expand-breaks-coords.mjs  两设计板尺寸对照
+node test/npth-void-generalization / negative-coverage / enclosure-verify-selftest /
+     zero-sample-behaviour / doc-refs / doc-links / syntax-gate / numbers-consistency /
+     blocked-artifact-staleness                                        全 PASS
+node scripts/run-gates.mjs --list          清单 72 → 73
+```
+
+文档：`docs/ENCLOSURE.md` 新增 **§9.17**。
+
+## 边界
+
+- **本轮重建 1 次**（`15pl29e`，02:45:19 → 02:51:22，exit 1）。它失败**不是**
+  因为我的改动，而是 `expand` 阶梯导致的坐标失效 —— 这正是本轮发现的问题。
+- `12pvch8`（`esp32-mic.json`）**没有天线机制**：设计中无 `_placement`、
+  无 `_antennaKeepout`，但板上有 ESP32-C3-WROOM-02（U1）。
+  补这个机制需要先定坐标，属于设计工作，不在本轮范围。
+- 未纳入本次提交（别的会话在改）：`core/eda-lock.mjs`、`test/eda-lock.test.mjs`。
+- **没有**声称任何板子修好了。`15pl29e` 仍未通过。

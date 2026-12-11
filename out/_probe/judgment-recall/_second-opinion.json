@@ -1,0 +1,270 @@
+[
+  {
+    "dir": "AIGLASS_HeadEnd_PWR_V0-20261129-184026",
+    "classId": "evidence-misaligned",
+    "exit": 0,
+    "summary": "结果: 全部通过 （19 通过 / 0 失败 / 0 备注）",
+    "fails": []
+  },
+  {
+    "dir": "AI_传感器___充电___显示_20pvd4t-20261129-213650",
+    "classId": "evidence-misaligned",
+    "exit": 0,
+    "summary": "结果: 全部通过 （19 通过 / 0 失败 / 0 备注）",
+    "fails": []
+  },
+  {
+    "dir": "AI_闭环步进驱动板_55p9fk4-20261205-164642",
+    "classId": "netlist-mismatch/unattributed",
+    "exit": 1,
+    "summary": "结果: 2 项失败 （18 通过 / 2 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] J3.1 期望 EXT_STEP，实际 STEP",
+      "[FAIL] R18.1 期望 EXT_STEP，实际 STEP"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_55p9fk4-20261205-173014",
+    "classId": "netlist-mismatch/unattributed",
+    "exit": 1,
+    "summary": "结果: 2 项失败 （18 通过 / 2 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] U2.19 期望网络 DIR，实际未连接",
+      "[FAIL] U4.22 期望网络 SPREAD，实际未连接"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_55p9fk4-20261205-175831",
+    "classId": "netlist-mismatch/unattributed",
+    "exit": 1,
+    "summary": "结果: 6 项失败 （17 通过 / 6 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] C6.1 期望网络 5VOUT，实际未连接",
+      "[FAIL] U2.27 期望网络 BRB，实际未连接",
+      "[FAIL] J3.1 期望 EXT_STEP，实际 STEP",
+      "[FAIL] R18.1 期望 EXT_STEP，实际 STEP",
+      "[FAIL] R21.2 期望网络 TMC_UART，实际未连接",
+      "[FAIL] 电气：2 个信号网络只连了 1 个点（半截网络）: BRB(R2.1), 5VOUT(U2.8)"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261206-104853",
+    "classId": "netlist-mismatch/pin-unconnected",
+    "exit": 1,
+    "summary": "结果: 1 项失败 （18 通过 / 1 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] R13.2 期望网络 MODE_CL，实际未连接"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261206-142036",
+    "classId": "netlist-mismatch/pin-unconnected",
+    "exit": 1,
+    "summary": "结果: 4 项失败 （17 通过 / 4 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] R14.2 期望网络 MODE_CL，实际未连接",
+      "[FAIL] R17.1 期望网络 CANH，实际未连接",
+      "[FAIL] J4.1 期望网络 CANH，实际未连接",
+      "[FAIL] 电气：1 个信号网络只连了 1 个点（半截网络）: CANH(U5.7)"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261206-180531",
+    "classId": "netlist-mismatch/missing-component",
+    "exit": 1,
+    "summary": "结果: 17 项失败 （16 通过 / 17 失败 / 1 备注）",
+    "fails": [
+      "[FAIL] 器件缺失: R19(C25804) 不在 Netlist 里",
+      "[FAIL] 器件缺失: R20(C11702) 不在 Netlist 里",
+      "[FAIL] 器件缺失: R21(C25804) 不在 Netlist 里",
+      "[FAIL] 器件缺失: R25(C11702) 不在 Netlist 里",
+      "[FAIL] D2.1 期望网络 SW_BUCK，实际未连接",
+      "[FAIL] C3.1 期望网络 3V3，实际未连接",
+      "[FAIL] U2.15 期望网络 3V3，实际未连接",
+      "[FAIL] U2.21 期望网络 OA2，实际未连接",
+      "[FAIL] U4.9 期望网络 CAN_TX，实际未连接",
+      "[FAIL] U4.10 期望网络 CAN_RX，实际未连接",
+      "[FAIL] R8.2 期望网络 SPREAD，实际未连接",
+      "[FAIL] R15.2 期望网络 3V3，实际未连接",
+      "[FAIL] U5.3 期望网络 3V3，实际未连接",
+      "[FAIL] C14.1 期望网络 3V3，实际未连接",
+      "[FAIL] J3.4 期望网络 3V3，实际未连接",
+      "[FAIL] R19.1 器件不存在",
+      "[FAIL] 电气：3 个信号网络只连了 1 个点（半截网络）: LED_PWR(LED1.1), CAN_TX(U5.1), CAN_RX(U5.4)"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261206-230710",
+    "classId": "netlist-mismatch/pin-unconnected",
+    "exit": 1,
+    "summary": "结果: 3 项失败 （17 通过 / 3 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] R4.2 期望网络 ENC_B，实际未连接",
+      "[FAIL] U4.11 期望网络 ENC_B，实际未连接",
+      "[FAIL] 电气：1 个信号网络只连了 1 个点（半截网络）: ENC_B(U3.7)"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261206-232212",
+    "classId": "netlist-mismatch/pin-unconnected",
+    "exit": 1,
+    "summary": "结果: 5 项失败 （17 通过 / 5 失败 / 1 备注）",
+    "fails": [
+      "[FAIL] R3.2 期望网络 ENC_A，实际未连接",
+      "[FAIL] U4.12 期望网络 ENC_A，实际未连接",
+      "[FAIL] H1.10 期望网络 EXP41，实际未连接",
+      "[FAIL] U4.30 期望网络 EXP37，实际未连接",
+      "[FAIL] 电气：2 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6), EXP41(U4.34)"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261207-000136",
+    "classId": "netlist-mismatch/pin-unconnected",
+    "exit": 1,
+    "summary": "结果: 5 项失败 （17 通过 / 5 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] U3.7 期望网络 ENC_B，实际未连接",
+      "[FAIL] R3.2 期望网络 ENC_A，实际未连接",
+      "[FAIL] U4.9 期望网络 CAN_TX，实际未连接",
+      "[FAIL] U4.12 期望网络 ENC_A，实际未连接",
+      "[FAIL] 电气：2 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6), CAN_TX(U5.1)"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261207-063333",
+    "classId": "netlist-mismatch/pin-unconnected",
+    "exit": 1,
+    "summary": "结果: 6 项失败 （17 通过 / 6 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] R3.2 期望网络 ENC_A，实际未连接",
+      "[FAIL] R4.2 期望网络 ENC_B，实际未连接",
+      "[FAIL] U4.12 期望网络 ENC_A，实际未连接",
+      "[FAIL] U4.11 期望网络 ENC_B，实际未连接",
+      "[FAIL] U5.1 期望网络 CAN_TX，实际未连接",
+      "[FAIL] 电气：3 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6), ENC_B(U3.7), CAN_TX(U4.9)"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261207-065148",
+    "classId": "netlist-mismatch/pin-unconnected",
+    "exit": 1,
+    "summary": "结果: 2 项失败 （17 通过 / 2 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] U4.9 期望网络 CAN_TX，实际未连接",
+      "[FAIL] 电气：1 个信号网络只连了 1 个点（半截网络）: CAN_TX(U5.1)"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261207-071247",
+    "classId": "netlist-mismatch/pin-unconnected",
+    "exit": 1,
+    "summary": "结果: 1 项失败 （18 通过 / 1 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] U4.8 期望网络 TMCUART，实际未连接"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261207-074648",
+    "classId": "netlist-mismatch/pin-unconnected",
+    "exit": 1,
+    "summary": "结果: 4 项失败 （17 通过 / 4 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] R3.2 期望网络 ENC_A，实际未连接",
+      "[FAIL] U4.8 期望网络 TMCUART，实际未连接",
+      "[FAIL] U4.12 期望网络 ENC_A，实际未连接",
+      "[FAIL] 电气：1 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6)"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261207-095046",
+    "classId": "netlist-mismatch/pin-unconnected",
+    "exit": 1,
+    "summary": "结果: 3 项失败 （17 通过 / 3 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] U4.10 期望网络 CAN_RX，实际未连接",
+      "[FAIL] U5.1 期望网络 CAN_TX，实际未连接",
+      "[FAIL] 电气：2 个信号网络只连了 1 个点（半截网络）: CAN_TX(U4.9), CAN_RX(U5.4)"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261207-121309",
+    "classId": "netlist-mismatch/net-name-drift",
+    "exit": 1,
+    "summary": "结果: 2 项失败 （18 通过 / 2 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] U4.7 期望 TMC_TX，实际 TMCUART",
+      "[FAIL] R24.1 期望 TMC_TX，实际 TMCUART"
+    ]
+  },
+  {
+    "dir": "AI_闭环步进驱动板_58pha76-20261207-182723",
+    "classId": "netlist-mismatch/pin-unconnected",
+    "exit": 1,
+    "summary": "结果: 3 项失败 （17 通过 / 3 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] R3.2 期望网络 ENC_A，实际未连接",
+      "[FAIL] U4.12 期望网络 ENC_A，实际未连接",
+      "[FAIL] 电气：1 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6)"
+    ]
+  },
+  {
+    "dir": "ESP32S3_Wireless_Mic-20261126-134738",
+    "classId": "evidence-misaligned",
+    "exit": 0,
+    "summary": "结果: 全部通过 （19 通过 / 0 失败 / 0 备注）",
+    "fails": []
+  },
+  {
+    "dir": "ESP32S3_Wireless_Mic_V5-20261130-190119",
+    "classId": "netlist-mismatch/unattributed",
+    "exit": 1,
+    "summary": "结果: 1 项失败 （18 通过 / 1 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] R2.2 期望 EN，实际 BOOT"
+    ]
+  },
+  {
+    "dir": "ESP32S3_Wireless_Mic_V5-20261201-000921",
+    "classId": "netlist-mismatch/unattributed",
+    "exit": 1,
+    "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] U1.27 期望 BOOT，实际 3V3",
+      "[FAIL] SW4.1 期望 BOOT，实际 3V3",
+      "[FAIL] R3.2 期望 BOOT，实际 3V3"
+    ]
+  },
+  {
+    "dir": "ESP32S3_Wireless_Mic_V5-20261201-083533",
+    "classId": "netlist-mismatch/unattributed",
+    "exit": 1,
+    "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] U1.27 期望 BOOT，实际 3V3",
+      "[FAIL] SW4.1 期望 BOOT，实际 3V3",
+      "[FAIL] R3.2 期望 BOOT，实际 3V3"
+    ]
+  },
+  {
+    "dir": "ESP32S3_Wireless_Mic_V5-20261201-085220",
+    "classId": "netlist-mismatch/unattributed",
+    "exit": 1,
+    "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] U1.27 期望 BOOT，实际 3V3",
+      "[FAIL] SW4.1 期望 BOOT，实际 3V3",
+      "[FAIL] R3.2 期望 BOOT，实际 3V3"
+    ]
+  },
+  {
+    "dir": "ESP32S3_Wireless_Mic_V5-20261201-101418",
+    "classId": "netlist-mismatch/unattributed",
+    "exit": 1,
+    "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+    "fails": [
+      "[FAIL] U1.27 期望 BOOT，实际 3V3",
+      "[FAIL] SW4.1 期望 BOOT，实际 3V3",
+      "[FAIL] R3.2 期望 BOOT，实际 3V3"
+    ]
+  }
+]

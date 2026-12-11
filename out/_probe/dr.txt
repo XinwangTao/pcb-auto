@@ -1,0 +1,34 @@
+  ── 文档引用 ──
+     1 处  发布  AGENTS.md
+    10 处  记录  designs/fixes/battery.md
+    53 处  发布  docs/ARCHITECTURE.md
+     1 处  发布  docs/CATALOG.md
+    85 处  发布  docs/EDA-LOCK-AUDIT.md
+    71 处  发布  docs/FAILURES.md
+     8 处  发布  docs/REPRODUCE.md
+     2 处  发布  docs/REVERSE-NOTES.md
+     1 处  记录  scripts/CANVAS-API-RCA.md
+    17 处  记录  scripts/FAB-GAPS.md
+    12 处  记录  scripts/FRESH-REVIEW.md
+    22 处  记录  scripts/REVIEW-static.md
+    合计  283 处，其中发布文档 221 处；解析方式 repo-root×211 / basename×37 / doc-relative×35
+
+  ── 烂引用（发布文档，必须修） ──
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:8259  锚点「let coverage = null;」已不在这一行（现在这行是「// 先只记账不动作，攒够样本再决定，避免又一次没有依据的盲目补铜（d6 已白干过）。」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:7003  锚点「log('clearanceRevertViaRestoreFail'」已不在这一行（现在这行是「if (delFail.length) log('clearanceRevertDeleteFail', { n: de」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:7005  锚点「log('clearanceRevertViaUnverified'」已不在这一行（现在这行是「if (viaRestoreFail.length) log('clearanceRevertViaRestoreFai」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:7000  锚点「log('clearanceReverted', rb)」已不在这一行（现在这行是「// "撤掉多出来的铜"的前置动作，按 create 计数会把一处修复扣成两三处。」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:6962  锚点「log('viaRestoreDiag'」已不在这一行（现在这行是「if (!nv) {」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:8150  锚点「for (const v of connErrs)」已不在这一行（现在这行是「return n;」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:8162  锚点「log('patchNoNet'」已不在这一行（现在这行是「const edPos = ed.position;」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:8194  锚点「log('patchNoGeo'」已不在这一行（现在这行是「const o2 = geo.get(obj2Raw || obj2Synth || '');」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:8101  锚点「closestPair」已不在这一行（现在这行是「};」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:8245  锚点「log('patchedCrossLayer'」已不在这一行（现在这行是「patchCreated.push({ kind: 'via', id: cvid });」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:8238  锚点「log('patchCrossLayerNoObj'」已不在这一行（现在这行是「if (!cvid) {」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:8270  锚点「log('patchIslandPair'」已不在这一行（现在这行是「covered: r !== null && dEnd <= r, viaType: viaSide.viaType, 」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:8277  锚点「log('patchTooFar'」已不在这一行（现在这行是「}」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:8316  锚点「log('patchNoObj'」已不在这一行（现在这行是「if (!made) {」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:7870  锚点「log('clearanceRound', { round, violations」已不在这一行（现在这行是「clearanceFixes += fixed;」）
+  ✗ docs/FAILURES.md → scripts/pipeline3.js:8259  锚点「let coverage = null;」已不在这一行（现在这行是「// 先只记账不动作，攒够样本再决定，避免又一次没有依据的盲目补铜（d6 已白干过）。」）
+
+  DOCREFS=FAIL  发布文档 16 处 + 对账 0 处 + 闸门自身 0 处

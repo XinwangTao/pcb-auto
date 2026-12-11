@@ -1,0 +1,76 @@
+{
+  "_doc": [
+    "带天线模组、但还没有显式摆放表 _placement 的设计 —— 已知缺口的记账本，不是免罪符。",
+    "test/antenna-coverage.mjs 对本文件里的设计打印「豁免」；不在本文件里的未覆盖设计一律退 1。",
+    "",
+    "为什么需要这个文件：天线朝外的判据（scripts/_enclosure-verify.mjs）只在**有外壳产物**的",
+    "目录上跑。一个带 ESP32 模组的设计只要还没产物 / 还没出外壳，这条规则对它一个字都不说。",
+    "实测 2026-12-07T21:53+08:00（分母 designs/ 下 65 个 JSON）：带天线模组 18 个，",
+    "其中 9 个没有 _placement —— 它们的模组位置由 autoLayout 决定，天线朝向不可控。",
+    "",
+    "为什么这 9 个不现在修：scripts/antenna-placement.mjs 需要**产物里的 PnP 实测坐标**，",
+    "这 9 个设计在 out/ 里都没有产物（实测 node out/_probe/find-antenna-runs.mjs → 0/9 可跑）。",
+    "每个要先 build 一次（10–15 分钟，且当前会因 DRC 失败），之后才能算摆放。",
+    "",
+    "规矩：每修好一个，必须把对应条目从这里删掉。",
+    "闸门发现「声明过但其实已有 _placement」会提示缩小基线。",
+    "每条必须写 why —— 只写设计名不写原因的条目没有价值。"
+  ],
+  "asOf": "2026-12-07T21:53:41+08:00",
+  "notYetPlaced": [
+    {
+      "design": "d10-esp32c3",
+      "module": "U1 ESP32-C3-WROOM-02",
+      "why": "out/ 里没有该设计的产物，无法读 PnP 实测坐标来算贴边朝向",
+      "trackedIn": "docs/ENCLOSURE.md §9.5（天线必须朝外）"
+    },
+    {
+      "design": "esp32-button",
+      "module": "U1 ESP32-C3-WROOM-02-N4",
+      "why": "无产物；且该板规划 0 个安装孔（板角被占），空间紧，需实测后再排",
+      "trackedIn": "docs/ENCLOSURE.md §9.5"
+    },
+    {
+      "design": "esp32-imu",
+      "module": "U1 ESP32-C3-WROOM-02-N4",
+      "why": "无产物；同上（0 孔板）",
+      "trackedIn": "docs/ENCLOSURE.md §9.5"
+    },
+    {
+      "design": "esp32-mic",
+      "module": "U1 ESP32-C3-WROOM-02-N4",
+      "why": "无产物；同上",
+      "trackedIn": "docs/ENCLOSURE.md §9.5"
+    },
+    {
+      "design": "esp32-speaker",
+      "module": "U1 ESP32-C3-WROOM-02-N4",
+      "why": "无产物；同上",
+      "trackedIn": "docs/ENCLOSURE.md §9.5"
+    },
+    {
+      "design": "esp32c3-min",
+      "module": "U1 ESP32-C3-WROOM-02-N4",
+      "why": "无产物；同一板型家族（1400×1100），需先 build",
+      "trackedIn": "docs/ENCLOSURE.md §9.5"
+    },
+    {
+      "design": "mic-esp32s3",
+      "module": "U1 ESP32-S3-WROOM-1-N16",
+      "why": "无产物。同系列的 v2/v3/v4/v5/v6a 都已有 _placement，这一版是例外",
+      "trackedIn": "docs/ENCLOSURE.md §9.5"
+    },
+    {
+      "design": "demo-stepper-closed-loop",
+      "module": "U4 ESP32-S3-WROOM-1-N16",
+      "why": "无产物。同源的 d14b-stepper-closed-loop 已有 _placement（U4 rot=180），这一版没同步",
+      "trackedIn": "docs/ENCLOSURE.md §9.5"
+    },
+    {
+      "design": "gen-stepper-demo",
+      "module": "U4 ESP32-S3-WROOM-1-N16",
+      "why": "无产物。由 idea-to-design 生成的演示设计，与 demo-stepper-closed-loop 同源",
+      "trackedIn": "docs/ENCLOSURE.md §9.5"
+    }
+  ]
+}

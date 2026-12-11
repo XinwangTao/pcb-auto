@@ -1,0 +1,9 @@
+(node:41020) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[pcb-auto] 复用祖先已持有的 EDA 锁（token pid=41020）
+[pcb-auto] 静态电气审计未通过（exit 1）—— 这些是电路错误，跑流水线也查不出来：
+  [FAIL] J1(undefined) 引脚未接且未声明不用: SBU1(A8),SBU2(B8) — 若确实不用，请在设计里加 "noConnect": ["J1.SBU1", ...]
+如需强行继续（不推荐），加 -SkipAudit
+[pcb-auto] 跳过放锁：锁已属于 pid=41020（本进程 33560），不删别人的锁
+[pcb-auto] 跳过放锁：锁已属于 pid=41020（本进程 33560），不删别人的锁
+独立闸门证据   : D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\USBC_Power_ESD-20261208-020705\_gates.independent.json

@@ -1,0 +1,27 @@
+A/B 可比性闸门：用产物做前后对比前，先看路由跑完没有
+================================================================================
+  分母：out/ 里带 _run.json.gates.routeState 的产物 = 246（2026-12-07 扫描；该集合随 out/ 清理与在飞构建变化）
+
+  routeState 分布：
+    completed       214 / 246  (87.0%)
+    TIMEOUT          22 / 246  (8.9%)
+    null              4 / 246  (1.6%)
+    failed            3 / 246  (1.2%)
+    budget            2 / 246  (0.8%)
+    budgetNeverRan    1 / 246  (0.4%)
+
+  completed 的 DRC 叶子中位数：0（n=213）
+  非 completed 的叶子中位数：  105（n=29）
+
+✗ 9 个产物的路由**没跑完**（routeState != completed），fabcheck 却判「可下单」：
+    AIGLASS_HeadEnd_PWR_V0-20261129-184026
+    AI_闭环步进驱动板_58pha76-20261206-180531
+    ESP32S3_Wireless_Mic-20261126-134738
+    ESP32S3_Wireless_Mic_V5-20261126-222113
+    ESP32S3_Wireless_Mic_V5-20261126-230443
+    ESP32S3_Wireless_Mic_V5-20261129-234122
+    ESP32S3_Wireless_Mic_V5-20261130-190119
+    ESP32S3_Wireless_Mic_V5-20261130-211820
+    ESP32S3_Wireless_Mic_V5-20261201-123732
+  这意味着评审基于一份**不完整**的布线。比「不可下单」更危险：
+  它看起来通过了。

@@ -1,0 +1,5 @@
+[1/3] 流水线…
+  ✗ pipeline — run-all exit=1（此码不代表可下单，见下）
+  提示：run-all 非 0 不等于不可下单，继续看 fabcheck
+  ✓ find-output — out\USBC_Power_ESD-20261208-022936
+✗ 产物目录没有 _run.json（还没跑过流水线？）: D:\Users\陶鑫旺\Documents\deepseek-harness\default-workspace\pcb-auto\out\USBC_Power_ESD-20261208-022936

@@ -1,0 +1,5474 @@
+{
+  "tool": "judgment-recall",
+  "version": 1,
+  "asOf": "2026-12-09T15:31:45+08:00",
+  "threshold": 0.25,
+  "thresholdWhy": "基线 = 2026-12-07T18:50:05+08:00 快照的 24/87 = 27.6 %；棘轮要求至少 10 % 相对改善（≤25 %）才转绿；0 是唯一干净值，阈值只为避免「永远红的闸门被忽略」。见脚本内 THRESHOLD_RATE 注释。",
+  "corpus": {
+    "source": "census-snapshot",
+    "path": "D:\\Users\\陶鑫旺\\Documents\\deepseek-harness\\default-workspace\\pcb-auto\\out\\_probe\\fab-census.json",
+    "measuredAt": "2026-12-07T18:50:05+08:00",
+    "settleS": 180,
+    "fabcheckSha12InSnapshot": "FA5D001397BD",
+    "rowsTotal": 237,
+    "all": {
+      "n": 237,
+      "fab_ok": 174,
+      "fab_blocked": 63,
+      "fab_error": 0
+    },
+    "selfOkTrue": {
+      "n": 150,
+      "fab_ok": 150,
+      "fab_blocked": 0,
+      "fab_error": 0
+    },
+    "selfOkFalse": {
+      "n": 87,
+      "fab_ok": 24,
+      "fab_blocked": 63,
+      "fab_error": 0
+    },
+    "selfTrueCount": 150,
+    "selfUnknownCount": 0,
+    "denominatorNote": "分母 = 快照里 rows[].self_ok===false 的目录数。注意 selfOkFalse 不是 CLI 输出字段，而是 dirs − selfOkTrue 的推导值（MEASUREMENTS.md 总表：237 − 150 = 87）；快照 JSON 里的真名字段是 self_ok_false.n / .fab_ok。"
+  },
+  "fabcheck": {
+    "cmd": "node scripts/fabcheck.js",
+    "args": "--raw（与 --json 同一份输出；fabcheck 不认 --json，未知 -- 标志被忽略）",
+    "authority": "fabcheck 退出码（AGENTS.md §三条不许）",
+    "sha256_12": "D872461238A4",
+    "sha256_12_in_snapshot": "FA5D001397BD"
+  },
+  "totals": {
+    "trueNegative": 62,
+    "falseNegative": 24,
+    "unreadable": 1
+  },
+  "rate": 0.27906976744186046,
+  "overThreshold": true,
+  "secondOpinion": {
+    "criterion": "node scripts/verify-artifacts.js <dir> <dir>/_design.snapshot.json",
+    "note": "只用于归因，不参与三组计数与退出码；权威仍是 fabcheck 退出码。",
+    "sha256_12": "B2DC19C635CA",
+    "pass": 3,
+    "fail": 21,
+    "unreadable": 0,
+    "skipped": 0
+  },
+  "unreadableReasons": {
+    "目录不存在": 1
+  },
+  "designHistory": {
+    "scannedDirs": 279,
+    "superseded": 18,
+    "notSuperseded": 6,
+    "note": "「更晚」按 _run.json.generatedAt 的字典序比较；缺时间戳的构建不参与比较（读不到先后就不声称被取代）。"
+  },
+  "trueNegativeBlockerIds": {
+    "drc.leaves.open": 61,
+    "gerber.coord.outside": 38,
+    "gerber.copper.thin": 2,
+    "drill.outside": 6,
+    "pnp.outside": 8,
+    "file.missing": 18,
+    "antenna.keepout.copper": 2
+  },
+  "falseNegativeByClass": {
+    "evidence-misaligned": 3,
+    "netlist-mismatch/unattributed": 8,
+    "netlist-mismatch/pin-unconnected": 11,
+    "netlist-mismatch/missing-component": 1,
+    "netlist-mismatch/net-name-drift": 1
+  },
+  "falseNegatives": [
+    {
+      "dir": "AIGLASS_HeadEnd_PWR_V0-20261129-184026",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "errors=3, routeState=failed, drcPassed=null, exportsOk=0/6, artifacts=0",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "errors=3",
+        "routeState=failed",
+        "drcPassed=null",
+        "exportsOk=0/6",
+        "artifacts=0"
+      ],
+      "classId": "evidence-misaligned",
+      "classLabel": "产物来自更早一轮：最后一轮在导出前中止，_run.json 被覆盖成 ok=false",
+      "classDetail": "最后一轮 exportsOk=0/artifacts=0，但 _run-1-smart-fit.json 是 6/6 导出、6 产物；落盘的产物属于那一轮",
+      "supersede": {
+        "design": "AIGLASS_HeadEnd_PWR_V0",
+        "totalBuilds": 1,
+        "laterBuilds": 0,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "pass",
+        "exit": 0,
+        "summary": "结果: 全部通过 （19 通过 / 0 失败 / 0 备注）",
+        "fails": []
+      }
+    },
+    {
+      "dir": "AI_传感器___充电___显示_20pvd4t-20261129-213650",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 3,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "errors=2, drcPassed=null, exportsOk=0/6, artifacts=0",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "errors=2",
+        "drcPassed=null",
+        "exportsOk=0/6",
+        "artifacts=0"
+      ],
+      "classId": "evidence-misaligned",
+      "classLabel": "产物来自更早一轮：最后一轮在导出前中止，_run.json 被覆盖成 ok=false",
+      "classDetail": "最后一轮 exportsOk=0/artifacts=0，但 _run-3-expand-1.25x-retry.json 是 6/6 导出、6 产物；落盘的产物属于那一轮",
+      "supersede": {
+        "design": "AI_传感器___充电___显示_20pvd4t",
+        "totalBuilds": 9,
+        "laterBuilds": 0,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "pass",
+        "exit": 0,
+        "summary": "结果: 全部通过 （19 通过 / 0 失败 / 0 备注）",
+        "fails": []
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261205-164642",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_55p9fk4",
+        "totalBuilds": 7,
+        "laterBuilds": 5,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 2 项失败 （18 通过 / 2 失败 / 0 备注）",
+        "fails": [
+          "J3.1 期望 EXT_STEP，实际 STEP",
+          "R18.1 期望 EXT_STEP，实际 STEP"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261205-173014",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_55p9fk4",
+        "totalBuilds": 7,
+        "laterBuilds": 3,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 2 项失败 （18 通过 / 2 失败 / 0 备注）",
+        "fails": [
+          "U2.19 期望网络 DIR，实际未连接",
+          "U4.22 期望网络 SPREAD，实际未连接"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261205-175831",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=5",
+      "indepWhy": null,
+      "indepGates": null,
+      "failingTerms": [
+        "netlist.mismatches=5"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 5 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_55p9fk4",
+        "totalBuilds": 7,
+        "laterBuilds": 2,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 6 项失败 （17 通过 / 6 失败 / 0 备注）",
+        "fails": [
+          "C6.1 期望网络 5VOUT，实际未连接",
+          "U2.27 期望网络 BRB，实际未连接",
+          "J3.1 期望 EXT_STEP，实际 STEP",
+          "R18.1 期望 EXT_STEP，实际 STEP",
+          "R21.2 期望网络 TMC_UART，实际未连接",
+          "电气：2 个信号网络只连了 1 个点（半截网络）: BRB(R2.1), 5VOUT(U2.8)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-104853",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=1",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=1"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 1 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R13.2(想接 MODE_CL)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 52,
+        "laterOkBuilds": 36,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 1 项失败 （18 通过 / 1 失败 / 0 备注）",
+        "fails": [
+          "R13.2 期望网络 MODE_CL，实际未连接"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-142036",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R14.2(想接 MODE_CL); R17.1(想接 CANH); J4.1(想接 CANH)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 45,
+        "laterOkBuilds": 30,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 4 项失败 （17 通过 / 4 失败 / 0 备注）",
+        "fails": [
+          "R14.2 期望网络 MODE_CL，实际未连接",
+          "R17.1 期望网络 CANH，实际未连接",
+          "J4.1 期望网络 CANH，实际未连接",
+          "电气：1 个信号网络只连了 1 个点（半截网络）: CANH(U5.7)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-180531",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "errors=1, netlist.mismatches=22, placementOk=false",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "errors=1",
+        "netlist.mismatches=22",
+        "placementOk=false"
+      ],
+      "classId": "netlist-mismatch/missing-component",
+      "classLabel": "自述网表不一致 22 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "板上找不到器件（NO_COMP）：R19,R20,R21,R25",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 41,
+        "laterOkBuilds": 27,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 17 项失败 （16 通过 / 17 失败 / 1 备注）",
+        "fails": [
+          "器件缺失: R19(C25804) 不在 Netlist 里",
+          "器件缺失: R20(C11702) 不在 Netlist 里",
+          "器件缺失: R21(C25804) 不在 Netlist 里",
+          "器件缺失: R25(C11702) 不在 Netlist 里",
+          "D2.1 期望网络 SW_BUCK，实际未连接",
+          "C3.1 期望网络 3V3，实际未连接",
+          "U2.15 期望网络 3V3，实际未连接",
+          "U2.21 期望网络 OA2，实际未连接",
+          "U4.9 期望网络 CAN_TX，实际未连接",
+          "U4.10 期望网络 CAN_RX，实际未连接",
+          "R8.2 期望网络 SPREAD，实际未连接",
+          "R15.2 期望网络 3V3，实际未连接",
+          "U5.3 期望网络 3V3，实际未连接",
+          "C14.1 期望网络 3V3，实际未连接",
+          "J3.4 期望网络 3V3，实际未连接",
+          "R19.1 器件不存在",
+          "电气：3 个信号网络只连了 1 个点（半截网络）: LED_PWR(LED1.1), CAN_TX(U5.1), CAN_RX(U5.4)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-230710",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R4.2(想接 ENC_B); U4.11(想接 ENC_B)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 36,
+        "laterOkBuilds": 23,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （17 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "R4.2 期望网络 ENC_B，实际未连接",
+          "U4.11 期望网络 ENC_B，实际未连接",
+          "电气：1 个信号网络只连了 1 个点（半截网络）: ENC_B(U3.7)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-232212",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=4",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=4"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 4 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R3.2(想接 ENC_A); U4.12(想接 ENC_A); H1.10(想接 EXP41)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 35,
+        "laterOkBuilds": 23,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 5 项失败 （17 通过 / 5 失败 / 1 备注）",
+        "fails": [
+          "R3.2 期望网络 ENC_A，实际未连接",
+          "U4.12 期望网络 ENC_A，实际未连接",
+          "H1.10 期望网络 EXP41，实际未连接",
+          "U4.30 期望网络 EXP37，实际未连接",
+          "电气：2 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6), EXP41(U4.34)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-000136",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=4",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=4"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 4 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：U3.7(想接 ENC_B); R3.2(想接 ENC_A); U4.9(想接 CAN_TX)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 33,
+        "laterOkBuilds": 22,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 5 项失败 （17 通过 / 5 失败 / 0 备注）",
+        "fails": [
+          "U3.7 期望网络 ENC_B，实际未连接",
+          "R3.2 期望网络 ENC_A，实际未连接",
+          "U4.9 期望网络 CAN_TX，实际未连接",
+          "U4.12 期望网络 ENC_A，实际未连接",
+          "电气：2 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6), CAN_TX(U5.1)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-063333",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=5",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=5"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 5 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R3.2(想接 ENC_A); R4.2(想接 ENC_B); U4.12(想接 ENC_A)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 30,
+        "laterOkBuilds": 21,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 6 项失败 （17 通过 / 6 失败 / 0 备注）",
+        "fails": [
+          "R3.2 期望网络 ENC_A，实际未连接",
+          "R4.2 期望网络 ENC_B，实际未连接",
+          "U4.12 期望网络 ENC_A，实际未连接",
+          "U4.11 期望网络 ENC_B，实际未连接",
+          "U5.1 期望网络 CAN_TX，实际未连接",
+          "电气：3 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6), ENC_B(U3.7), CAN_TX(U4.9)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-065148",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=1",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=1"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 1 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：U4.9(想接 CAN_TX)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 28,
+        "laterOkBuilds": 20,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 2 项失败 （17 通过 / 2 失败 / 0 备注）",
+        "fails": [
+          "U4.9 期望网络 CAN_TX，实际未连接",
+          "电气：1 个信号网络只连了 1 个点（半截网络）: CAN_TX(U5.1)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-071247",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=1",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=1"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 1 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：U4.8(想接 TMCUART)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 26,
+        "laterOkBuilds": 19,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 1 项失败 （18 通过 / 1 失败 / 0 备注）",
+        "fails": [
+          "U4.8 期望网络 TMCUART，实际未连接"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-074648",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R3.2(想接 ENC_A); U4.8(想接 TMCUART); U4.12(想接 ENC_A)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 24,
+        "laterOkBuilds": 18,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 4 项失败 （17 通过 / 4 失败 / 0 备注）",
+        "fails": [
+          "R3.2 期望网络 ENC_A，实际未连接",
+          "U4.8 期望网络 TMCUART，实际未连接",
+          "U4.12 期望网络 ENC_A，实际未连接",
+          "电气：1 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-095046",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：U4.10(想接 CAN_RX); U5.1(想接 CAN_TX)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 22,
+        "laterOkBuilds": 17,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （17 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "U4.10 期望网络 CAN_RX，实际未连接",
+          "U5.1 期望网络 CAN_TX，实际未连接",
+          "电气：2 个信号网络只连了 1 个点（半截网络）: CAN_TX(U4.9), CAN_RX(U5.4)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-121309",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/net-name-drift",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚有网但网名不符：U4.7 TMC_TX→TMCUART; R24.1 TMC_TX→TMCUART",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 20,
+        "laterOkBuilds": 17,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 2 项失败 （18 通过 / 2 失败 / 0 备注）",
+        "fails": [
+          "U4.7 期望 TMC_TX，实际 TMCUART",
+          "R24.1 期望 TMC_TX，实际 TMCUART"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-182723",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R3.2(想接 ENC_A); U4.12(想接 ENC_A)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 15,
+        "laterOkBuilds": 15,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （17 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "R3.2 期望网络 ENC_A，实际未连接",
+          "U4.12 期望网络 ENC_A，实际未连接",
+          "电气：1 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6)"
+        ]
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic-20261126-134738",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 5,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "errors=2, routeState=TIMEOUT, drcPassed=false, exportsOk=0/6, artifacts=0",
+      "indepWhy": null,
+      "indepGates": null,
+      "failingTerms": [
+        "errors=2",
+        "routeState=TIMEOUT",
+        "drcPassed=false",
+        "exportsOk=0/6",
+        "artifacts=0"
+      ],
+      "classId": "evidence-misaligned",
+      "classLabel": "产物来自更早一轮：最后一轮在导出前中止，_run.json 被覆盖成 ok=false",
+      "classDetail": "最后一轮 exportsOk=0/artifacts=0，但 _run-1-smart-fit.json 是 6/6 导出、6 产物；落盘的产物属于那一轮",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic",
+        "totalBuilds": 3,
+        "laterBuilds": 2,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "pass",
+        "exit": 0,
+        "summary": "结果: 全部通过 （19 通过 / 0 失败 / 0 备注）",
+        "fails": []
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261130-190119",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 2,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=1",
+      "indepWhy": "未能跑完（崩溃），不是「板子不行」",
+      "indepGates": {
+        "pipelineSelfOk": null,
+        "verifyArtifacts": null,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=1"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 1 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic_V5",
+        "totalBuilds": 71,
+        "laterBuilds": 40,
+        "laterOkBuilds": 31,
+        "superseded": true,
+        "newestLaterOk": "ESP32S3_Wireless_Mic_V5-20261201-172814"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 1 项失败 （18 通过 / 1 失败 / 0 备注）",
+        "fails": [
+          "R2.2 期望 EN，实际 BOOT"
+        ]
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261201-000921",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": null,
+      "indepGates": null,
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic_V5",
+        "totalBuilds": 71,
+        "laterBuilds": 26,
+        "laterOkBuilds": 21,
+        "superseded": true,
+        "newestLaterOk": "ESP32S3_Wireless_Mic_V5-20261201-172814"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "U1.27 期望 BOOT，实际 3V3",
+          "SW4.1 期望 BOOT，实际 3V3",
+          "R3.2 期望 BOOT，实际 3V3"
+        ]
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261201-083533",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic_V5",
+        "totalBuilds": 71,
+        "laterBuilds": 25,
+        "laterOkBuilds": 21,
+        "superseded": true,
+        "newestLaterOk": "ESP32S3_Wireless_Mic_V5-20261201-172814"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "U1.27 期望 BOOT，实际 3V3",
+          "SW4.1 期望 BOOT，实际 3V3",
+          "R3.2 期望 BOOT，实际 3V3"
+        ]
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261201-085220",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": null,
+      "indepGates": null,
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic_V5",
+        "totalBuilds": 71,
+        "laterBuilds": 24,
+        "laterOkBuilds": 21,
+        "superseded": true,
+        "newestLaterOk": "ESP32S3_Wireless_Mic_V5-20261201-172814"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "U1.27 期望 BOOT，实际 3V3",
+          "SW4.1 期望 BOOT，实际 3V3",
+          "R3.2 期望 BOOT，实际 3V3"
+        ]
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261201-101418",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic_V5",
+        "totalBuilds": 71,
+        "laterBuilds": 21,
+        "laterOkBuilds": 19,
+        "superseded": true,
+        "newestLaterOk": "ESP32S3_Wireless_Mic_V5-20261201-172814"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "U1.27 期望 BOOT，实际 3V3",
+          "SW4.1 期望 BOOT，实际 3V3",
+          "R3.2 期望 BOOT，实际 3V3"
+        ]
+      }
+    }
+  ],
+  "rows": [
+    {
+      "dir": "AIGLASS_HeadEnd_PWR_V0-20261129-184026",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "errors=3, routeState=failed, drcPassed=null, exportsOk=0/6, artifacts=0",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "errors=3",
+        "routeState=failed",
+        "drcPassed=null",
+        "exportsOk=0/6",
+        "artifacts=0"
+      ],
+      "classId": "evidence-misaligned",
+      "classLabel": "产物来自更早一轮：最后一轮在导出前中止，_run.json 被覆盖成 ok=false",
+      "classDetail": "最后一轮 exportsOk=0/artifacts=0，但 _run-1-smart-fit.json 是 6/6 导出、6 产物；落盘的产物属于那一轮",
+      "supersede": {
+        "design": "AIGLASS_HeadEnd_PWR_V0",
+        "totalBuilds": 1,
+        "laterBuilds": 0,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "pass",
+        "exit": 0,
+        "summary": "结果: 全部通过 （19 通过 / 0 失败 / 0 备注）",
+        "fails": []
+      }
+    },
+    {
+      "dir": "AI_ESP32_C3_最小系统_12pvch8-20261206-130949",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 10 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 10,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_OLED_底板_5p5g6m-20261126-071309",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 18 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 18,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTL 有 23 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 23,
+            "example": [
+              [
+                30.176,
+                -11.134
+              ],
+              [
+                28.776,
+                -11.134
+              ],
+              [
+                9.92,
+                -9.864
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GBL 有 12 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 12,
+            "example": [
+              [
+                9.92,
+                -9.864
+              ],
+              [
+                12.46,
+                -9.864
+              ],
+              [
+                15,
+                -9.864
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTS 有 18 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 18,
+            "example": [
+              [
+                30.176,
+                -11.134
+              ],
+              [
+                28.776,
+                -11.134
+              ],
+              [
+                9.92,
+                -9.864
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GBS 有 12 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 12,
+            "example": [
+              [
+                9.92,
+                -9.864
+              ],
+              [
+                12.46,
+                -9.864
+              ],
+              [
+                15,
+                -9.864
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTP 有 22 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 22,
+            "example": [
+              [
+                32.648,
+                -11.364
+              ],
+              [
+                32.648,
+                -10.904
+              ],
+              [
+                32.688,
+                -10.864
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.copper.thin",
+          "level": "blocker",
+          "msg": "总铜图元 33 < 40，疑似零铜",
+          "fix": "总铜图元过少，疑似零铜/近零铜。这条在历史上抓到过「DRC=0 但底层仅 9 图元」的空板，别当误报。"
+        },
+        {
+          "id": "drill.outside",
+          "level": "blocker",
+          "msg": "15 个孔落在板框外（槽按两个端点判）",
+          "evidence": {
+            "example": [
+              [
+                58.181,
+                -6.397
+              ],
+              [
+                55.641,
+                -6.397
+              ],
+              [
+                53.101,
+                -6.397
+              ]
+            ]
+          },
+          "fix": "孔落到板框外。查布局与过孔位置：node scripts/audit-placement.mjs；槽按两个端点都要在框内判。"
+        },
+        {
+          "id": "pnp.outside",
+          "level": "blocker",
+          "msg": "5 个器件中心在板框外（贴不上/板子装不下）",
+          "evidence": {
+            "parts": [
+              {
+                "des": "C1",
+                "at": [
+                  29.476,
+                  -11.134
+                ]
+              },
+              {
+                "des": "DS1",
+                "at": [
+                  13.73,
+                  -9.864
+                ]
+              },
+              {
+                "des": "H1",
+                "at": [
+                  49.291,
+                  -6.397
+                ]
+              },
+              {
+                "des": "LED1",
+                "at": [
+                  36.385,
+                  -11.134
+                ]
+              },
+              {
+                "des": "R1",
+                "at": [
+                  32.513,
+                  -11.134
+                ]
+              }
+            ],
+            "board": {
+              "minX": 8.129,
+              "maxX": 59.971,
+              "minY": -67.097,
+              "maxY": -28.209,
+              "w": 51.841,
+              "h": 38.887,
+              "src": "GKO"
+            }
+          },
+          "fix": "器件中心在板框外，贴不上。改布局：node scripts/audit-placement.mjs；或先缩布局再缩板框（不能反过来）。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_OLED_底板_5p5g6m-20261126-092206",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 18 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 18,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTL 有 23 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 23,
+            "example": [
+              [
+                30.176,
+                -11.134
+              ],
+              [
+                28.776,
+                -11.134
+              ],
+              [
+                9.92,
+                -9.864
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GBL 有 12 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 12,
+            "example": [
+              [
+                9.92,
+                -9.864
+              ],
+              [
+                12.46,
+                -9.864
+              ],
+              [
+                15,
+                -9.864
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTS 有 18 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 18,
+            "example": [
+              [
+                30.176,
+                -11.134
+              ],
+              [
+                28.776,
+                -11.134
+              ],
+              [
+                9.92,
+                -9.864
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GBS 有 12 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 12,
+            "example": [
+              [
+                9.92,
+                -9.864
+              ],
+              [
+                12.46,
+                -9.864
+              ],
+              [
+                15,
+                -9.864
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTP 有 22 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 22,
+            "example": [
+              [
+                32.648,
+                -11.364
+              ],
+              [
+                32.648,
+                -10.904
+              ],
+              [
+                32.688,
+                -10.864
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.copper.thin",
+          "level": "blocker",
+          "msg": "总铜图元 33 < 40，疑似零铜",
+          "fix": "总铜图元过少，疑似零铜/近零铜。这条在历史上抓到过「DRC=0 但底层仅 9 图元」的空板，别当误报。"
+        },
+        {
+          "id": "drill.outside",
+          "level": "blocker",
+          "msg": "15 个孔落在板框外（槽按两个端点判）",
+          "evidence": {
+            "example": [
+              [
+                58.181,
+                -6.397
+              ],
+              [
+                55.641,
+                -6.397
+              ],
+              [
+                53.101,
+                -6.397
+              ]
+            ]
+          },
+          "fix": "孔落到板框外。查布局与过孔位置：node scripts/audit-placement.mjs；槽按两个端点都要在框内判。"
+        },
+        {
+          "id": "pnp.outside",
+          "level": "blocker",
+          "msg": "5 个器件中心在板框外（贴不上/板子装不下）",
+          "evidence": {
+            "parts": [
+              {
+                "des": "C1",
+                "at": [
+                  29.476,
+                  -11.134
+                ]
+              },
+              {
+                "des": "DS1",
+                "at": [
+                  13.73,
+                  -9.864
+                ]
+              },
+              {
+                "des": "H1",
+                "at": [
+                  49.291,
+                  -6.397
+                ]
+              },
+              {
+                "des": "LED1",
+                "at": [
+                  36.385,
+                  -11.134
+                ]
+              },
+              {
+                "des": "R1",
+                "at": [
+                  32.513,
+                  -11.134
+                ]
+              }
+            ],
+            "board": {
+              "minX": 8.129,
+              "maxX": 59.971,
+              "minY": -67.097,
+              "maxY": -28.209,
+              "w": 51.841,
+              "h": 38.887,
+              "src": "GKO"
+            }
+          },
+          "fix": "器件中心在板框外，贴不上。改布局：node scripts/audit-placement.mjs；或先缩布局再缩板框（不能反过来）。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_USB_C_入口板_8pvva6-20261206-134545",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 19 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 19,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_USB_C_入口板_8pvva6-20261206-143324",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 9 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 9,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_传感器___充电___显示_19ptbuz-20261126-055041",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 1 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 1,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_传感器___充电___显示_20pvd4t-20261129-190124",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 2 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 2,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_传感器___充电___显示_20pvd4t-20261129-191601",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 2 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 2,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_传感器___充电___显示_20pvd4t-20261129-194705",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 18 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 18,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_传感器___充电___显示_20pvd4t-20261129-213650",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 3,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "errors=2, drcPassed=null, exportsOk=0/6, artifacts=0",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "errors=2",
+        "drcPassed=null",
+        "exportsOk=0/6",
+        "artifacts=0"
+      ],
+      "classId": "evidence-misaligned",
+      "classLabel": "产物来自更早一轮：最后一轮在导出前中止，_run.json 被覆盖成 ok=false",
+      "classDetail": "最后一轮 exportsOk=0/artifacts=0，但 _run-3-expand-1.25x-retry.json 是 6/6 导出、6 产物；落盘的产物属于那一轮",
+      "supersede": {
+        "design": "AI_传感器___充电___显示_20pvd4t",
+        "totalBuilds": 9,
+        "laterBuilds": 0,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "pass",
+        "exit": 0,
+        "summary": "结果: 全部通过 （19 通过 / 0 失败 / 0 备注）",
+        "fails": []
+      }
+    },
+    {
+      "dir": "AI_纯分立_17py4dl-20261126-064538",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 45 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 45,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTL 有 73 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 73,
+            "example": [
+              [
+                63.02,
+                -6.6
+              ],
+              [
+                60.48,
+                -6.6
+              ],
+              [
+                57.94,
+                -6.6
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTS 有 54 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 54,
+            "example": [
+              [
+                63.02,
+                -6.6
+              ],
+              [
+                60.48,
+                -6.6
+              ],
+              [
+                57.94,
+                -6.6
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTP 有 182 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 182,
+            "example": [
+              [
+                2.486,
+                -26.172
+              ],
+              [
+                2.486,
+                -25.712
+              ],
+              [
+                2.526,
+                -25.672
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "pnp.outside",
+          "level": "blocker",
+          "msg": "17 个器件中心在板框外（贴不上/板子装不下）",
+          "evidence": {
+            "parts": [
+              {
+                "des": "H1",
+                "at": [
+                  36.35,
+                  -6.6
+                ]
+              },
+              {
+                "des": "LED1",
+                "at": [
+                  6.222,
+                  -25.942
+                ]
+              },
+              {
+                "des": "LED2",
+                "at": [
+                  40.221,
+                  -25.942
+                ]
+              },
+              {
+                "des": "LED3",
+                "at": [
+                  47.964,
+                  -25.942
+                ]
+              },
+              {
+                "des": "LED4",
+                "at": [
+                  2.351,
+                  -23.13
+                ]
+              }
+            ],
+            "board": {
+              "minX": -0.479,
+              "maxX": 64.799,
+              "minY": -86.222,
+              "maxY": -39.587,
+              "w": 65.278,
+              "h": 46.634,
+              "src": "GKO"
+            }
+          },
+          "fix": "器件中心在板框外，贴不上。改布局：node scripts/audit-placement.mjs；或先缩布局再缩板框（不能反过来）。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_50pafnc-20261205-160458",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 192 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 192,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTL 有 160 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 160,
+            "example": [
+              [
+                -8.76,
+                -8.382
+              ],
+              [
+                -14.1,
+                -8.382
+              ],
+              [
+                -19.112,
+                -8.382
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GBL 有 35 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 35,
+            "example": [
+              [
+                -13.97,
+                32.258
+              ],
+              [
+                -16.51,
+                32.258
+              ],
+              [
+                -19.05,
+                32.258
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTS 有 154 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 154,
+            "example": [
+              [
+                -8.76,
+                -8.382
+              ],
+              [
+                -14.1,
+                -8.382
+              ],
+              [
+                -19.112,
+                -8.382
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GBS 有 35 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 35,
+            "example": [
+              [
+                -13.97,
+                32.258
+              ],
+              [
+                -16.51,
+                32.258
+              ],
+              [
+                -19.05,
+                32.258
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTP 有 3795 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 3795,
+            "example": [
+              [
+                -25.073,
+                12.314
+              ],
+              [
+                -25.073,
+                13.594
+              ],
+              [
+                -25.023,
+                13.644
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "drill.outside",
+          "level": "blocker",
+          "msg": "35 个孔落在板框外（槽按两个端点判）",
+          "evidence": {
+            "example": [
+              [
+                -41.91,
+                -21.59
+              ],
+              [
+                -41.91,
+                -13.97
+              ],
+              [
+                -39.37,
+                -21.59
+              ]
+            ]
+          },
+          "fix": "孔落到板框外。查布局与过孔位置：node scripts/audit-placement.mjs；槽按两个端点都要在框内判。"
+        },
+        {
+          "id": "pnp.outside",
+          "level": "blocker",
+          "msg": "36 个器件中心在板框外（贴不上/板子装不下）",
+          "evidence": {
+            "parts": [
+              {
+                "des": "C2",
+                "at": [
+                  -11.43,
+                  -8.382
+                ]
+              },
+              {
+                "des": "C3",
+                "at": [
+                  -19.812,
+                  -8.382
+                ]
+              },
+              {
+                "des": "C4",
+                "at": [
+                  -28.448,
+                  12.954
+                ]
+              },
+              {
+                "des": "C5",
+                "at": [
+                  -33.02,
+                  12.954
+                ]
+              },
+              {
+                "des": "C6",
+                "at": [
+                  -23.368,
+                  12.954
+                ]
+              }
+            ],
+            "board": {
+              "minX": 0,
+              "maxX": 77.445,
+              "minY": -61.951,
+              "maxY": 0,
+              "w": 77.445,
+              "h": 61.951,
+              "src": "GKO"
+            }
+          },
+          "fix": "器件中心在板框外，贴不上。改布局：node scripts/audit-placement.mjs；或先缩布局再缩板框（不能反过来）。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_51p9fc0-20261205-143132",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 200 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 200,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261205-162709",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 188 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 188,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTL 有 172 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 172,
+            "example": [
+              [
+                -8.76,
+                -8.382
+              ],
+              [
+                -14.1,
+                -8.382
+              ],
+              [
+                -19.112,
+                -8.382
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GBL 有 35 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 35,
+            "example": [
+              [
+                -13.97,
+                32.258
+              ],
+              [
+                -16.51,
+                32.258
+              ],
+              [
+                -19.05,
+                32.258
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTS 有 166 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 166,
+            "example": [
+              [
+                -8.76,
+                -8.382
+              ],
+              [
+                -14.1,
+                -8.382
+              ],
+              [
+                -19.112,
+                -8.382
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GBS 有 35 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 35,
+            "example": [
+              [
+                -13.97,
+                32.258
+              ],
+              [
+                -16.51,
+                32.258
+              ],
+              [
+                -19.05,
+                32.258
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTP 有 3895 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 3895,
+            "example": [
+              [
+                -25.073,
+                12.314
+              ],
+              [
+                -25.073,
+                13.594
+              ],
+              [
+                -25.023,
+                13.644
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "drill.outside",
+          "level": "blocker",
+          "msg": "35 个孔落在板框外（槽按两个端点判）",
+          "evidence": {
+            "example": [
+              [
+                -41.91,
+                -21.59
+              ],
+              [
+                -41.91,
+                -13.97
+              ],
+              [
+                -39.37,
+                -21.59
+              ]
+            ]
+          },
+          "fix": "孔落到板框外。查布局与过孔位置：node scripts/audit-placement.mjs；槽按两个端点都要在框内判。"
+        },
+        {
+          "id": "pnp.outside",
+          "level": "blocker",
+          "msg": "42 个器件中心在板框外（贴不上/板子装不下）",
+          "evidence": {
+            "parts": [
+              {
+                "des": "C2",
+                "at": [
+                  -11.43,
+                  -8.382
+                ]
+              },
+              {
+                "des": "C3",
+                "at": [
+                  -19.812,
+                  -8.382
+                ]
+              },
+              {
+                "des": "C4",
+                "at": [
+                  -28.448,
+                  12.954
+                ]
+              },
+              {
+                "des": "C5",
+                "at": [
+                  -33.02,
+                  12.954
+                ]
+              },
+              {
+                "des": "C6",
+                "at": [
+                  -23.368,
+                  12.954
+                ]
+              }
+            ],
+            "board": {
+              "minX": 0,
+              "maxX": 91.44,
+              "minY": -71.12,
+              "maxY": 0,
+              "w": 91.44,
+              "h": 71.12,
+              "src": "GKO"
+            }
+          },
+          "fix": "器件中心在板框外，贴不上。改布局：node scripts/audit-placement.mjs；或先缩布局再缩板框（不能反过来）。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261205-164642",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_55p9fk4",
+        "totalBuilds": 7,
+        "laterBuilds": 5,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 2 项失败 （18 通过 / 2 失败 / 0 备注）",
+        "fails": [
+          "J3.1 期望 EXT_STEP，实际 STEP",
+          "R18.1 期望 EXT_STEP，实际 STEP"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261205-171024",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 165 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 165,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261205-173014",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_55p9fk4",
+        "totalBuilds": 7,
+        "laterBuilds": 3,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 2 项失败 （18 通过 / 2 失败 / 0 备注）",
+        "fails": [
+          "U2.19 期望网络 DIR，实际未连接",
+          "U4.22 期望网络 SPREAD，实际未连接"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261205-175831",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=5",
+      "indepWhy": null,
+      "indepGates": null,
+      "failingTerms": [
+        "netlist.mismatches=5"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 5 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_55p9fk4",
+        "totalBuilds": 7,
+        "laterBuilds": 2,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 6 项失败 （17 通过 / 6 失败 / 0 备注）",
+        "fails": [
+          "C6.1 期望网络 5VOUT，实际未连接",
+          "U2.27 期望网络 BRB，实际未连接",
+          "J3.1 期望 EXT_STEP，实际 STEP",
+          "R18.1 期望 EXT_STEP，实际 STEP",
+          "R21.2 期望网络 TMC_UART，实际未连接",
+          "电气：2 个信号网络只连了 1 个点（半截网络）: BRB(R2.1), 5VOUT(U2.8)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261205-230536",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 159 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 159,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_55p9fk4-20261206-000159",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 165 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 165,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-004420",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 1 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 1,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-010603",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 164 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 164,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-012249",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 165 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 165,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-014419",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 211 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 211,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTL 有 122 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 122,
+            "example": [
+              [
+                93.94,
+                -76.479
+              ],
+              [
+                88.94,
+                -76.479
+              ],
+              [
+                74.914,
+                -66.624
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GBL 有 16 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 16,
+            "example": [
+              [
+                93.94,
+                -76.479
+              ],
+              [
+                88.94,
+                -76.479
+              ],
+              [
+                108.585,
+                -54.926
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTS 有 108 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 108,
+            "example": [
+              [
+                93.94,
+                -76.479
+              ],
+              [
+                88.94,
+                -76.479
+              ],
+              [
+                74.914,
+                -66.624
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GBS 有 16 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 16,
+            "example": [
+              [
+                93.94,
+                -76.479
+              ],
+              [
+                88.94,
+                -76.479
+              ],
+              [
+                108.585,
+                -54.926
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTP 有 340 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 340,
+            "example": [
+              [
+                72.209,
+                -67.264
+              ],
+              [
+                72.209,
+                -65.984
+              ],
+              [
+                72.259,
+                -65.934
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "drill.outside",
+          "level": "blocker",
+          "msg": "16 个孔落在板框外（槽按两个端点判）",
+          "evidence": {
+            "example": [
+              [
+                5.715,
+                -68.58
+              ],
+              [
+                8.255,
+                -68.58
+              ],
+              [
+                10.795,
+                -68.58
+              ]
+            ]
+          },
+          "fix": "孔落到板框外。查布局与过孔位置：node scripts/audit-placement.mjs；槽按两个端点都要在框内判。"
+        },
+        {
+          "id": "pnp.outside",
+          "level": "blocker",
+          "msg": "27 个器件中心在板框外（贴不上/板子装不下）",
+          "evidence": {
+            "parts": [
+              {
+                "des": "C1",
+                "at": [
+                  91.44,
+                  -76.479
+                ]
+              },
+              {
+                "des": "C10",
+                "at": [
+                  73.914,
+                  -66.624
+                ]
+              },
+              {
+                "des": "C11",
+                "at": [
+                  80.01,
+                  -68.58
+                ]
+              },
+              {
+                "des": "C12",
+                "at": [
+                  80.01,
+                  -60.096
+                ]
+              },
+              {
+                "des": "C13",
+                "at": [
+                  87.122,
+                  -64.16
+                ]
+              }
+            ],
+            "board": {
+              "minX": 0,
+              "maxX": 65.837,
+              "minY": -65.837,
+              "maxY": 0,
+              "w": 65.837,
+              "h": 65.837,
+              "src": "GKO"
+            }
+          },
+          "fix": "器件中心在板框外，贴不上。改布局：node scripts/audit-placement.mjs；或先缩布局再缩板框（不能反过来）。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-093539",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 163 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 163,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-100127",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 154 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 154,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-101920",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 351 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 351,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-104853",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=1",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=1"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 1 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R13.2(想接 MODE_CL)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 52,
+        "laterOkBuilds": 36,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 1 项失败 （18 通过 / 1 失败 / 0 备注）",
+        "fails": [
+          "R13.2 期望网络 MODE_CL，实际未连接"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-112953",
+      "bucket": "unreadable",
+      "dirExists": false,
+      "fabExit": null,
+      "fabVerdict": null,
+      "fabBlockers": [],
+      "fabWarnings": null,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": "目录不存在"
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-142036",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R14.2(想接 MODE_CL); R17.1(想接 CANH); J4.1(想接 CANH)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 45,
+        "laterOkBuilds": 30,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 4 项失败 （17 通过 / 4 失败 / 0 备注）",
+        "fails": [
+          "R14.2 期望网络 MODE_CL，实际未连接",
+          "R17.1 期望网络 CANH，实际未连接",
+          "J4.1 期望网络 CANH，实际未连接",
+          "电气：1 个信号网络只连了 1 个点（半截网络）: CANH(U5.7)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-180531",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "errors=1, netlist.mismatches=22, placementOk=false",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "errors=1",
+        "netlist.mismatches=22",
+        "placementOk=false"
+      ],
+      "classId": "netlist-mismatch/missing-component",
+      "classLabel": "自述网表不一致 22 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "板上找不到器件（NO_COMP）：R19,R20,R21,R25",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 41,
+        "laterOkBuilds": 27,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 17 项失败 （16 通过 / 17 失败 / 1 备注）",
+        "fails": [
+          "器件缺失: R19(C25804) 不在 Netlist 里",
+          "器件缺失: R20(C11702) 不在 Netlist 里",
+          "器件缺失: R21(C25804) 不在 Netlist 里",
+          "器件缺失: R25(C11702) 不在 Netlist 里",
+          "D2.1 期望网络 SW_BUCK，实际未连接",
+          "C3.1 期望网络 3V3，实际未连接",
+          "U2.15 期望网络 3V3，实际未连接",
+          "U2.21 期望网络 OA2，实际未连接",
+          "U4.9 期望网络 CAN_TX，实际未连接",
+          "U4.10 期望网络 CAN_RX，实际未连接",
+          "R8.2 期望网络 SPREAD，实际未连接",
+          "R15.2 期望网络 3V3，实际未连接",
+          "U5.3 期望网络 3V3，实际未连接",
+          "C14.1 期望网络 3V3，实际未连接",
+          "J3.4 期望网络 3V3，实际未连接",
+          "R19.1 器件不存在",
+          "电气：3 个信号网络只连了 1 个点（半截网络）: LED_PWR(LED1.1), CAN_TX(U5.1), CAN_RX(U5.4)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-230710",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R4.2(想接 ENC_B); U4.11(想接 ENC_B)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 36,
+        "laterOkBuilds": 23,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （17 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "R4.2 期望网络 ENC_B，实际未连接",
+          "U4.11 期望网络 ENC_B，实际未连接",
+          "电气：1 个信号网络只连了 1 个点（半截网络）: ENC_B(U3.7)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261206-232212",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=4",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=4"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 4 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R3.2(想接 ENC_A); U4.12(想接 ENC_A); H1.10(想接 EXP41)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 35,
+        "laterOkBuilds": 23,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 5 项失败 （17 通过 / 5 失败 / 1 备注）",
+        "fails": [
+          "R3.2 期望网络 ENC_A，实际未连接",
+          "U4.12 期望网络 ENC_A，实际未连接",
+          "H1.10 期望网络 EXP41，实际未连接",
+          "U4.30 期望网络 EXP37，实际未连接",
+          "电气：2 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6), EXP41(U4.34)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-000136",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=4",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=4"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 4 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：U3.7(想接 ENC_B); R3.2(想接 ENC_A); U4.9(想接 CAN_TX)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 33,
+        "laterOkBuilds": 22,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 5 项失败 （17 通过 / 5 失败 / 0 备注）",
+        "fails": [
+          "U3.7 期望网络 ENC_B，实际未连接",
+          "R3.2 期望网络 ENC_A，实际未连接",
+          "U4.9 期望网络 CAN_TX，实际未连接",
+          "U4.12 期望网络 ENC_A，实际未连接",
+          "电气：2 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6), CAN_TX(U5.1)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-002819",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 Gerber.zip",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 BOM.xlsx",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 PnP.csv",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 Netlist.json",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 Board.pdf",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺 TestPoints.csv / TestPoints.xlsx（测试点报告）",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 150 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 150,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 0,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-063333",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=5",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=5"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 5 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R3.2(想接 ENC_A); R4.2(想接 ENC_B); U4.12(想接 ENC_A)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 30,
+        "laterOkBuilds": 21,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 6 项失败 （17 通过 / 6 失败 / 0 备注）",
+        "fails": [
+          "R3.2 期望网络 ENC_A，实际未连接",
+          "R4.2 期望网络 ENC_B，实际未连接",
+          "U4.12 期望网络 ENC_A，实际未连接",
+          "U4.11 期望网络 ENC_B，实际未连接",
+          "U5.1 期望网络 CAN_TX，实际未连接",
+          "电气：3 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6), ENC_B(U3.7), CAN_TX(U4.9)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-065148",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=1",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=1"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 1 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：U4.9(想接 CAN_TX)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 28,
+        "laterOkBuilds": 20,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 2 项失败 （17 通过 / 2 失败 / 0 备注）",
+        "fails": [
+          "U4.9 期望网络 CAN_TX，实际未连接",
+          "电气：1 个信号网络只连了 1 个点（半截网络）: CAN_TX(U5.1)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-071247",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=1",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=1"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 1 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：U4.8(想接 TMCUART)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 26,
+        "laterOkBuilds": 19,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 1 项失败 （18 通过 / 1 失败 / 0 备注）",
+        "fails": [
+          "U4.8 期望网络 TMCUART，实际未连接"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-074648",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R3.2(想接 ENC_A); U4.8(想接 TMCUART); U4.12(想接 ENC_A)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 24,
+        "laterOkBuilds": 18,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 4 项失败 （17 通过 / 4 失败 / 0 备注）",
+        "fails": [
+          "R3.2 期望网络 ENC_A，实际未连接",
+          "U4.8 期望网络 TMCUART，实际未连接",
+          "U4.12 期望网络 ENC_A，实际未连接",
+          "电气：1 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-095046",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：U4.10(想接 CAN_RX); U5.1(想接 CAN_TX)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 22,
+        "laterOkBuilds": 17,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （17 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "U4.10 期望网络 CAN_RX，实际未连接",
+          "U5.1 期望网络 CAN_TX，实际未连接",
+          "电气：2 个信号网络只连了 1 个点（半截网络）: CAN_TX(U4.9), CAN_RX(U5.4)"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-104340",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 Gerber.zip",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 BOM.xlsx",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 PnP.csv",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 Netlist.json",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 Board.pdf",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺 TestPoints.csv / TestPoints.xlsx（测试点报告）",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        }
+      ],
+      "fabWarnings": 0,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-121309",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/net-name-drift",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚有网但网名不符：U4.7 TMC_TX→TMCUART; R24.1 TMC_TX→TMCUART",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 20,
+        "laterOkBuilds": 17,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 2 项失败 （18 通过 / 2 失败 / 0 备注）",
+        "fails": [
+          "U4.7 期望 TMC_TX，实际 TMCUART",
+          "R24.1 期望 TMC_TX，实际 TMCUART"
+        ]
+      }
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-123930",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 164 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 164,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-131135",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 156 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 156,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "AI_闭环步进驱动板_58pha76-20261207-182723",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=2",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=2"
+      ],
+      "classId": "netlist-mismatch/pin-unconnected",
+      "classLabel": "自述网表不一致 2 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "引脚在 PCB 网表里没有网：R3.2(想接 ENC_A); U4.12(想接 ENC_A)",
+      "supersede": {
+        "design": "AI_闭环步进驱动板_58pha76",
+        "totalBuilds": 62,
+        "laterBuilds": 15,
+        "laterOkBuilds": 15,
+        "superseded": true,
+        "newestLaterOk": "AI_闭环步进驱动板_58pha76-20261207-235232"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （17 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "R3.2 期望网络 ENC_A，实际未连接",
+          "U4.12 期望网络 ENC_A，实际未连接",
+          "电气：1 个信号网络只连了 1 个点（半截网络）: ENC_A(U3.6)"
+        ]
+      }
+    },
+    {
+      "dir": "Crystal_RTC_Clock-20261126-051342",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 11 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 11,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "Crystal_RTC_Clock-20261126-085027",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 78 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 78,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 2,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic-20261126-134738",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 5,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "errors=2, routeState=TIMEOUT, drcPassed=false, exportsOk=0/6, artifacts=0",
+      "indepWhy": null,
+      "indepGates": null,
+      "failingTerms": [
+        "errors=2",
+        "routeState=TIMEOUT",
+        "drcPassed=false",
+        "exportsOk=0/6",
+        "artifacts=0"
+      ],
+      "classId": "evidence-misaligned",
+      "classLabel": "产物来自更早一轮：最后一轮在导出前中止，_run.json 被覆盖成 ok=false",
+      "classDetail": "最后一轮 exportsOk=0/artifacts=0，但 _run-1-smart-fit.json 是 6/6 导出、6 产物；落盘的产物属于那一轮",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic",
+        "totalBuilds": 3,
+        "laterBuilds": 2,
+        "laterOkBuilds": 0,
+        "superseded": false,
+        "newestLaterOk": null
+      },
+      "secondOpinion": {
+        "kind": "pass",
+        "exit": 0,
+        "summary": "结果: 全部通过 （19 通过 / 0 失败 / 0 备注）",
+        "fails": []
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic-20261126-140310",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 47 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 47,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V2-20261126-152721",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 131 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 131,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTL 有 178 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 178,
+            "example": [
+              [
+                13.775,
+                -3.287
+              ],
+              [
+                13.775,
+                -4.587
+              ],
+              [
+                13.775,
+                -3.937
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GBL 有 1 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 1,
+            "example": [
+              [
+                11.626,
+                -3.759
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTS 有 291 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 291,
+            "example": [
+              [
+                13.775,
+                -3.287
+              ],
+              [
+                13.775,
+                -4.587
+              ],
+              [
+                13.775,
+                -3.937
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTP 有 170 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 170,
+            "example": [
+              [
+                13.476,
+                -3.487
+              ],
+              [
+                13.476,
+                -3.087
+              ],
+              [
+                14.075,
+                -3.087
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "antenna.keepout.copper",
+          "level": "blocker",
+          "msg": "天线净空带内有 19 个铜图元（走线/铺铜/焊盘）：天线被铜遮挡，实测效率会掉",
+          "evidence": {
+            "boxMm": {
+              "x0": 0,
+              "x1": 25.4,
+              "y0": -93.98,
+              "y1": -87.884
+            },
+            "hits": 19,
+            "examples": [
+              {
+                "layer": "GTL",
+                "from": [
+                  12.799,
+                  -89.238
+                ],
+                "to": [
+                  12.799,
+                  -90.637
+                ]
+              },
+              {
+                "layer": "GTL",
+                "from": [
+                  15.601,
+                  -90.637
+                ],
+                "to": [
+                  15.601,
+                  -89.238
+                ]
+              },
+              {
+                "layer": "GTL",
+                "from": [
+                  14.201,
+                  -90.637
+                ],
+                "to": [
+                  14.201,
+                  -89.238
+                ]
+              },
+              {
+                "layer": "GTL",
+                "flash": [
+                  21.45,
+                  -93.147
+                ]
+              },
+              {
+                "layer": "GTL",
+                "flash": [
+                  21.45,
+                  -91.877
+                ]
+              },
+              {
+                "layer": "GTL",
+                "flash": [
+                  21.45,
+                  -90.607
+                ]
+              }
+            ],
+            "layers": [
+              {
+                "layer": "GTL",
+                "copper": true,
+                "segHits": 3,
+                "segs": 362,
+                "flashHits": 16,
+                "flash": 162
+              },
+              {
+                "layer": "GBL",
+                "copper": true,
+                "segHits": 0,
+                "segs": 0,
+                "flashHits": 0,
+                "flash": 11
+              },
+              {
+                "layer": "GTO",
+                "copper": false,
+                "segHits": 0,
+                "segs": 909,
+                "flashHits": 0,
+                "flash": 0
+              },
+              {
+                "layer": "GBO",
+                "copper": false,
+                "segHits": 0,
+                "segs": 0,
+                "flashHits": 0,
+                "flash": 0
+              }
+            ]
+          },
+          "fix": "天线净空带里有铜（走线/铺铜/焊盘）。改布局把该区域清空，或用 keepout 禁止铺铜进入。"
+        },
+        {
+          "id": "drill.outside",
+          "level": "blocker",
+          "msg": "2 个孔落在板框外（槽按两个端点判）",
+          "evidence": {
+            "example": [
+              [
+                11.626,
+                -3.759
+              ],
+              [
+                11.626,
+                -3.759
+              ]
+            ]
+          },
+          "fix": "孔落到板框外。查布局与过孔位置：node scripts/audit-placement.mjs；槽按两个端点都要在框内判。"
+        },
+        {
+          "id": "pnp.outside",
+          "level": "blocker",
+          "msg": "1 个器件中心在板框外（贴不上/板子装不下）",
+          "evidence": {
+            "parts": [
+              {
+                "des": "U4",
+                "at": [
+                  12.7,
+                  -4.572
+                ]
+              }
+            ],
+            "board": {
+              "minX": -1.37,
+              "maxX": 24.919,
+              "minY": -195.969,
+              "maxY": -5.872,
+              "w": 26.289,
+              "h": 190.097,
+              "src": "GKO"
+            }
+          },
+          "fix": "器件中心在板框外，贴不上。改布局：node scripts/audit-placement.mjs；或先缩布局再缩板框（不能反过来）。"
+        }
+      ],
+      "fabWarnings": 5,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V2-20261126-154422",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 Gerber.zip",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 BOM.xlsx",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 PnP.csv",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 Netlist.json",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺必需文件 Board.pdf",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "file.missing",
+          "level": "blocker",
+          "msg": "缺 TestPoints.csv / TestPoints.xlsx（测试点报告）",
+          "fix": "流水线没产出该文件。查 out/<run>/ 与 run-all.ps1 的导出段；TestPoints 允许 csv 或 xlsx，两种都没有才算缺。"
+        },
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 105 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 105,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 0,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V3-20261126-162010",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 62 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 62,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTL 有 6 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 6,
+            "example": [
+              [
+                25.26,
+                -96.957
+              ],
+              [
+                25.26,
+                -95.687
+              ],
+              [
+                25.26,
+                -94.417
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTS 有 6 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 6,
+            "example": [
+              [
+                25.26,
+                -96.957
+              ],
+              [
+                25.26,
+                -95.687
+              ],
+              [
+                25.26,
+                -94.417
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTP 有 6 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 6,
+            "example": [
+              [
+                25.26,
+                -96.957
+              ],
+              [
+                25.26,
+                -95.687
+              ],
+              [
+                25.26,
+                -94.417
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "antenna.keepout.copper",
+          "level": "blocker",
+          "msg": "天线净空带内有 19 个铜图元（走线/铺铜/焊盘）：天线被铜遮挡，实测效率会掉",
+          "evidence": {
+            "boxMm": {
+              "x0": 0,
+              "x1": 33.02,
+              "y0": -93.98,
+              "y1": -87.884
+            },
+            "hits": 19,
+            "examples": [
+              {
+                "layer": "GTL",
+                "from": [
+                  19.411,
+                  -90.637
+                ],
+                "to": [
+                  19.411,
+                  -89.238
+                ]
+              },
+              {
+                "layer": "GTL",
+                "from": [
+                  16.609,
+                  -89.238
+                ],
+                "to": [
+                  16.609,
+                  -90.637
+                ]
+              },
+              {
+                "layer": "GTL",
+                "from": [
+                  18.011,
+                  -89.238
+                ],
+                "to": [
+                  18.011,
+                  -90.637
+                ]
+              },
+              {
+                "layer": "GTL",
+                "flash": [
+                  25.26,
+                  -93.147
+                ]
+              },
+              {
+                "layer": "GTL",
+                "flash": [
+                  25.26,
+                  -91.877
+                ]
+              },
+              {
+                "layer": "GTL",
+                "flash": [
+                  25.26,
+                  -90.607
+                ]
+              }
+            ],
+            "layers": [
+              {
+                "layer": "GTL",
+                "copper": true,
+                "segHits": 3,
+                "segs": 4092,
+                "flashHits": 16,
+                "flash": 234
+              },
+              {
+                "layer": "GBL",
+                "copper": true,
+                "segHits": 0,
+                "segs": 1673,
+                "flashHits": 0,
+                "flash": 83
+              },
+              {
+                "layer": "GTO",
+                "copper": false,
+                "segHits": 0,
+                "segs": 909,
+                "flashHits": 0,
+                "flash": 0
+              },
+              {
+                "layer": "GBO",
+                "copper": false,
+                "segHits": 0,
+                "segs": 0,
+                "flashHits": 0,
+                "flash": 0
+              }
+            ]
+          },
+          "fix": "天线净空带里有铜（走线/铺铜/焊盘）。改布局把该区域清空，或用 keepout 禁止铺铜进入。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V3-20261126-163653",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 33 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 33,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V3-20261126-171654",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 33 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 33,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V3-20261126-175901",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 33 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 33,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V4-20261126-185013",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 5 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 5,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V4-20261126-192608",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 7 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 7,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261126-193938",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 20 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 20,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261126-195631",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 20 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 20,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261126-201359",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 26 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 26,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261126-203952",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 26 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 26,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261126-210140",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 5 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 5,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261126-211421",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 5 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 5,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261126-214236",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 2 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 2,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261127-115941",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 7 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 7,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261129-160703",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 7 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 7,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261129-161853",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 7 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 7,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261129-230016",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 2 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 2,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261130-093155",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 7 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 7,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261130-161630",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 5 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 5,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261130-175129",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 3 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 3,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261130-190119",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 2,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=1",
+      "indepWhy": "未能跑完（崩溃），不是「板子不行」",
+      "indepGates": {
+        "pipelineSelfOk": null,
+        "verifyArtifacts": null,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=1"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 1 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic_V5",
+        "totalBuilds": 71,
+        "laterBuilds": 40,
+        "laterOkBuilds": 31,
+        "superseded": true,
+        "newestLaterOk": "ESP32S3_Wireless_Mic_V5-20261201-172814"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 1 项失败 （18 通过 / 1 失败 / 0 备注）",
+        "fails": [
+          "R2.2 期望 EN，实际 BOOT"
+        ]
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261130-225413",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 5 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 5,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261130-231823",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 5 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 5,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261130-234549",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 5 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 5,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261201-000921",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": null,
+      "indepGates": null,
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic_V5",
+        "totalBuilds": 71,
+        "laterBuilds": 26,
+        "laterOkBuilds": 21,
+        "superseded": true,
+        "newestLaterOk": "ESP32S3_Wireless_Mic_V5-20261201-172814"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "U1.27 期望 BOOT，实际 3V3",
+          "SW4.1 期望 BOOT，实际 3V3",
+          "R3.2 期望 BOOT，实际 3V3"
+        ]
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261201-083533",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic_V5",
+        "totalBuilds": 71,
+        "laterBuilds": 25,
+        "laterOkBuilds": 21,
+        "superseded": true,
+        "newestLaterOk": "ESP32S3_Wireless_Mic_V5-20261201-172814"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "U1.27 期望 BOOT，实际 3V3",
+          "SW4.1 期望 BOOT，实际 3V3",
+          "R3.2 期望 BOOT，实际 3V3"
+        ]
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261201-085220",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": null,
+      "indepGates": null,
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic_V5",
+        "totalBuilds": 71,
+        "laterBuilds": 24,
+        "laterOkBuilds": 21,
+        "superseded": true,
+        "newestLaterOk": "ESP32S3_Wireless_Mic_V5-20261201-172814"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "U1.27 期望 BOOT，实际 3V3",
+          "SW4.1 期望 BOOT，实际 3V3",
+          "R3.2 期望 BOOT，实际 3V3"
+        ]
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261201-101418",
+      "bucket": "falseNegative",
+      "dirExists": true,
+      "fabExit": 0,
+      "fabVerdict": "PASS",
+      "fabBlockers": [],
+      "fabWarnings": 4,
+      "censusFabExit": 0,
+      "spawnError": null,
+      "note": null,
+      "selfReason": "netlist.mismatches=3",
+      "indepWhy": "测过且不通过：流水线自述、产物校验",
+      "indepGates": {
+        "pipelineSelfOk": false,
+        "verifyArtifacts": false,
+        "drcIndependent": null,
+        "drcIndependentNote": null,
+        "fabcheck": null,
+        "artifactsFormat": null,
+        "deliverableDocs": null
+      },
+      "failingTerms": [
+        "netlist.mismatches=3"
+      ],
+      "classId": "netlist-mismatch/unattributed",
+      "classLabel": "自述网表不一致 3 处（fabcheck 不查连通性，故它仍判可下单）",
+      "classDetail": "网表不一致（缺 netlistFinal 明细，无法再细分）",
+      "supersede": {
+        "design": "ESP32S3_Wireless_Mic_V5",
+        "totalBuilds": 71,
+        "laterBuilds": 21,
+        "laterOkBuilds": 19,
+        "superseded": true,
+        "newestLaterOk": "ESP32S3_Wireless_Mic_V5-20261201-172814"
+      },
+      "secondOpinion": {
+        "kind": "fail",
+        "exit": 1,
+        "summary": "结果: 3 项失败 （18 通过 / 3 失败 / 0 备注）",
+        "fails": [
+          "U1.27 期望 BOOT，实际 3V3",
+          "SW4.1 期望 BOOT，实际 3V3",
+          "R3.2 期望 BOOT，实际 3V3"
+        ]
+      }
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261201-103140",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 6 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 6,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V5-20261201-151421",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 7 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 7,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V6a-20261127-200547",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 32 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 32,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTL 有 10 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 10,
+            "example": [
+              [
+                65.506,
+                -26.565
+              ],
+              [
+                63.506,
+                -26.565
+              ],
+              [
+                70.172,
+                -26.565
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTS 有 10 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 10,
+            "example": [
+              [
+                65.506,
+                -26.565
+              ],
+              [
+                63.506,
+                -26.565
+              ],
+              [
+                70.172,
+                -26.565
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "gerber.coord.outside",
+          "level": "blocker",
+          "msg": "GTP 有 125 个图元落在板框外（板子做不出来/会被裁掉）",
+          "evidence": {
+            "count": 125,
+            "example": [
+              [
+                62.801,
+                -27.205
+              ],
+              [
+                62.801,
+                -25.925
+              ],
+              [
+                62.851,
+                -25.875
+              ]
+            ]
+          },
+          "fix": "图元/焊盘落到板框外，会被裁掉。查布局是否在板框内：node scripts/audit-placement.mjs，或缩短板框前先缩布局。"
+        },
+        {
+          "id": "pnp.outside",
+          "level": "blocker",
+          "msg": "5 个器件中心在板框外（贴不上/板子装不下）",
+          "evidence": {
+            "parts": [
+              {
+                "des": "C11",
+                "at": [
+                  64.506,
+                  -26.565
+                ]
+              },
+              {
+                "des": "R6",
+                "at": [
+                  69.419,
+                  -26.565
+                ]
+              },
+              {
+                "des": "R12",
+                "at": [
+                  42.357,
+                  -9.802
+                ]
+              },
+              {
+                "des": "R13",
+                "at": [
+                  51.661,
+                  -9.802
+                ]
+              },
+              {
+                "des": "R14",
+                "at": [
+                  59.795,
+                  -9.802
+                ]
+              }
+            ],
+            "board": {
+              "minX": 0,
+              "maxX": 41.275,
+              "minY": -93.98,
+              "maxY": 0,
+              "w": 41.275,
+              "h": 93.98,
+              "src": "GKO"
+            }
+          },
+          "fix": "器件中心在板框外，贴不上。改布局：node scripts/audit-placement.mjs；或先缩布局再缩板框（不能反过来）。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "ESP32S3_Wireless_Mic_V6a_V4-20261127-202201",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 3 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 3,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 4,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "REAL_143856",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 30 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 30,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "USBC_Power_ESD-20261126-053328",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 1 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 1,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    },
+    {
+      "dir": "USBC_Power_ESD-20261126-090912",
+      "bucket": "trueNegative",
+      "dirExists": true,
+      "fabExit": 1,
+      "fabVerdict": "FAIL",
+      "fabBlockers": [
+        {
+          "id": "drc.leaves.open",
+          "level": "blocker",
+          "msg": "流水线自述的 DRC 还有 4 条叶子未消 —— 产物即使格式完好也不能下单（电气层面的硬事实）",
+          "evidence": {
+            "drcLeafCount": 4,
+            "drcPassed": false
+          },
+          "fix": "流水线自述仍有未消的 DRC 叶子。跑 node scripts/verify-drc.js 拿独立复核，再按 items 里的 refs/pads 定位到具体器件。"
+        }
+      ],
+      "fabWarnings": 3,
+      "censusFabExit": 1,
+      "spawnError": null,
+      "note": null
+    }
+  ],
+  "limited": null,
+  "truncated": false,
+  "notes": [],
+  "exitCode": 1
+}

@@ -1,0 +1,164 @@
+feat(metric): 全库可打样率 195/276 = 70.7% —— 目标标准 #2 第一次有全库读数
+
+## 为什么这一版存在
+
+目标第 2 条写着「交付可打样：pcb_fabcheck 退出码为 0（这是唯一权威，不看 _run.json.ok）」。
+但在本轮之前，**没有任何闸门把这条钉在全库上**：
+
+- 单板构建只知道这一块板行不行
+- §9.25~9.30 各闸门各自盯一个具体缺陷
+- 没有人回答「**现在全库是多少**」
+
+没有这个数字，所有优化的价值都无法判断方向。
+§9.29 那个「净距参数修准了但叶子 6→6」就是例子 —— 局部正确，全库影响未知。
+
+## 实测（settle_s=180，measured_at=2026-12-08T08:02:18+08:00，分母 276）
+
+```
+all             n=276  fab_ok=195  fab_blocked=81  fab_error=0
+self_ok_true    n=170  fab_ok=170  fab_blocked=0
+self_ok_false   n=106  fab_ok=25   fab_blocked=81
+blocked_but_self_ok = []          ← 危险方向分歧 0 例
+```
+
+| 项 | 数 | 比例 |
+|---|---|---|
+| **可下单（fabcheck exit 0）** | **195** | **70.7%** |
+| 阻断 | 81 | 29.3% |
+| 测量错误 | 0 | 0.0% |
+
+阻断类型（一个产物可命中多条，分母 276）：
+
+| id | 数 | 比例 |
+|---|---|---|
+| **drc.leaves.open** | **80** | **29.0%** ← 绝对主因 |
+| gerber.coord.outside | 38 | 13.8% |
+| file.missing | 24 | 8.7% |
+| pnp.outside | 8 | 2.9% |
+| drill.outside | 6 | 2.2% |
+| netlist.parse | 4 | 1.4% |
+| antenna.keepout.copper | 3 | 1.1% |
+| gerber.copper.thin | 2 | 1.2% |
+
+## 自我判断 vs 权威判据的方向
+
+| 分组 | n | 可下单 | 比例 |
+|---|---|---|---|
+| `_run.ok=true` | 170 | **170** | **100.0%**（健康方向） |
+| `_run.ok=false` | 106 | **25** | **23.6%**（自我判断偏悲观） |
+| **_run.ok=true 但被阻断** | **0** | — | **危险方向分歧为零** |
+
+**两个方向不对称：**
+
+- 悲观方向（自述失败但实际可下单，25 例）可接受 —— 只是保守，不会让人把不能做的板子拿去做。
+- 危险方向（自述通过但实际阻断）**一例都没有** —— 这是唯一不可接受的方向。
+
+所以「`_run.json.ok` 不是权威」的准确含义不是「它总是错的」，
+而是「**它在危险方向上已经 0 例错，但那是一次测量，不是保证**」——
+因此判据必须锚在 fabcheck 退出码上。
+
+## 与发布证据的差异（如实记录，且未覆盖它）
+
+```
+发布证据 out/_probe/fab-census.json  (2026-12-07T18:50:05+08:00): 174/237 = 73.4%
+本次测量 out/fab-census.last.json    (2026-12-08T08:02:18+08:00): 195/276 = 70.7%
+```
+
+分母从 237 变成 276（语料在增长），所以比例下降**不代表退化**。
+`73.4% → 70.7%` 单看像退化，带上分母才看得出是分母变大。
+
+**本轮没有 `census publish`**：本轮零修复，把「语料变多」记成一次「发布」
+会污染追溯链。发布证据仍是 174/237。
+
+## 第 91 道闸门 `test/fab-ok-rate.mjs`
+
+| # | 判据 |
+|---|---|
+| ① | census 报告有 all.n（不是空集合） |
+| ② | fab_ok + fab_blocked + fab_error == n（三类穷尽） |
+| ③ | **blocked_but_self_ok 必须为 0**（危险方向） |
+| ④ | 报出可打样率的分母 / 比例 / settle 窗口 / ISO 8601 时刻 |
+| ⑤ | 报告陈旧检查：measured_at 超 24 小时 ⇒ 警告（不判红） |
+
+判据⑤ 刻意不判红：语料没变时旧读数仍成立，但必须让人看见它有多旧。
+
+反向证明 6 处注入全部按预期，含 ⑥ `n=0` ⇒ **exit 2**（无样本不是 100%）。
+
+## 下一轮方向（由这个数字直接给出）
+
+`drc.leaves.open` **80 条 = 29.0%**，是第二名的 2.1 倍，比其余 6 类加起来（47）还多。
+
+而 §9.30 已证明：`Mic_V3` 那条链的 4 条叶子**结构性无解**（legB=0.53），
+§9.28 又证明 186 条 DRC 违规里 50.0% 是真短路。
+
+⇒ 下一个有杠杆的动作不是「再修一条叶子」，而是让「结构性无解」这类
+**不再以阻断形式出现**：它们该被明确标记成「需要人工/布局改动」，
+不计入「流水线还能自己修好」的乐观路径 —— 否则每轮都在对同一批无解项重试，
+而 `drc.leaves.open` 的 80 条永远不会动。
+
+## 一个被自己证伪的假设（差点写进文档）
+
+本轮开头想验证「布线器从不换层避障」。EDA 探针给出：
+
+```
+Mic_V3: 走线 536 条，L1 437 / L2 99，过孔 93
+        按网络：1|5V 54 条（5V 全在 L1），2|3V3 14，2|GND 13，2|EN 8
+        冲突区 17 条走线全在 L1，0 个过孔
+```
+
+看起来像实锤。但全库层分布立刻推翻：
+
+```
+分母 378 条去重违规点（100% 带 layer 字段）
+  layer=[1]    259 = 68.5%
+  layer=[1,12]  65 = 17.2%
+  layer=[12]    29 =  7.7%
+  layer=[2,12]  18 =  4.8%
+  layer=[2]      7 =  1.9%
+含 L2 违规的产物 4 / 62
+```
+
+违规分布在 5 种层签名上，L2 也有 7 条。「布线器从不换层」**是错的**。
+Mic_V3 的 5V 恰好全在 L1 是**这一块板**的事实，不是布线器的性质。
+
+**一个样本的模式不等于规则。**
+
+## 验证
+
+```
+node cli/pcb.mjs census --settle 180   # 写 out/fab-census.last.json
+node test/fab-ok-rate.mjs              PASS；195/276 = 70.7%
+python out/_probe/prove-fok.py         6 处注入全抓
+node out/_probe/r35-layer-dist.mjs     违规的层分布（换层假设被证伪）
+node out/_probe/r35-file-missing.mjs   file.missing 的真缺文件（3 个缺 Gerber.zip）
+node out/_probe/r35-coord-outside.mjs  gerber.coord.outside 全在 GTL（铜层，真阻断）
+node test/numbers-consistency          16 项全 PASS
+node test/{structural-infeasibility,need-halfwidth,short-circuit-severity,
+     drill-semantics,artifact-normalize-order,polygon-vertex-parse,
+     leaf-type-breakdown,obstacle-geometry-honesty,void-blocked-router,
+     drc-leaf-variance,coppervoids-built,orphan-artifacts,
+     antenna-overhang-consistency,absolute-coord-board-size,
+     npth-void-generalization,negative-coverage,enclosure-verify-selftest,
+     zero-sample-behaviour,syntax-gate,doc-refs,doc-links,eda-lock-gate}
+                                       24 道全 PASS
+node scripts/run-gates.mjs --list      清单 90 → 91
+```
+
+新增 EDA 探针：`scripts/_probe-net-graph.js`（取全网络连通图）、
+`scripts/_probe-layers.js`（层使用与过孔分布）。
+文档：`docs/ENCLOSURE.md` 新增 **§9.31**。
+
+## 边界
+
+- **纯测量，零修复**。本轮没有改 `pipeline3.js`，可打样率没有移动。
+- 读数是 `census --settle 180` 的**一次测量**，不是保证。语料会变。
+- **未 `census publish`**，发布证据仍是 174/237（2026-12-07T18:50:05+08:00）。
+- 我一度把 MEASUREMENTS 的 census 行改成 195/276，被 `numbers-consistency`
+  正确判红（它与发布证据不符），已 `git checkout` 撤销。
+  **旧不等于错** —— 发布证据的 as-of 是它语义的一部分。
+- `file.missing` 的 24 条里只扫到 3 个真缺 `Gerber.zip`，
+  与 census 的 24 有分歧，**未查明**（可能 census 的口径包含更多文件类型）。
+- `gerber.coord.outside` 38 条中我逐个验到 9 个，全部在 GTL（顶层铜）——
+  是真阻断；其余 29 个**未逐个验证**。
+- 「布线器从不换层」假设已证伪，但「L2 为何没被用于避开这 4 条」**仍未解释**。
+- 未纳入本次提交（别的会话在改）：无。

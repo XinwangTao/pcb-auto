@@ -1,0 +1,99 @@
+feat(antenna): 补上 esp32-usbc 两个变体的天线禁区，并把「禁区会漂移」钉成闸门
+
+## 一 · 覆盖矩阵清空了那个「看起来还行」的格子
+
+上一版量出 19 个带天线模组的设计里 **2 个「有摆放、没禁区」**（`esp32-usbc` /
+`esp32-usbc-esd`）—— 天线位置对，但天线正前方没人在管。本版把它们补上。
+
+**先纠正我上一轮的一个错误认知**：我说过 `esp32-usbc-esd` "从未构建"。错的。
+`out/AI_ESP32_C3_最小系统_15pl29e-20261206-141003` 的 `_design.snapshot.json`
+的 `name` 就是 `AI_ESP32_C3_最小系统_15pl29e`，与 `designs/esp32-usbc-esd.json`
+的 `name` 和板框（1750×1375）都一致 —— 它**有真实产物**。
+
+覆盖矩阵变化（分母 = `designs/` 下 65 个 JSON 里带天线模组的 19 个）：
+
+| `_placement` | `_antennaKeepout` | 之前 | 现在 |
+|---|---|---|---|
+| ✓ | ✓ | 8 | **9** |
+| ✓ | ✗ | 2 | **0** |
+| ✗ | ✓ | 0 | 0 |
+| ✗ | ✗ | 9 | 9 |
+
+## 二 · 禁区几何怎么算出来的（每一环都可复核）
+
+上一版验证过「y0 能推导（8/8）、x 不能（3/8）」。本版**补验了 y1** ——
+而 y1 才是决定「禁区会不会压住焊盘」的那条边：
+
+| 维度 | 公式 | 在 8 个手工配置上复现 |
+|---|---|---|
+| `y1` | `cy ∓ back` | **8 / 8** |
+| `y0` | 板边 | **8 / 8** |
+| `x` | `cx ± halfW`（窄版） | 3 / 8 |
+
+窄版 x 公式被 `mic-esp32s3-v4/v5/v6a` 三个配置**逐位**证实（那三个禁区正好 748×10 mil，
+且实测 `padsInBox = 0`）。所以两个新禁区用窄版：
+
+| 设计 | rot | 禁区 | 高 |
+|---|---|---|---|
+| `esp32-usbc` | 180 | `[994, -1375, 1702, -1151]` | 224 mil |
+| `esp32-usbc-esd` | 0 | `[51, -224, 759, 0]` | 224 mil |
+
+**离线碰撞预测**（`out/_probe/check-unknown-parts.mjs`）：用真实产物 PnP 逐器件判，
+±40 mil 邻域内**一个器件都没有**；封装未知的 H1/SW1/U2/USB1 也逐个查了坐标。
+
+`why` 字段里**明确写了「本条由公式推导，未经 A/B 实测」** —— 现有 8 个手工配置有
+「240 mil 版 DRC 叶子 62 vs 10 mil 版 33」这类实证，我这两个没有。不能伪装成人工调过。
+
+## 三 · 新闸门：禁区几何必须与摆放一致
+
+`_placement` 与 `_antennaKeepout` 是**各存一份**的配置。改了一个忘了改另一个，
+禁区就飘到错位置 —— 而**不会报错**：它照样建成 region、照样 `built: true`。
+这是仓库反复记的那类病：「做了但做错，且不报错」。
+
+`test/antenna-keepout-geometry.mjs` 四判据，全部由 `_placement` + 模组几何推出（无需产物）：
+
+1. `y1 = cy ∓ back`（容差 2 mil）—— 写小了压住模组自己焊盘（NO_WIRES 封死出线，DRC 反而更多）；写大了在焊盘区留无铜带
+2. `y0 =` 该侧板边 —— 禁区必须延伸到板边，否则天线悬出段前面的板边仍可铺铜
+3. `x` 中心与模组对齐（**宽度不判**：现有 748 / 1000 / 1300 / 720 四种都成立）
+4. `allowDesignators` 必须含模组位号 —— 否则流水线把模组自己判成侵入者，构建必失败
+
+反向证明（4 处漂移注入，全部抓到）：模组挪 40 mil / 禁区 y1 推进焊盘区 50 mil /
+禁区 x 平移 30 mil / `allowDesignators` 删空。
+
+## 四 · 闸门自己错了两次
+
+写这道闸门时，它对着**正确**的设计报了 2 条 FAIL。
+
+**错误一：符号反了。** 我写的是
+`wantY0 = rot===180 ? -H : 0; wantY1 = rot===180 ? P.y-back : P.y+back`。
+rot=0 时得到 `y0=0, y1=-224` —— y0 > y1，矩形上下颠倒。改成
+`y0 = min(板边, 焊盘边界)`、`y1 = max(...)`，符号错就不可能再出现。
+
+**错误二：打印了一个假计数。** 汇总行是
+`` `${checked.length + (fails ? 0 : 0)} 个被逐条核过` ``，而 `checked` **从未被 push 过** ——
+于是它永远打印「**0 个**被逐条核过」，而实际核了 9 个。
+一个自己算错的计数比不打印更糟：它看着像个完整的读数。现在 `checked.push(design)`，
+并加了一条守卫：`checked.length === 0 && !skipped.length` → **退 2**（一个都没核 = 没测成）。
+
+## 验证
+
+```
+node test/antenna-keepout-geometry.mjs        PASS  9 个设计逐条核过（分母 65 个 JSON）
+python out/_probe/prove-keepout-geometry.py   4 处漂移全部抓到，恢复后 PASS
+node out/_probe/validate-keepout-y1.mjs       y1 8/8、y0 8/8、x 3/8
+node test/antenna-coverage.mjs                PASS  矩阵 9/0/0/9
+node test/syntax-gate.mjs                     PASS  775 个有可检语法的文件
+node scripts/run-gates.mjs --list             清单 56 → 57
+node test/numbers-consistency.mjs             PASS（分母 237，闸门数已同步 57）
+```
+
+同时复核我这几轮加的 8 道闸门全部 exit 0。
+
+## 边界（说清哪些是推导、哪些是实测）
+
+- 两个新禁区是**推导**，不是 A/B 实测。首次构建后必须核对 `antennaKeepout` 遥测的
+  `intruders` / `padsInBox` / `overhangMil` 三项全 0，再据实收紧或放宽。
+  这条已写进两个设计的 `why` 字段。
+- 本轮 `.pipeline.lock` 全程被另一会话占用（22:35 起 `d14b-stepper-closed-loop`），
+  `scripts/pipeline3.js`（`M`）/ `run-all.ps1`（`M`）未提交。**没跑 EDA**，全部离线可验。
+- `doc-refs` / `doc-anchors` 仍红，成因同上轮。没有重锚。

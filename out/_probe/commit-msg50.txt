@@ -1,0 +1,183 @@
+fix(run-all): 失败分支也留下 artifactsFormat=null；目标三项关闭核查
+
+## 目标「已知待修」三项的结论（最后一轮）
+
+### ① Slot Region to Track（目标称「头号阻断」）：**实测确认未关闭**
+
+§9.33 只能报「新语料 0 条，但**证据弱**」（新语料只有 1 个产物）。
+本轮重跑 designs/mic-esp32s3-v4.json 两次，得到两个新语料产物：
+
+```
+Mic_V4-20261208-094323   ok=false  leaf=6
+  byType: Track to Track 1 / SMD Pad to Track 1 / Track to Via 2 / Slot Region to Track 2
+Mic_V4-20261208-104825   ok=false  leaf=3
+  byType: SMD Pad to Track 1 / Slot Region to Track 2
+```
+
+**Slot Region to Track 两次都是 2 条。** 与目标原文「leaf 2/4」吻合。
+
+⇒ §9.33 的「证据弱」警告是对的。它阻止了我把「未复现」当成「已修复」。
+分母不足时的正确结论是「**未复现**」，不是「已修复」，也不是「已失败」。
+
+### ② doc-refs 27 处锚点失效：**已关闭**
+
+```
+node test/doc-refs.mjs    PASS（exit 0）  分母 222 处引用（63 处核对了内容锚点）
+node test/doc-links.mjs   PASS（exit 0）  分母 306 个本地链接
+```
+
+### ③ 外壳安装孔「螺柱 4 个 / 钻孔 0 个」：**判据已绿，但这个问法是错的**
+
+```
+mounting-holes.test        PASS  分母 117 项
+enclosure-verify-selftest  PASS  70 条 ★ 反例 / 103 条断言
+```
+
+但实测：out/ 里 **28 个带外壳目录的产物，0 个有 .drl 钻孔文件**。
+
+查清后发现是**问法错了**，不是缺陷：
+
+| 外壳目录里的文件 | 覆盖 |
+|---|---|
+| enclosure.step | 28 / 28 |
+| enclosure.3mf | 28 / 28 |
+| enclosure.png | 28 / 28 |
+| .stl | 0 / 28 |
+
+**外壳是 3D 打印件，不是 PCB。** PCB 的孔由 Gerber 的 Drill_*.DRL 描述；
+3D 打印件的孔由 STEP/3MF 的**实体几何**描述 —— 本来就没有 .drl。
+
+⇒ 取「螺柱 N 个 / 钻孔 M 个」时，钻孔数必须从板子的 NPTH/PTH
+或外壳的 STEP 实体里数，不能拿「产物根目录有没有 .drl」当分母。
+**这是「分母选错」，不是缺陷。**
+
+## 本轮修掉的缺陷：失败分支也只留下 artifactsFormat=null
+
+§9.35 修了**成功分支**读到 $null（Crystal_RTC_Clock，exit 2）。
+本轮 Mic_V4（ok=false，走**失败分支**）暴露了第二层：
+
+```
+Mic_V4-094323: "gates": {"pipelineSelfOk":false,"verifyArtifacts":false,
+                         "drcIndependent":null,"fabcheck":null,
+                         "artifactsFormat":null,"deliverableDocs":null}
+```
+
+而失败分支**明明跑了** fix-artifacts（L1347-1360，读了退出码、设了 $script:LastFmtBad）。
+根因：$bestFmtBad 只在**成功路径**（L1582/L1706）被赋值，
+失败分支 continue 之后它保持 L1061 的 $null。
+
+**null 的三态语义是「没测到」，而这里确实测了。**
+「测了但不过」和「没测」是两件事，不能共用 null。
+
+修法：失败分支 continue 之前把结果转给 $bestFmtBad。
+
+### 实测验证（同一设计，修复前后）
+
+| 产物 | artifactsFormat | 语义 |
+|---|---|---|
+| Mic_V4-094323（修复前） | **null** | **没测到** |
+| Mic_V4-104825（修复后） | **false** | **测了，不过** |
+
+终判原因也从「产物格式有硬伤或**未检查**」变成「产物格式」（已测），
+退出码 2→1（没能测量 → 测过且不通过）。
+
+**从「没测到」变成「测了不过」是真相，不是退步。**
+
+## 本轮升级：叶子类型声明式基线（第 92 道闸门）
+
+§9.33 的 leaf-type-regression 有个致命弱点：**注册时不带 --type，所以只报告、不判定**。
+一个只打印数字、不设判据的闸门，等于没有闸门。
+
+升级为 docs/LEAF-TYPES-BASELINE.json 驱动：
+
+| 分类 | 语义 | 违反时 |
+|---|---|---|
+| mustBeZero（2 个） | 当前代码下必须为 0 | **红** |
+| knownOpen（4 个） | 已知未修，必须带 why + trackedIn | 只报告 |
+
+knownOpen 的 4 个（全部实测在新语料复现）：
+
+| 类型 | 新语料条数 |
+|---|---|
+| Clearance Error \| Slot Region to Track | **2**（目标第一条） |
+| Clearance Error \| Track to Via | **2** |
+| Clearance Error \| Track to Track | **1** |
+| Clearance Error \| SMD Pad to Track | **7** |
+
+四条防退化的守卫：
+
+| # | 守卫 |
+|---|---|
+| ⑤a | mustBeZero **不许为空**（否则是空集 + 通过） |
+| ⑤b | knownOpen 每项**必须带 why 与 trackedIn**（不许当万能挡箭牌） |
+| ⑤c | mustBeZero 的类型在新语料出现 ⇒ 红 |
+| ⑤d | **新语料里出现的所有类型必须已被分类**（不许「没列进去就当没看见」） |
+
+反向证明 6 处注入全部按预期。
+
+## 布线器抖动：一个必须写下来的观察
+
+同一设计两次构建的叶子构成不同：
+
+```
+-094323: 6 条 4 类（Track to Track 1 / SMD Pad 1 / Track to Via 2 / Slot Region 2）
+-104825: 3 条 2 类（SMD Pad 1 / Slot Region 2）
+```
+
+Track to Track 与 Track to Via 这次没出现 —— **但那是抖动，不是修复**。
+所以基线里**保留**这两个 knownOpen 项，并在 why 里注明「这次未复现」。
+
+**「某类型这次没出现」不许读成已修。** 判定是否已修必须看多次构建的并集，
+而不是一次投影。
+
+## 本轮登记的已知失效（不判红）
+
+absolute-coord-board-size 抓到 Mic_V4 的绝对坐标失效：
+
+```
+Mic_V3  1300×3700 → 1625×3700   ⚠ 已登记
+Mic_V4  1300×3700 → 1625×3700   ✗ 未登记  ← 本轮新出现
+```
+
+healPlans.tried = ["1300 x 3700","1625 x 3700"]、strategy = expand-1.25x ⇒ rx=1.25，
+与已登记的 Mic_V3 同一机理。已按声明式基线登记（带 why + trackedIn）。
+
+**登记不等于修复** —— 根因在 pipeline3.js 的重试规划，未动。
+
+## 验证
+
+```
+node test/leaf-type-regression.mjs         PASS；mustBeZero 2 个全 0；已知未修 4 个仍复现
+node test/fmt-null-gate.mjs                PASS
+node test/absolute-coord-board-size.mjs    PASS（2 个不一致但已登记）
+python out/_probe/prove-ltrb.py            6 处注入全抓
+node out/_probe/r40-known-items.mjs         三项关闭核查
+node out/_probe/r40-enclosure-drill.mjs     28 个外壳产物 0 个 .drl —— 问法错误
+node out/_probe/r40-fail-branch.mjs         失败分支为何不赋值 $bestFmtBad
+node test/{artifact-normalize-order,fab-ok-rate,structural-infeasibility,
+     need-halfwidth,short-circuit-severity,drill-semantics,
+     antenna-overhang-consistency,antenna-coverage,antenna-keepout-geometry,
+     mounting-holes.test,enclosure-verify-selftest,polygon-vertex-parse,
+     leaf-type-breakdown,obstacle-geometry-honesty,void-blocked-router,
+     drc-leaf-variance,coppervoids-built,orphan-artifacts,
+     npth-void-generalization,negative-coverage,zero-sample-behaviour,
+     syntax-gate,numbers-consistency,doc-refs,doc-links}   28 道全 PASS
+```
+
+文档：docs/ENCLOSURE.md 新增 §9.36；docs/LEAF-TYPES-BASELINE.json 新建。
+
+## 边界
+
+- **target 是「持续优化」，不是「40 轮内全部修好」。** 结束时仍有 4 个已知未修叶子类型、
+  12 个阻断设计（10 个未用当前代码重跑 + Mic_V3/Mic_V4 真阻断）。
+- ① 的「未关闭」是实测，但分母只有 2 个新语料产物 —— 只能证「至少一个设计仍复现」，
+  不能证「所有设计都会」。
+- ③ 的结论是「问法错了」，**不是**「外壳的孔没问题」：
+  外壳 STEP 实体里的孔位与板子安装孔是否同轴，本轮**没有**验证
+  （enclosure-verify-selftest 的 103 条断言用的是合成样本）。
+- 本轮改了 run-all.ps1（流水线入口）第二处，只验证了 1 个设计（Mic_V4）。
+  失败分支的修复在**成功路径上未重跑验证** —— 上一轮的 Crystal_RTC_Clock 是成功分支，
+  本轮没有重跑它来确认两处修复没有互相干扰。
+- 布线器抖动 = 同一设计两次运行叶子不同。这意味着**任何单次构建的叶子数都不是稳定读数**，
+  基线里的 knownOpen「新语料条数」只是某一次运行的投影。
+- 未纳入本次提交（别的会话在改）：scripts/audit-design.js、designs/_probe-unverified.json。

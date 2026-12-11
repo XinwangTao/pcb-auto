@@ -1,0 +1,139 @@
+fix(antenna): 悬出量公式硬编码底边 —— 一个假失败，以及我对它的错误归因
+
+## 先更正上一版的错误归因
+
+`8885303` 说「`expand-1.25x` 导致了 `antennaKeepout` 越界报错」。**这是错的。**
+
+判据：
+- `overhangMil = bMinY − bb.minY` —— **纯 Y 轴公式**
+- 那次 expand 是 `x-only`：`1750×1375 → 2188×1375`，**H 完全没变**
+  （构建日志原文：`扩板策略：x-only(_placement 钉死 15 个器件)  W 1750->2188  H 1375->1375`）
+
+Y 轴公式 + H 不变 ⇒ **expand 不可能影响 overhang 的计算。**
+
+仍然成立的部分：产物板尺寸 2188 ≠ 声明 1750，绝对坐标基准确实变了
+（第 73 道闸门继续守住）。但「expand 导致 antennaKeepout 报错」这个因果链是假的。
+
+## 真正的错因：公式硬编码了底边
+
+净空盒可以贴**任一条板边**，代码却无条件用底边公式：
+
+```js
+overhangMil = Math.round(bMinY - bb.minY);   // 只对贴下边的净空盒成立
+```
+
+实测（2026-12-08T03:05+08:00）：
+
+| 设计 | 净空盒 y | 贴哪条边 | 器件 y 范围 | 真实悬出 | 旧公式 |
+|---|---|---|---|---|---|
+| `esp32-usbc`（13pc12u） | [-1375,-1151] | **下边** | [-1398.8, -603.4] | 18.8 ✓ | `-1380−(-1398.8)` = **+18.8 ✓** |
+| `esp32-usbc-esd`（15pl29e） | [-224,0] | **上边** | [-771.6, **+23.8**] | **18.8 ✓** | `-1380−(-771.6)` = **-608.4 ✗** |
+
+第二行是**假失败**：器件 `partMaxY = +23.8` 已越过板上边（≈+5）——
+天线确实悬出 18.8 mil，而底边公式算的是「板底到器件底」，对朝上的天线毫无意义。
+
+**一个只在半数样本上成立的公式，看起来像是对的。** 语料里多数净空盒贴下边，所以长期没暴露。
+
+## 修法
+
+先判断净空盒贴哪条边（最近且 < 20 mil 容差），再按该边算：
+
+| 贴边 | 公式 |
+|---|---|
+| `-Y` | `boardMinY − partMinY` |
+| `+Y` | `partMaxY − boardMaxY` |
+| `-X` | `boardMinX − partMinX` |
+| `+X` | `partMaxX − boardMaxX` |
+
+四条边都实现。判不出 ⇒ `overhangMil = null` + **报错**（不许猜、不许沉默）。
+报错文案带上方向：`（朝 +Y，板边 5 / 器件 23.8）`。
+
+## 构建验证（唯一有效的验证）
+
+```
+[pcb-auto] 扩板策略：x-only(_placement 钉死 15 个器件)  W 1750->2188  H 1375->1375
+[pcb-auto] 退出码 0 = 六道独立闸门都测过且通过
+03:01:54 → 03:05:26（212 s）
+```
+
+产物 `15pl29e-20261208-030155`：
+
+```
+overhangMil: 19        antennaEdge: +Y
+detail: {boardMinY:-1380, boardMaxY:5, partMinY:-771.6, partMaxY:23.8}
+errorList: []          板: 1750×1375      drcLeafCount: 0
+```
+
+独立复核（fabcheck 是唯一权威）：
+
+```
+exit 0   {"orderable":true,"exitCode":0,"blockerCount":0,"warningCount":2}
+```
+
+**第 21 轮那次「红」是闸门的假失败，不是板的问题。** 修完公式它直接通过。
+
+## 修复是精确的：没放过真埋入
+
+全库扫描「旧公式判为埋入」（`overhang <= 0`）的 4 个产物，逐个按贴边重算：
+
+| 产物 | 旧公式 | 贴边 | 重算 | 判定 |
+|---|---|---|---|---|
+| `AI_闭环步进驱动板_50pafnc-20261205-160458` | -783 | -Y | -782.5 | **真埋入** |
+| `AI_闭环步进驱动板_55p9fk4-20261205-162709` | -1144 | +Y | -636.3 | **真埋入** |
+| `AI_ESP32_C3_最小系统_15pl29e-20261208-024530` | -608 | +Y | **18.8** | **假失败** |
+| `ESP32S3_Wireless_Mic_V3-20261126-171654` | -664 | -Y | -663.5 | **真埋入** |
+
+**4 个里只有 1 个是假失败，另 3 个是真埋入 —— 修完之后它们仍会红。**
+这说明修复不是「放宽到全绿」，而是把判据算对。
+
+## 第 74 道闸门 `test/antenna-overhang-consistency.mjs`
+
+不看代码，只用遥测数字**独立重算**：
+
+| # | 判据 |
+|---|---|
+| ① | 每个新判据算的产物都带 `antennaEdge` |
+| ② | 按 `antennaEdge` 重算的 overhang = 记录的 `overhangMil` |
+| ③ | 悬出（>0）不得出现在错误列表；埋入（≤0）**必须**出现 |
+
+判据③ 双向：既防「悬出却报错」（本轮这个 bug），也防「埋入却放行」。
+
+## 基线缩小与量具过期
+
+15pl29e 修好后，第 73 道闸门判据③ 正确提示「请缩小 `ABS-COORD-BASELINE.json`」。
+移除登记后，`prove-abs-coord.py` 的注入④ 失败——因为它**写死了那个设计名**。
+
+第一次处理是打补丁，结果 ①③④ 全坏（补丁与旧固定复制、与注入③ 互相冲突）。
+**打补丁打到第三次就该重写**：重写后 `make_tmp` 复制完整快照、注入只做一件局部改动、
+**不写死设计名**。4/4 注入恢复。
+
+副作用值得记：**基线会动，任何硬编码基线内容的量具都会过期。**
+判据③ 只覆盖基线自身，不覆盖依赖基线的工具。
+
+## 验证
+
+```
+node test/antenna-overhang-consistency.mjs    PASS 1 个产物（按贴边重算全部自洽）
+node test/absolute-coord-board-size.mjs       PASS 8 个（7 一致 / 1 已登记）
+python out/_probe/prove-abs-coord.py           4 处注入全按预期（重写后）
+python out/_probe/prove-overhang.py            见 out/_probe/prove-overhang-bug.mjs
+node scripts/fabcheck.js out/AI_ESP32_C3_最小系统_15pl29e-20261208-030155   exit 0
+node cli/pcb.mjs fabcheck out/AI_ESP32_C3_最小系统_15pl29e-20261208-030155  orderable:true
+node test/npth-void-generalization / negative-coverage / enclosure-verify-selftest /
+     zero-sample-behaviour / doc-refs / doc-links / syntax-gate / numbers-consistency /
+     blocked-artifact-staleness                                        全 PASS
+node scripts/run-gates.mjs --list           清单 73 → 74
+```
+
+文档：`docs/ENCLOSURE.md` 新增 **§9.18**（含更正段与基线量具过期的补记）。
+
+## 边界
+
+- 本轮重建 **1 次**（15pl29e，212 s，exit 0）。上一次（`8885303` 那轮）失败的
+  原因已查明是闸门假失败，不是板的问题。
+- `antenna-overhang-consistency` 的分母是 **1**：只有修复后重新构建的产物才带
+  `antennaEdge`；164 个旧产物没有该字段，如实列为「无法核对」，不计入通过。
+- **没有**声称 3 个真埋入产物已修好（`50pafnc` / `55p9fk4` / `Mic_V3-171654`）——
+  它们需要重新构建或改设计坐标，不在本轮范围。
+- 未纳入本次提交（别的会话的）：无。`designs/_d14b-avoidflags.json`、
+  `scripts/_probe-*.js` 是长期未跟踪的量具，按惯例不提交。
