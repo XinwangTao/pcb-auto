@@ -49,6 +49,7 @@ node cli/pcb.mjs fabcheck out/AI_RP2040_系统_15pqy38-20261126-082852
 | 嘉立创 EDA Pro **4.1.111** | `build` 唯一的画板工具，GUI 与 CLI 是同一个 exe | 退 **2**，并把你试过的每条路径打出来 |
 | Windows | `run-all.ps1` 用 `Get-CimInstance` 数 `lceda-pro.exe --owner` 进程；EDA 只有 Windows 版 | `build` 在 Linux/macOS 上没有可替代依赖 |
 | Python 3 | 只有 `census` / `verify`（含普查时）需要 | 退 **2**，`source: "none"` |
+| `uv` | 只有 `charm`（图 → 挂件）需要：它在 Python 3.9+ 上装 numpy / shapely / Pillow / opencv-python-headless / scikit-image，再调第三方 GPL-3.0 技能 | 退 **2**，`ENV_MISSING`，`nextAction` 里给安装命令 |
 
 定位顺序（`scripts/tool-paths.ps1:13`）：环境变量 → 常见安装位置 → 通配路径 → PATH 上的命令。全都不中就停下并打印试过的每一条。这条设计的理由是：写一条具体的作者路径，等于给读者一条可以照抄的错误答案。
 

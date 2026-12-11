@@ -17,7 +17,7 @@
 | 流水线本体 | `scripts/` | CommonJS | 真正跟 EDA 打交道的步骤；只被 `build` / `fabcheck` / `census` 以子进程调用 |
 | 数据 | `designs/`、`out/` | JSON | 输入设计与产物目录；`out/_probe/` 是量具 |
 
-`core/ops.mjs` 里导出的表 `OPS` 是全部操作的自描述源（`core/ops.mjs:2185 "export const OPS = {"`；条数以 `node cli/pcb.mjs list` 为准，不在此记数）。CLI 的 `--help` / `list` / `describe` 与 MCP 的 `tools/list` 都从这张表生成，所以不存在「文档说有、接口里没有」。
+`core/ops.mjs` 里导出的表 `OPS` 是全部操作的自描述源（`core/ops.mjs:2186 "export const OPS = {"`；条数以 `node cli/pcb.mjs list` 为准，不在此记数）。CLI 的 `--help` / `list` / `describe` 与 MCP 的 `tools/list` 都从这张表生成，所以不存在「文档说有、接口里没有」。
 
 ## 2. 为什么这么分
 
@@ -31,17 +31,18 @@
 
 `package.json:45` 只声明 `"engines": { "node": ">=18.17" }`，**不声明 `"os"`**。下限 18.17 不是随手写的：`core/ops.mjs` 的 `run()` 用了 `AbortSignal.any`（Node 18.17 / 20.3 才有），更低版本会在第一次跑子进程时抛 `TypeError`。
 
-## 3. 六个操作与调用者
+## 3. 操作与调用者
 
 | 操作 | core 函数 | 实际执行的子进程 | 谁能调用 |
 |---|---|---|---|
-| `idea-to-design` | `core/ops.mjs:421 "export async function ideaToDesign("` | `node scripts/idea2design.js <想法>` | CLI、MCP、插件 |
-| `build` | `core/ops.mjs:467 "export async function build("` | `pwsh -File run-all.ps1 -Design <abs>` | CLI、MCP、插件 |
-| `build-board` | `core/ops.mjs:656 "export async function buildBoard("` | `node scripts/build-board.mjs <design>` → 流水线 → 安装孔 → 外壳 | CLI、MCP、插件 |
-| `fabcheck` | `core/ops.mjs:894 "export async function fabcheck("` | `node scripts/fabcheck.js <dir>` | CLI、MCP、插件 |
-| `census` | `core/ops.mjs:1057 "export async function census("` | `python out/_probe/fab-census.py --quiet [--settle N]` | CLI、MCP、插件 |
-| `verify` | `core/ops.mjs:1269 "export async function verify("` | `pwsh -File verify-delivery.ps1 [-SkipCensus]` | CLI、MCP、插件 |
-| `doctor` | `core/ops.mjs:1855 "export async function doctor("` | `node scripts/preflight.mjs` | CLI、MCP、插件 |
+| `idea-to-design` | `core/ops.mjs:422 "export async function ideaToDesign("` | `node scripts/idea2design.js <想法>` | CLI、MCP、插件 |
+| `charm` | `core/charm.mjs` 的 `charmOp`（在 `OPS` 表里注册为 `charm`） | `uv run --no-sync python scripts/pcb_charm.py …`（工作目录 = 第三方技能目录） | CLI、MCP、插件 |
+| `build` | `core/ops.mjs:468 "export async function build("` | `pwsh -File run-all.ps1 -Design <abs>` | CLI、MCP、插件 |
+| `build-board` | `core/ops.mjs:657 "export async function buildBoard("` | `node scripts/build-board.mjs <design>` → 流水线 → 安装孔 → 外壳 | CLI、MCP、插件 |
+| `fabcheck` | `core/ops.mjs:895 "export async function fabcheck("` | `node scripts/fabcheck.js <dir>` | CLI、MCP、插件 |
+| `census` | `core/ops.mjs:1058 "export async function census("` | `python out/_probe/fab-census.py --quiet [--settle N]` | CLI、MCP、插件 |
+| `verify` | `core/ops.mjs:1270 "export async function verify("` | `pwsh -File verify-delivery.ps1 [-SkipCensus]` | CLI、MCP、插件 |
+| `doctor` | `core/ops.mjs:1856 "export async function doctor("` | `node scripts/preflight.mjs` | CLI、MCP、插件 |
 
 > 行号后面跟的那对双引号是**内容锚点**：`doc-refs` 闸门会核对「这一行现在还含这段文字」。
 > 没有锚点的行号只能挡住「指针落进空行」，一旦整体位移落到**另一个有意义的行**上，
@@ -77,7 +78,7 @@
 | `1` | 判定为否 —— 跑完了，结论是「不行」 | **这是结果，不是错误** |
 | `2` | 调用错误：参数不对、路径不存在、缺依赖、环境不对 | 一次都没开始跑 |
 
-`fabcheck` 是这个契约最纯的形状：`orderable: r.code === 0`（`core/ops.mjs:934 "orderable: r.code === 0"`），`scripts/fabcheck.js` 侧是 `exit: blockers.length ? 1 : 0`。参数缺失、目录不存在都直接返回 `exitCode: 2`，**不进** `scripts/fabcheck.js`。
+`fabcheck` 是这个契约最纯的形状：`orderable: r.code === 0`（`core/ops.mjs:935 "orderable: r.code === 0"`），`scripts/fabcheck.js` 侧是 `exit: blockers.length ? 1 : 0`。参数缺失、目录不存在都直接返回 `exitCode: 2`，**不进** `scripts/fabcheck.js`。
 
 CLI 侧的收尾是一行 `process.exit(code)`，`code` 优先取结果里的 `exitCode`，其次 `ok === false` 时给 1，异常一律 2。`--help` / `-h` 退 **0**（要帮助是成功的），完全不给子命令才退 2（`cli/pcb.mjs:126`）。未知子命令退 2（`cli/pcb.mjs:152`）。
 
@@ -156,6 +157,7 @@ const isError = result.exitCode === 2
 | 操作 | Node 下限 | 还要什么 | 哪能跑 |
 |---|---|---|---|
 | `idea-to-design` | ≥ 18.17 | 无（只用 Node 内置模块） | 任何系统 |
+| `charm` | ≥ 18.17 | `uv`（Python 3.9+，依赖由 `uv sync` 装）+ 本机第三方技能目录（GPL-3.0，不入库）；`--push` 另需嘉立创 EDA Pro V4.1.70+ | 任何系统（`--push` 还要求有客户端） |
 | `fabcheck` | ≥ 18.17 | 无（只用 Node 内置模块） | 任何系统 |
 | `census` | ≥ 18.17 | Python 3 | 任何系统 |
 | `verify` | ≥ 18.17 | `pwsh` + Python 3（含普查时） | 任何装了 `pwsh` 的系统 |
@@ -170,10 +172,11 @@ const isError = result.exitCode === 2
 
 | 环境变量 | 作用 | 定义处 |
 |---|---|---|
-| `PCB_AUTO_ROOT` | 覆盖仓库根。默认 `core/` 的上一级 | `core/ops.mjs:26 "process.env.PCB_AUTO_ROOT"`、`plugin/locate-root.mjs:42`、`install/install.mjs:40` |
-| `PCB_AUTO_NODE` | 指定 Node 可执行文件。默认就是跑 `core/ops.mjs` 的那个 | `core/ops.mjs:263 "export const nodeBin"`、`scripts/tool-paths.ps1:108` |
-| `PCB_AUTO_PWSH` | 指定 `pwsh`。`build` / `verify` 用 | `core/ops.mjs:266 "export const pwshBin = () => process.env.PCB_AUTO_PWSH"` |
-| `PCB_AUTO_PYTHON` | 指定 Python。`census` 用 | `core/ops.mjs:272 "function pythonBin("`、`scripts/tool-paths.ps1:132` |
+| `PCB_AUTO_ROOT` | 覆盖仓库根。默认 `core/` 的上一级 | `core/ops.mjs:27 "process.env.PCB_AUTO_ROOT"`、`plugin/locate-root.mjs:42`、`install/install.mjs:40` |
+| `PCB_AUTO_NODE` | 指定 Node 可执行文件。默认就是跑 `core/ops.mjs` 的那个 | `core/ops.mjs:264 "export const nodeBin"`、`scripts/tool-paths.ps1:108` |
+| `PCB_AUTO_PWSH` | 指定 `pwsh`。`build` / `verify` 用 | `core/ops.mjs:267 "export const pwshBin = () => process.env.PCB_AUTO_PWSH"` |
+| `PCB_AUTO_PYTHON` | 指定 Python。`census` 用 | `core/ops.mjs:273 "function pythonBin("`、`scripts/tool-paths.ps1:132` |
+| `PCB_CHARM_DIR` | 指定 `charm` 的第三方技能目录（优先于 `vendor/anime-pcb-charm` 与 `~/.dsh/skills/anime-pcb-charm`） | `core/charm.mjs` |
 | `PCB_AUTO_LCEDA` | 指向 `lceda-pro.exe`（与 `LCEDA_PRO_EXE` 同义，前者优先） | `scripts/tool-paths.ps1:91` |
 | `PCB_AUTO_GIT` | 指定 `git`。`test/_git.mjs` 用它把「缺 git」造成退出码 2 | `test/_git.mjs:52` |
 | `PCB_AUTO_VERBOSE` | 打开插件的详细日志 | `plugin/index.js:102` |

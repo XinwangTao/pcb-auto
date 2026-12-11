@@ -1,4 +1,4 @@
-# 契约（6 个操作 + `list`）
+# 契约（各操作 + `list`）
 
 > 与 `node cli/pcb.mjs list` 的输出同源（`core/ops.mjs` 的 `OPS` 表是唯一自描述源）。
 > 复核：`node cli/pcb.mjs list` → 退出 0。
@@ -22,6 +22,10 @@
 | | `out` | string | `designs/gen-<slug>.json` |
 | | `dry` | boolean | false（只打印，不写盘） |
 | | `allowPartial` | boolean | false（默认拒绝「点名了但配方装不上」的器件） |
+| `charm` | `image` | string / 必填 | — |
+| | `out` / `width` / `mask` / `layers` / `gold-dense` / `line-mode` / `back-image` / `tab` | string / number / integer | 见 [挂件](CHARM.md)（全部 kebab-case，CLI 参数名与 `OPS` 键名逐字符一致） |
+| | `gerber` / `fabcheck` / `push` / `clear` / `install` / `dry-run` | boolean | `gerber`、`fabcheck` 默认 true；`push` / `clear` / `install` / `dry-run` 默认 false |
+| | `project` / `cli-path` / `charm-dir` | string | 仅 `--push` 相关（`charm-dir` 也可单独用来指技能目录） |
 | `build` | `design` | string / 必填 | — |
 | `fabcheck` | `dir` | string / 必填 | — |
 | `census` | `settle` | integer | 180（秒） |
@@ -39,6 +43,9 @@
 - CLI：**stdout 一行 JSON**，日志走 stderr（`pcb … | jq` 永远可用）；收尾 `process.exit(result.exitCode)`。
 - 每个结果都带 `exitCode`（整数）与 `at`（ISO 8601）。失败形状：`{ok:false, exitCode:2, at, reason|detail}`。
 - `idea-to-design`：`{ok, complexity, components, connections, nets, netsList, parts, path}`。
+- `charm`：`{ok, exitCode, at, dir, image, stages[], outputs, compat, fabcheck, push?, hint}`。
+  `stages[]` 每项是 `{name, cmd, exitCode, elapsedMs, ok}`；`fabcheck` 为 `null` 表示没要求跑或没跑到；
+  完整回执落盘在产物目录的 `charm.json`。
 - `build`：`{ok, exitCode, runDir, designName, strategy, drcPassed, drcViolations, exportsOk, exportsTotal,
   artifacts, elapsedSec, lockSeen, queueMs, timedOut, aborted, detail, logPath}`。
   `ok` 只说「流水线自己跑完了」；能不能下单看 `fabcheck`。
@@ -84,6 +91,19 @@
 
 - `verify-delivery.ps1`：9 组判据；退出 0 全过 / 1 判据没过 / 2 没能测量。
 - `NOSAMPLE` 单独报，既不算过也不算不过。`fail:0` 不等于「全都过了」—— 要看 `nosample`。
+
+## `charm` 的口径
+
+- 退出码与 `build` 同构（**导出失败算结论，跑不起来算没量成**）：`0` 产物齐全（要求 `fabcheck` 时它判可下单）/
+  `1` 结论为否（`design` / `export` / `gerber` 任一阶段非 0，或 `fabcheck` `orderable=false`；**1 优先于 2**）/
+  `2` 没能测（缺 `uv`、技能目录找不到且没给 `--install`、图片不存在、超时或取消、适配层没做成、
+  `fabcheck` 输出不可解析或它自己退 2、`--push` 失败）。
+- **能不能下单仍只认 `fabcheck`**：它随 `--fabcheck`（默认开）跑，结论写在信封的 `fabcheck` 字段与
+  `charm.json` 里；`charm` 自己不产生第二个权威。
+- 产物目录固定含 `Gerber.zip`（由上游 `<name>-Gerber.zip` 改名复制）与 `board-manifest.json`
+  （`boardClass: "decorative"`）。空钢网层是集成层补的**合法空 `GTP`**，记录在
+  `charm.json` 的 `compat.addedLayers` —— 不是伪造铜 / 丝印。
+- `--push` 默认关、也**未在本机验证过完整灌板**；离线 `--gerber` 是备选，不替代 EDA 的 DRC / 导出。
 
 ## `build` 的口径
 

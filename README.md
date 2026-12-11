@@ -21,7 +21,7 @@
 
 ## 三十秒判断
 
-- ✅ **你能用它**：把一句中文想法编译成设计 JSON（同一句想法 → 字节相同）；离线判断一块板能不能下单；复算全语料打样率；对产物跑一遍外部规则的静态评审、量几个布板质量的代理指标。`idea-to-design` / `fabcheck` / `review` / `place-audit` 只要 Node ≥ 18.17（`review` 另需 Python ≥ 3.10），macOS / Linux / CI 都能跑；`census` 另需 Python 3。
+- ✅ **你能用它**：把一句中文想法编译成设计 JSON（同一句想法 → 字节相同）；离线判断一块板能不能下单；复算全语料打样率；对产物跑一遍外部规则的静态评审、量几个布板质量的代理指标；把一张角色图变成一块装饰性 PCB 挂件。`idea-to-design` / `fabcheck` / `review` / `place-audit` 只要 Node ≥ 18.17（`review` 另需 Python ≥ 3.10），macOS / Linux / CI 都能跑；`census` 另需 Python 3；`charm`（图 → 挂件）另需 `uv` 与一份装在本机的第三方技能目录（GPL-3.0，不入库），**不需要 EDA** —— 只有 `--push` 才需要嘉立创 EDA 专业版客户端。
 - ⚠️ **它现在做不到**：在没有 Windows + 嘉立创 EDA Pro 4.1.111 的机器上从零画出一块板；支持嘉立创 EDA 以外的 EDA（只支持这一家）；自己证明电气正确性（那归 EDA DRC 与独立复核，`review` 只是静态规则评审、不是电气验证，`place-audit` 只是代理指标、不是布线成本）。
 - 🚫 **它明确不主张**：没有任何一块板被真正制造过或焊出来验证过；不主张 star 数、下载量或用户评价。逐能力状态见 [docs/STATUS.md](docs/STATUS.md)，边界见 [docs/FEATURES.md](docs/FEATURES.md)。
 
@@ -107,6 +107,43 @@ node cli/pcb.mjs place-audit examples/d1         # 退化输入：1 器件 / 全
 > npm install && npm test        # 整套闸门（条数会变，用 --list 查当前值）
 > ```
 
+## 第三个入口：一张图 → PCB 挂件（v1.5.0 · `charm`）
+
+**一句话定位**：前两个入口吃的是「一句想法」和「一份设计 JSON」，`charm` 吃的是**一张角色图** —— 它把图变成一块 0 器件的装饰性 PCB 挂件（铜 / 阻焊 / 丝印都是画出来的），产物仍然交给同一个 `fabcheck` 判「能不能下单」。
+
+```bash
+node cli/pcb.mjs charm art.png --width 55 --mask "#2C4E8A"   # 需要 Node + uv；不需要 EDA
+node cli/pcb.mjs charm art.png --width 55 --dry-run          # 只打印计划：零写盘、零子进程
+```
+
+退出码与 `build` 同构 —— **导出失败算结论，跑不起来算没量成**：`0` 产物齐全（要求 `fabcheck` 时它判可下单）/ `1` 结论为否（`design` / `export` / `gerber` 任一阶段非 0，或 `fabcheck` 有阻断；**同一次里两者都有时报 1**）/ `2` 没能跑成（缺 `uv`、技能目录找不到、图片不存在、补包 / 改名没做成、`fabcheck` 没给出可解析结论、超时或取消、`--push` 失败）。
+
+产物目录（默认 `out/charm-<slug>-<YYYYMMDD-HHmmss>/`）：
+
+| 文件 | 是什么 |
+|---|---|
+| `design.json` | 挂件几何（曲线 / 区域 / 配色） |
+| `preview_front.png`、`preview_back.png`、`preview_real.png` | 正面 / 背面 / 拟真预览 |
+| `report.txt` | 上游技能的量：成品尺寸、面积、曲线条数 |
+| `eda_payload.json` | 灌进 EDA 用的 payload（只有 `--push` 会用到） |
+| `Gerber.zip` | 离线 Gerber 包（8 层 + 钻孔，见下面的两处适配） |
+| `board-manifest.json` | 板类声明：`boardClass: decorative` + 缺了哪些产物、为什么 |
+| `charm.json` | 回执：参数、每个阶段的命令与退出码、`compat`、`fabcheck` 结论、`push` 结果 |
+
+**两处集成适配（是诚实边界，不是魔法）**：
+
+1. 上游的离线包叫 `charm-Gerber.zip`，而 `fabcheck` 只认 `Gerber.zip` —— 集成层复制改名，原件保留。
+2. 上游的 0 器件板**不产钢网层**，而 `fabcheck` 的 8 层要求里有 `GTP` —— 集成层补一个**只含文件头的合法空 GTP**（0 图元），并把这件事写进 `board-manifest.json` 的 `rationale` 与 `charm.json` 的 `compat.addedLayers`。它**不是**伪造铜 / 丝印，只声明「这一层确实为空」。
+
+**两条边界**：
+
+- **路线**：`--gerber`（默认）是**离线备选** —— 出得了能被 `fabcheck` 检查的 Gerber，但不替代 EDA 的 DRC 与导出。上游自述推荐的主路线是把 payload 灌进**嘉立创 EDA 专业版客户端（V4.1.70+，`--push`）**，再在 EDA 里做 DRC 与导出。本仓库**没有**把 `--push` 设成默认路径，也**没有**在本机验证过完整的 EDA 灌板 —— 不要把它读成「已在 EDA 里验证」。
+- **许可**：上游技能是第三方 **GPL-3.0**（Gitee `xuelianer1218/anime-pcb-charm`，作者挽洲），**不入库**，装在本机 `vendor/anime-pcb-charm/`（已进 `.gitignore`）或 `~/.dsh/skills/anime-pcb-charm/`；`--install` 可自动 clone。集成层 `core/charm.mjs` 是 MIT，只以子进程方式调用它。
+
+**环境与技能目录**：需要 `uv`（Python 3.9+；`numpy` / `shapely` / `Pillow` / `opencv-python-headless` / `scikit-image` 由 `uv sync` 装）。技能目录发现顺序：`--charm-dir` > `PCB_CHARM_DIR` > `vendor/anime-pcb-charm` > `~/.dsh/skills/anime-pcb-charm`。完整参数表、产物表与故障处置见 [`.agents/skills/pcb-auto/references/CHARM.md`](.agents/skills/pcb-auto/references/CHARM.md)。
+
+**实测**（as-of **2026-12-11T22:19:33+08:00**，输入 `test/fixtures/charm-face.png`（900×900 PNG 平涂卡通夹具），命令 `node cli/pcb.mjs charm test/fixtures/charm-face.png --width 55 --layers 2 --mask "#2C4E8A"`）：成品 **55.90 × 92.95 mm**；板 3923 mm²，沉金 19.2 mm²（= 19.2 ÷ 3923 = **0.49 %**），白油 618 mm²，有铜 3157 mm²；线稿 1263 条曲线 / 5518 控制点；随后 `node cli/pcb.mjs fabcheck <该产物目录>` → 退出 **0**（0 阻断 / 2 警告，分母 = 该目录这一批产物）。
+
 ## 电气合理性检查（17 项校验的第 15–17 项）
 
 **产物齐全 + DRC 全 0，仍然可能是块废板。** 判据只读 `Netlist.json`（**既不看设计文件也不看流水线自述**）：必须有地网络且连接点 ≥2、电源网络连接点 ≥2、每个信号网络连接点 ≥2（1 个 = 半截网络）、多脚 IC 接了电源却完全没有地 → 疑似封装映射错误。
@@ -135,6 +172,7 @@ Headline（as-of **2026-12-07T18:50:05+08:00**，`census --settle 180`，`source
 7. **电气判据不在 `fabcheck` 里。** —— 这是一条**口径**，不是遗憾：电气间距 / 短路 / 网表连通性归 EDA 自己的 DRC 与独立复核 [`scripts/verify-drc.js`](scripts/verify-drc.js)（后者在全新 headless 会话里重建覆铜后重查）；产物可制造性（层 / 孔 / 栏栅 / 比例 / 板框 / 坐标合法性）归 `fabcheck`；**能不能下单 = 两者的合取**。`fabcheck` 的输出永远带一条 `scope.electrical` 明说它不查那三件 —— **所以它的 `PASS` 不能被读成「没有短路」**。反过来，若流水线自述的 DRC 还有叶子，它现在会直接阻断（`drc.leaves.open`，单向：只用「有」否决，绝不用「没有」背书）。
 8. **布局器的尺寸表是「碰撞盒」而不是焊盘跨距**：[`scripts/relayout.mjs`](scripts/relayout.mjs) 的 `SIZES` 必须 ≥ 成品实测铜范围（还要盖住本体），这条不变量由闸门钉着。
 9. **`review` 是静态规则评审，不是电气验证；`place-audit` 是代理指标，不是布线成本。** 两者都不产生「可以下单」的结论，也都不改变 `fabcheck` 的退出码。规则本体是上游 kicad-happy 的，量具不判定好坏。
+10. **`charm` 的 EDA 灌板路线（`--push`）未验证。** 默认的离线 `--gerber` 只出可被 `fabcheck` 检查的 Gerber，**不替代** EDA 的 DRC 与导出；离线包不含钢网层，集成层补的是**合法空 GTP**（只声明这一层为空，不是伪造铜 / 丝印）。
 
 ## 并发保护：进程内闸门 + 全局锁 + 杀整棵进程树
 

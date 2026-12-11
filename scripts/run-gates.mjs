@@ -140,6 +140,17 @@ const GATES = [
   ['test/smoke.mjs'],
   ['test/plugin-harness.mjs'],
   ['test/cli-contract.mjs'],
+  // 新操作 `charm`（一张角色图 → PCB 挂件）的入口契约。
+  //
+  // cli-contract 只钉住「charm 出现在操作集合里、access 是 write」，它不回答：
+  //   · 参数键名是不是 kebab-case（写成 goldDense 时 CLI 会退 2 说「不认识的参数」）；
+  //   · 干跑会不会偷偷落盘（`--dry-run` 的全部价值就是零写盘）；
+  //   · 显式 `PCB_CHARM_DIR` 指向坏路径时会不会**静默回退**到 vendor 里的副本；
+  //   · `core/charm.mjs` 为避开循环依赖抄的那份 `LOCAL_CODES` 有没有和
+  //     `core/ops.mjs` 的 `ERROR_CODES` 漂开 —— 后者漂开时不会有任何程序报错，
+  //     只是 CLI / MCP 按 `code` 分支开始失灵。
+  // 默认（不带 --e2e）零网络、不写盘、不需要 uv / 技能目录，所以可以进 npm test。
+  ['test/charm-gate.mjs'],
   ['test/mutants.mjs'],
   // ── 本轮新增能力（器件库 / 安装孔 / 外壳）────────────────────
   ['scripts/_catalog-verify.mjs'],
@@ -606,6 +617,11 @@ const GATE_WATCH = {
     'test/board-verdict-gate.mjs',
   ],
   'test/mutation-kill-gate.mjs': ['scripts/design-lint.js', 'scripts/pin-derive.js', 'designs/_catalog.json'],
+  // charm 闸门的读数直接依赖这四个文件：参数表 / 本地错误码镜像（charm.mjs）、
+  // 错误码真源（ops.mjs）、CLI 的 kebab 参数解析（pcb.mjs），以及那张固定输入图。
+  // 其中任何一个在运行中被改写，这一轮量的就不是同一个对象 ⇒ 记 ENV_INPUT_CHANGED(2)，
+  // 不能记 1：那会让读者去改「正确的」代码。
+  'test/charm-gate.mjs': ['core/charm.mjs', 'core/ops.mjs', 'cli/pcb.mjs', 'test/fixtures/charm-face.png'],
 };
 
 function watchedFor(gatePath) {

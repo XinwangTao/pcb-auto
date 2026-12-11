@@ -43,8 +43,8 @@
 | # | 入口 | 会驱动 EDA | 是否持 `.pipeline.lock` | 判定 | 证据（文件:行号 + 关键代码） |
 |---|---|---|---|---|---|
 | 1 | `run-all.ps1` | 是（invoke + 起会话） | **是**（`Acquire-Lock`，`finally` 释放） | **安全**（权威取锁者） | `run-all.ps1:300` `[IO.File]::Open($LockFile, CreateNew, Write, None)`；`:303-304` 写 `start=`/`design=`；`:430` `$locked = Acquire-Lock`；`:1804` `finally { Release-Lock }` |
-| 2 | `core/ops.mjs` `build` | 是（间接） | **是**（间接：spawn 的是 run-all） | **安全** | `core/ops.mjs:512-514` `run(pwshBin(), [… '-File', join(root,'run-all.ps1'), …])`；全文无 `pipeline3` 直调 |
-| 3 | `core/ops.mjs` `build-board` | 是（间接） | **是**（间接：build-board → run-all） | **安全** | `core/ops.mjs:693` `argv=[…'scripts/build-board.mjs'…]`；`:703-704` spawn node |
+| 2 | `core/ops.mjs` `build` | 是（间接） | **是**（间接：spawn 的是 run-all） | **安全** | `core/ops.mjs:575-576` `run(pwshBin(), [… '-File', join(root,'run-all.ps1'), …])`；全文无 `pipeline3` 直调 |
+| 3 | `core/ops.mjs` `build-board` | 是（间接） | **是**（间接：build-board → run-all） | **安全** | `core/ops.mjs:694` `argv=[…'scripts/build-board.mjs'…]`；`:704-705` spawn node |
 | 4 | `scripts/build-board.mjs` | 否（自己不 invoke；阶段 1 调 run-all） | 只在**等**锁，不持有 | **安全**（结论：不构成保护，但也不绕开） | `:41-51` `waitLock()` 只 `existsSync` + 睡 15s；`:122-125` 等不到 900s 退 2；`:138-139` `run(… 'run-all.ps1' …)`；阶段 2/3 是 `fabcheck.js`/`mounting-holes.mjs`/`enclosure.mjs`（`:206`、`:223`、`:243`） |
 | 5 | `cli/pcb.mjs` | 否（薄壳） | 不涉及 | **安全** | `cli/pcb.mjs:30` 只 `import … from '../core/ops.mjs'`；全文 0 处 `spawn/invoke/lceda`（grep 实测） |
 | 6 | `mcp/server.mjs` | 否（薄壳） | 不涉及 | **安全** | `mcp/server.mjs:19` import OPS；`:161` `dispatch(opName, …)`；无 `spawn/invoke` |
@@ -88,7 +88,7 @@
 ## 3. 锁格式契约（改格式 = 一次性打断下面 11 处消费方）
 
 文件位置：**仓库根** `.pipeline.lock`。路径拼接点在本审计基线时有 **11 处**（`run-all.ps1:104`、`run-all.prev.ps1:28`、
-`run-overnight.ps1:26`、`run-overnight.prev.ps1:26`、`core/ops.mjs:285`、`out/_probe/fab-census.py:56`、`verify-delivery.ps1:450`、
+`run-overnight.ps1:26`、`run-overnight.prev.ps1:26`、`core/ops.mjs:286`、`out/_probe/fab-census.py:56`、`verify-delivery.ps1:450`、
 `test/runall-exitcode-gate.mjs:73`、`scripts/build-board.mjs:42`、`scripts/preflight.mjs:220`、`scripts/record-film-eda.ps1:199`），
 审计期间并行新增 `core/eda-lock.mjs:45 "export const LOCK_NAME"`（第 12 处）—— 文件名/位置一改，这些要一起改。
 格式：**多行 `key=value` 纯文本**，`run-all` 系写者只写 3 行：`pid=`、`start=`（ISO-8601，`Get-Date -Format o` 带 7 位小数）、`design=`。
@@ -105,7 +105,7 @@
 | `run-all.ps1:313-322` | 首行 `pid=` + 文件 mtime | `-replace 'pid='` → `[int]`；`(Get-Date)-(Get-Item).LastWriteTime` | 互斥 + 陈旧判定 | 抢锁彻底失效或永远判陈旧 |
 | `run-all.prev.ps1:204-213` | 同上 | 同上（逐字同构） | 同一功能（旧副本） | 同上 |
 | `run-overnight.ps1:63-72` | 首行 `pid=` | `-replace 'pid='` → `[int]` → `Get-Process -Id` | 决定是否清理 lceda 进程 | 清理逻辑会误杀/漏清 |
-| `core/ops.mjs:284-298` | 全量 `k=v`，取 `pid`/`design`/`start` | 每行 `indexOf('=')`；`start` 用 `Date.parse` → `/1000` | `build()` 返回 `lockSeen`（仅信息） | `lockSeen` 变 `?`（不致命） |
+| `core/ops.mjs:286-300` | 全量 `k=v`，取 `pid`/`design`/`start` | 每行 `indexOf('=')`；`start` 用 `Date.parse` → `/1000` | `build()` 返回 `lockSeen`（仅信息） | `lockSeen` 变 `?`（不致命） |
 | `out/_probe/fab-census.py:59-79` | `start=` | `startswith('start=')` + `datetime.fromisoformat().timestamp()` | **在飞目录护栏**（写盘晚于锁 start 的目录算在飞） | 护栏失效 ⇒ 在飞目录被算成已沉淀，统计虚高 |
 | `verify-delivery.ps1:450-453` | `design=` | `Get-Content` 后过滤 `design=` | INFO 输出 | 只少一行信息 |
 | `test/runall-exitcode-gate.mjs:72-90` | 首行 `pid=`（正则 `pid=(\d+)`）+ mtime | `process.kill(pid,0)` 判活 + `mins<=90` | 活锁时退 2（防「没量成」被记成失败） | 闸门在构建期误红 |
@@ -129,7 +129,7 @@
 | 原子取锁（`CreateNew` + 写 3 行） | `run-all.ps1:294-311`；`run-all.prev.ps1:182-200`；`run-overnight.ps1:85-103` | **取锁手法一致**（都是 `[IO.File]::Open(...,CreateNew,...,None)`）。差异：overnight 只重试 **3 次且不 sleep**，且等不到就放弃（不排队）；run-all 每 10s 重试、最长 90 分钟 |
 | 判陈旧 | `run-all.ps1:313-322`（pid 不在 **或** mtime>90min）；`run-overnight.ps1:63-72`（**只判 pid**）；`test/runall-exitcode-gate.mjs:81-89`（pid 活 **且** ≤90min 才算活锁） | **不一致**：overnight 缺 90 分钟判据 ⇒ 同一个「活 pid 但已挂死 >90min」的锁，run-all 判死要删、overnight 判活要跳过清理。闸门与 run-all 等价（互为镜像） |
 | 等锁 | `run-all.ps1:296-329`（10s × ≤90min）；`build-board.mjs:41-51`（15s × ≤900s，只看存在性）；`run-overnight.ps1:86`（3 次即刻） | **不一致**：后两者都没有「陈旧」概念，死锁会被当活锁（保守，但会把 900s/整轮循环耗光） |
-| 读锁 | `core/ops.mjs:284-298`（全量 k=v）；`fab-census.py:59-79`（只 start）；`verify-delivery.ps1:452`（只 design）；`record-film-eda.ps1:200`（全文） | **字段口径一致**（都按 `k=v` 行读）；差别只是取哪些键 |
+| 读锁 | `core/ops.mjs:286-300`（全量 k=v）；`fab-census.py:59-79`（只 start）；`verify-delivery.ps1:452`（只 design）；`record-film-eda.ps1:200`（全文） | **字段口径一致**（都按 `k=v` 行读）；差别只是取哪些键 |
 | 会话自愈/重建 | `run-all.ps1:814-821` `Reset-Session`（`session abort` + 重建）；`d7d8-run.ps1:36-55` 自建会话；`d7d8-verify.ps1:90-95` 每案例新开；`audit-run.ps1:25-39` 独立 `.audit-session`；`eda-parts.mjs:99-122` 独立 `.eda-session` | **设计上有意分家**（各自 session），但**都不参与全局锁** —— 这正是「第二个 --owner」风险的来源（`accept.ps1:237-240` 的注释自己写过） |
 | 误以为是第二实现（实际不是） | `scripts/d7d8-make-patches.ps1:231-243` 的 `$LockFile = Join-Path $Root '.pipeline.lock'` | 处在 `@'…'@` here-string 里，是**要生成的补丁文本**，本脚本实跑从不取锁。审计时容易误判成「第二把锁」——建议在该行旁加一句「这是补丁文本，不是本脚本的锁」 |
 | 判活/判卡死/接管（Node 侧） | `core/eda-lock.mjs:182-256` `assess()` | 三档判据：① `process.kill(pid,0)` 抛 ESRCH ⇒ 陈旧（`:193`）；② 有 `heartbeat` 字段时（`:197`）「15 分钟无心跳」算卡死（`:218`），**但 mtime 新鲜则仍判活的**（`:224`，纵深防御 —— 见下）；③ 无 `heartbeat`（`run-all` 写的锁）时退回 mtime 90 分钟（`:234`-`:246`）；④ 缺 `pid=` 的坏锁终判陈旧（`:253`）。<br>**「mtime 新鲜仍判活」是踩过事故后加的**：`run-all.ps1` 的心跳 job 第一版只 touch mtime、不重写 `heartbeat=` 字段，本模块看着停在创建那一刻的旧字段说卡死，而进程其实活着 ⇒ 被判陈旧并接管 ⇒ 两个进程同时驱动 EDA。现在两条活动证据取「任一新鲜即活着」，因为误判「活着」的代价（多等一会儿）远小于误判「卡死」。<br>**H2 已闭合**：`run-all.ps1` 现在同时写字段与 mtime，且这两个分支由 `test/eda-lock-format-gate.mjs` 逐条钉住 |

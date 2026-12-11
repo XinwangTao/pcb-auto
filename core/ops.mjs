@@ -18,6 +18,7 @@ import { killTree, spawnTree } from './proc-utils.mjs'
 import { buildLimiter, censusLimiter, limiterStats } from './build-semaphore.mjs'
 import { probeReview, runReview } from './kicad-runner.mjs'
 import { exitCodeFor as placeExitCode, placeAudit } from './place-audit.mjs'
+import { charmOp } from './charm.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 /** 仓库自身的位置：`core/` 的上一级。版本号只从这里读，不受 `PCB_AUTO_ROOT` 影响。 */
@@ -2203,6 +2204,49 @@ export const OPS = {
         0: '设计 JSON 已生成（--dry 时只打印，不写盘）',
         1: '想法被拒绝：点名了但配方装不上的器件（未加 --allow-partial）',
         2: '调用错误：缺 idea 参数 / 脚本没能运行（缺 Node）',
+      },
+    },
+  },
+  charm: {
+    fn: charmOp,
+    summary: '一张动漫/二次元角色图 → PCB 挂件：几何 JSON / 配色预览 / EDA payload / 离线 Gerber，并给出 fabcheck 结论',
+    summaryEn: 'One character-art image → a decorative PCB charm: geometry JSON, colour previews, EDA payload, offline Gerber, plus the fabcheck verdict.',
+    example: 'node cli/pcb.mjs charm art.png --width 55 --mask "#2C4E8A"',
+    args: {
+      image: { type: 'string', required: true, description: '输入图片路径（绝对，或相对仓库根）' },
+      out: { type: 'string', description: '输出目录，默认 out/charm-<slug>-<YYYYMMDD-HHmmss>' },
+      width: { type: 'number', description: '成品主体宽度 mm（默认 55）' },
+      mask: { type: 'string', description: '阻焊底色 hex（如 "#2C4E8A"）；空则按原图配色推荐' },
+      layers: { type: 'integer', description: '层数，2 或 6（默认 2）' },
+      'gold-dense': {
+        type: 'number',
+        description: '沉金线稿的挖空强度（默认 0.65）：越大 = 挖得越轻 = 保留越多实心块 = 金区越大；'
+          + '越小 = 挖得越狠 = 线更细 = 金区越小',
+      },
+      'line-mode': { type: 'string', description: '线稿提取模式：auto / skeleton / boundary / centerline（默认 auto）' },
+      'back-image': { type: 'string', description: '背面图路径（双面独立图案）；空则背面镜像正面' },
+      tab: { type: 'string', description: '挂孔位置：auto / left / right / none（默认 auto）' },
+      gerber: { type: 'boolean', description: '导出离线 Gerber.zip 与 board-manifest.json（默认 true）' },
+      fabcheck: { type: 'boolean', description: 'Gerber 出完后跑 fabcheck，给出「能不能下单」（默认 true，依赖 --gerber）' },
+      push: { type: 'boolean', description: '灌进嘉立创EDA专业版（默认 false；需要嘉立创EDA专业版客户端 V4.1.70+，DRC 与成品导出在 EDA 里做）' },
+      clear: { type: 'boolean', description: '与 --push 同用时先清空当前文档图元（默认 false；需要嘉立创EDA专业版客户端 V4.1.70+）' },
+      project: { type: 'string', description: '与 --push 同用时新建的工程名（默认不新建；需要嘉立创EDA专业版客户端 V4.1.70+）' },
+      'cli-path': { type: 'string', description: 'lceda-pro 可执行文件路径（不在 PATH 时用；需要嘉立创EDA专业版客户端 V4.1.70+）' },
+      'charm-dir': { type: 'string', description: '显式指定第三方技能目录（默认自动发现 vendor/anime-pcb-charm、~/.dsh/skills/anime-pcb-charm）' },
+      install: { type: 'boolean', description: '技能目录缺失时从 Gitee 克隆到 vendor/anime-pcb-charm 并 uv sync（默认 false）' },
+      'dry-run': { type: 'boolean', description: '只解析路径与命令并打印计划，不执行、不写盘（默认 false）' },
+    },
+    access: {
+      // 写盘（design.json / 预览 / eda_payload / Gerber.zip / 回执）；
+      // push 是可选的 EDA 路径，不是硬依赖 —— 标成 needsEda 会让离线出图被误报成环境不满足。
+      effect: 'write',
+      needsEda: false,
+      needs: ['node', 'uv'],
+      idempotent: false,
+      exitCodes: {
+        0: '产物齐全（design.json / 预览 / eda_payload；--gerber 时另含 Gerber.zip 与 board-manifest.json）；要求 fabcheck 时它判可下单',
+        1: '结论为否：design / export_eda / gerber 任一阶段非 0，或 fabcheck 判不可下单（有阻断）。同 build 的口径 —— 上游跑起来了但没过，这是结论不是错误；1 优先于 2',
+        2: '没能测：缺 uv / 技能目录找不到（未给 --install）/ 图片不存在 / 超时或取消 / 适配层补包失败（空 GTP、zip 追加、改名）/ fabcheck 输出不可解析或它自己退 2 / --push 失败',
       },
     },
   },

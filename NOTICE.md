@@ -80,6 +80,19 @@ MIT 覆盖的是哪些东西，以及哪些结论**不能**从本仓库推出来
 **Python 侧的外部工具（不随包装）**：SPICE 模拟器（ngspice / LTspice / Xyce）是**可选**的；
 没有它时 `review` 把 `spice` stage 记成 `skipped` 并写 reason，**不会**假装跑过。
 
+**可选第三方组件：`anime-pcb-charm`（GPL-3.0）—— 不随本仓库分发。**
+
+- 上游：<https://gitee.com/xuelianer1218/anime-pcb-charm>，作者挽洲。
+- 许可证：**GPL-3.0**。这与上面的 kicad-happy（MIT）是**两种不同的许可**，不要混用一句话概括。
+- 它在哪：**不在本仓库里**，也不在 npm / Release 包里。把 GPL 代码提交进 MIT 仓库会让许可边界失真，
+  所以 `vendor/anime-pcb-charm/` 写在 `.gitignore` 里，由使用者自己装。
+- 怎么装：`node cli/pcb.mjs charm art.png --install`（从 Gitee clone 到 `vendor/anime-pcb-charm/`
+  并 `uv sync`），或手工 clone 到 `~/.dsh/skills/anime-pcb-charm/`（同样可用 `--charm-dir` /
+  `PCB_CHARM_DIR` 指到别处）。
+- 集成层：`core/charm.mjs` 是 MIT，**只以子进程方式调用**该技能，不链接、不复制它的代码。
+- 许可边界：再分发该技能本身、或基于它做的修改，按 **GPL-3.0** 处理那一部分 —— 本仓库的 MIT
+  **不覆盖它**。它输出的预览图与 Gerber 属于你的产物，本项目不主张任何权利（同上面「不覆盖」表）。
+
 ---
 
 ## 五、引用与再分发

@@ -36,6 +36,7 @@ protocol-level coverage for any MCP or shell client).
 | Op | Meaning | Exit code |
 |---|---|---|
 | `idea-to-design` | Chinese idea → design JSON (deterministic) | 0 / 1 refused / 2 bad args |
+| `charm` | one character-art image → a decorative 0-part PCB charm: geometry JSON, colour previews, EDA payload, offline Gerber, plus the `fabcheck` verdict | 0 produced (and orderable when `fabcheck` ran) / 1 the verdict is no: a `design` / `export` / `gerber` stage returned non-zero (image refused or nothing exported), or `fabcheck` reports `orderable=false`; **1 outranks 2** when both apply / 2 could not measure: no `uv`, skill directory missing without `--install`, image missing, timeout/cancel, our adaptation failed (empty-GTP patch, zip append, rename), `fabcheck` unparsable or its own exit 2, `--push` failed |
 | `build` | design JSON → manufacturing files (2–20 min) | 0 / 1 failed / 2 bad args |
 | `fabcheck` | **the authority** on "can this be ordered as-is" | 0 orderable / 1 blocked / 2 bad args |
 | `review` | static rule review of a directory with vendored kicad-happy (Gerber / schematic / PCB / cross / EMC / thermal / SPICE) | 0 clean-or-warnings / 1 error-level findings or `--strict` / 2 could not test |
@@ -52,11 +53,24 @@ connectivity, and exit 0 does not make a board orderable. `place-audit` outputs 
 its crossing count is not routing cost and its distances are part-centre to part-centre. The rules
 belong to upstream kicad-happy (MIT, vendored byte-for-byte; `test/vendor-drift.mjs` pins it).
 
+`charm` is the third entry: one image in, one decorative product directory out. It needs Node plus
+`uv`, and a third-party **GPL-3.0** skill installed locally (`vendor/anime-pcb-charm/`, gitignored, or
+`~/.dsh/skills/anime-pcb-charm/`; `--install` clones it) — that skill is **not** committed, and
+`core/charm.mjs` (MIT) only calls it as a subprocess. The default `--gerber` route is an **offline
+fallback** that produces Gerber `fabcheck` can inspect; it does not replace EDA's DRC/export.
+Upstream's recommended main route is `--push` into 嘉立创 EDA Pro (V4.1.70+) for DRC and export —
+this repository does not default to it and has **not** verified a full EDA push. Two integration
+adaptations are disclosed: the bundle is renamed `charm-Gerber.zip` → `Gerber.zip` (the only name
+`fabcheck` accepts), and a **header-only empty `GTP`** is added because a 0-part board has no steel
+paste while `fabcheck` requires 8 layers — declared in `board-manifest.json` (`boardClass:
+decorative`) and `charm.json`'s `compat.addedLayers`, not a forged copper or silkscreen layer.
+
 ## Runtime requirements, per operation
 
 | Operation | Node floor | Also needs | Runs on |
 |---|---|---|---|
 | `idea-to-design` | ≥ 18.17 | nothing (Node built-ins only) | any OS |
+| `charm` | ≥ 18.17 | `uv` (Python 3.9+; numpy / shapely / Pillow / opencv-python-headless / scikit-image via `uv sync`) + the local third-party GPL-3.0 skill directory; `--push` also needs an LCEDA Pro client (V4.1.70+) | any OS |
 | `fabcheck` | ≥ 18.17 | nothing (Node built-ins only) | any OS |
 | `review` | ≥ 18.17 | Python ≥ 3.10 (vendored analyzers) | any OS |
 | `place-audit` | ≥ 18.17 | nothing (Node built-ins only) | any OS |
@@ -178,6 +192,9 @@ pwsh -NoProfile -File run-all.ps1 -Design designs\<name>.json
   principles is measured (and which ones are explicitly not measured), plus the limits of the proxies.
 - [.agents/skills/pcb-auto/references/REVIEW.md](.agents/skills/pcb-auto/references/REVIEW.md) — the
   `review` contract: stages, three exit states, determinism, and why there is no electrical check.
+- [.agents/skills/pcb-auto/references/CHARM.md](.agents/skills/pcb-auto/references/CHARM.md) — the
+  `charm` contract: parameters, artifacts, the two Gerber adaptations, offline vs `--push`, and
+  failure handling.
 - [api/](api/) — the committed offline API reference: 584 types, 108 callable classes, 793 methods.
   Offline on purpose: no service, no screenshots, no support ticket.
 - [plugin/docs/DETAIL.md](plugin/docs/DETAIL.md) — the DSH plugin contract.

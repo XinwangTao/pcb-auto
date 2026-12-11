@@ -245,9 +245,9 @@ node cli/pcb.mjs eda-lock run --label my-diag -- node scripts/verify-drc.js <pro
   `toJsonSchema` 把声明糖 `'string[]'` 写进 JSON Schema 的 `type` 字段，模型 API 回
   `400 tools.37.function.parameters/properties/lcsc/type: invalid JSON Schema`
   并拒掉**整个 tools 数组** ⇒ 后果不是「pcb 工具不可用」，而是**整个 DSH 会话每次请求都 400**，
-  连「把它改好」的那个会话都起不来。`tools.37` 只是数组下标，光看它不知道是 12 个工具里的哪个。
+  连「把它改好」的那个会话都起不来。`tools.37` 只是数组下标，光看它不知道是哪个工具。
   现在的形态是三层：`toJsonSchema` 对非法声明直接抛错并点名参数（不透传、不猜类型），
-  `plugin/index.js` 先把 12 个 schema 全算完再整体注册（失败带 op 名，绝不 warn 后跳过），
+  `plugin/index.js` 先把全部工具的 schema 全算完再整体注册（失败带 op 名，绝不 warn 后跳过），
   `test/plugin-harness.mjs` 有一条「parameters / output.schema 必须是合法 JSON Schema」的闸门。
   **别为了「兼容」把透传或猜类型加回来** —— 那等于把一次 400 装进一次「函数成功返回」的外观里。
 

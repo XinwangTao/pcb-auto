@@ -21,7 +21,7 @@
 
 ## Thirty-second verdict
 
-- ✅ **You can use it to**: compile one Chinese sentence into a design JSON (deterministic: same sentence → identical bytes); check offline whether a product directory can be ordered; recompute the orderable rate over the whole corpus; run an outside-rules static review over a product directory; measure a few placement-quality proxies. `idea-to-design` / `fabcheck` / `review` / `place-audit` need only Node ≥ 18.17 (`review` also Python ≥ 3.10) and run on macOS / Linux / CI; `census` additionally needs Python 3.
+- ✅ **You can use it to**: compile one Chinese sentence into a design JSON (deterministic: same sentence → identical bytes); check offline whether a product directory can be ordered; recompute the orderable rate over the whole corpus; run an outside-rules static review over a product directory; measure a few placement-quality proxies; turn one character-art image into a decorative PCB charm. `idea-to-design` / `fabcheck` / `review` / `place-audit` need only Node ≥ 18.17 (`review` also Python ≥ 3.10) and run on macOS / Linux / CI; `census` additionally needs Python 3; `charm` (image → charm) additionally needs `uv` plus a third-party skill directory installed locally (GPL-3.0, not committed) — **no EDA required**, only `--push` needs the 嘉立创 EDA Pro client.
 - ⚠️ **It cannot, today**: draw a new board without Windows + 嘉立创 EDA Pro 4.1.111; support any EDA other than LCEDA; prove electrical correctness itself (that belongs to EDA DRC plus independent review — `review` is a static rule review, not electrical validation, and `place-audit` is a proxy metric, not routing cost).
 - 🚫 **It explicitly does not claim**: no board here has ever been manufactured or electrically validated; no star counts, download counts or user testimonials. Per-capability status: [docs/STATUS.md](docs/STATUS.md); boundaries: [docs/FEATURES.md](docs/FEATURES.md).
 
@@ -107,6 +107,43 @@ node cli/pcb.mjs place-audit examples/d1         # degenerate input: one part, a
 > npm install && npm test        # whole gate suite (count changes; query with --list)
 > ```
 
+## A third entry: one image → a PCB charm (v1.5.0 · `charm`)
+
+**One line**: the first two entries eat "one sentence" and "one design JSON"; `charm` eats **one character-art image** — it turns the picture into a 0-part decorative PCB charm (copper / solder mask / silkscreen are all drawn), and the artifacts still go through the same `fabcheck` to decide "can this be ordered".
+
+```bash
+node cli/pcb.mjs charm art.png --width 55 --mask "#2C4E8A"   # needs Node + uv; no EDA
+node cli/pcb.mjs charm art.png --width 55 --dry-run          # plan only: no writes, no subprocesses
+```
+
+Exit codes mirror `build` — **an export failure is a verdict, a failure to run is not a measurement**: `0` artifacts complete (orderable when `fabcheck` ran) / `1` the verdict is no (`design` / `export` / `gerber` returned non-zero, or `fabcheck` reports blockers; **when both apply, 1 wins**) / `2` could not run (missing `uv`, skill directory, image, failed adaptation, `fabcheck` gave no usable verdict, timeout/cancel, `--push` failed).
+
+Product directory (default `out/charm-<slug>-<YYYYMMDD-HHmmss>/`):
+
+| File | What it is |
+|---|---|
+| `design.json` | charm geometry (curves / regions / colours) |
+| `preview_front.png`, `preview_back.png`, `preview_real.png` | front / back / realistic preview |
+| `report.txt` | upstream metrics: finished size, areas, curve count |
+| `eda_payload.json` | payload for pushing into EDA (only used by `--push`) |
+| `Gerber.zip` | offline Gerber bundle (8 layers + drill, see the two adaptations below) |
+| `board-manifest.json` | board-class declaration: `boardClass: decorative` plus what is absent and why |
+| `charm.json` | receipt: arguments, per-stage command and exit code, `compat`, the `fabcheck` verdict, the `push` result |
+
+**Two integration adaptations (honest boundaries, not magic)**:
+
+1. Upstream names its offline bundle `charm-Gerber.zip`, while `fabcheck` only recognises `Gerber.zip` — the integration layer copies and renames it; the original stays.
+2. Upstream's 0-part board **has no steel-paste layer**, while `fabcheck`'s 8-layer requirement includes `GTP` — the integration layer adds a **header-only, valid empty GTP** (0 primitives) and records that fact in `board-manifest.json`'s `rationale` and in `charm.json`'s `compat.addedLayers`. It **does not** forge copper or silkscreen; it only declares "this layer really is empty".
+
+**Two boundaries**:
+
+- **Route**: `--gerber` (the default) is an **offline fallback** — it produces Gerber that `fabcheck` can inspect, but it does not replace EDA's DRC and export. Upstream's own recommended main route is to push the payload into the **嘉立创 EDA Pro client (V4.1.70+, `--push`)** and do DRC + export inside EDA. This repository **does not** make `--push` the default path, and has **not** verified a full EDA push on this machine — do not read it as "verified inside EDA".
+- **Licensing**: the upstream skill is third-party **GPL-3.0** (Gitee `xuelianer1218/anime-pcb-charm`, author 挽洲) and is **not committed**; it lives locally under `vendor/anime-pcb-charm/` (already in `.gitignore`) or `~/.dsh/skills/anime-pcb-charm/`, and `--install` can clone it. The integration layer `core/charm.mjs` is MIT and only invokes it as a subprocess.
+
+**Environment and skill directory**: `uv` is required (Python 3.9+; `numpy` / `shapely` / `Pillow` / `opencv-python-headless` / `scikit-image` come from `uv sync`). Discovery order: `--charm-dir` > `PCB_CHARM_DIR` > `vendor/anime-pcb-charm` > `~/.dsh/skills/anime-pcb-charm`. Full parameter table, artifact table and failure handling: [`.agents/skills/pcb-auto/references/CHARM.md`](.agents/skills/pcb-auto/references/CHARM.md).
+
+**Measured** (as-of **2026-12-11T22:19:33+08:00**, input `test/fixtures/charm-face.png` — a 900×900 PNG flat-colour cartoon fixture, command `node cli/pcb.mjs charm test/fixtures/charm-face.png --width 55 --layers 2 --mask "#2C4E8A"`): finished size **55.90 × 92.95 mm**; board 3923 mm², gold 19.2 mm² (= 19.2 ÷ 3923 = **0.49 %**), white legend 618 mm², copper-bearing 3157 mm²; line art 1263 curves / 5518 control points; then `node cli/pcb.mjs fabcheck <that product directory>` → exit **0** (0 blockers / 2 warnings, denominator = that directory's one batch of artifacts).
+
 ## Electrical sanity checks (items 15–17 of the 17)
 
 **Complete artifacts plus zero DRC violations still can be a scrap board.** The criteria read only `Netlist.json` (**not** the design file, **not** the pipeline's self-report): a ground net with ≥2 connection points, every power net ≥2, every signal net ≥2 (1 = dangling half-net), and any multi-pin IC that has power but no ground → suspected footprint mapping error.
@@ -135,6 +172,7 @@ For a number to mean anything it needs three things together: **denominator, set
 7. **Electrical criteria are not inside `fabcheck`.** This is a **scope statement, not a regret**: electrical clearance / shorts / netlist connectivity belong to EDA's own DRC and the independent recheck in [`scripts/verify-drc.js`](scripts/verify-drc.js) (which rebuilds copper pours in a fresh headless session); artifact manufacturability (layers / holes / rails / scale / outline / coordinate legality) belongs to `fabcheck`; **orderability = the conjunction of the two**. `fabcheck` output always carries a `scope.electrical` field stating it does not check those three things — **so its `PASS` must not be read as "no shorts"**. Conversely, if the pipeline's self-reported DRC still has leaves, `fabcheck` now blocks it (`drc.leaves.open`; one-way: only "present" vetoes, never "absent" endorses).
 8. **The placer's size table is a collision box, not a pad span**: `SIZES` in [`scripts/relayout.mjs`](scripts/relayout.mjs) must be ≥ the measured copper extent (and cover the body too); the invariant is pinned by a gate.
 9. **`review` is a static rule review, not electrical validation; `place-audit` is a proxy metric, not routing cost.** Neither produces an "orderable" verdict, and neither changes `fabcheck`'s exit code. The rules belong to upstream kicad-happy; the gauges do not judge good or bad.
+10. **`charm`'s EDA push route (`--push`) is not verified.** The default offline `--gerber` route only produces Gerber that `fabcheck` can inspect and does **not** replace EDA's DRC / export; the offline bundle has no steel-paste layer, so the integration layer adds a **valid empty GTP** (declaring that layer empty — not forged copper or silkscreen).
 
 ## Concurrency protection: in-process semaphore + global lock + whole process tree
 

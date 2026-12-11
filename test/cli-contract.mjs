@@ -132,7 +132,7 @@ const assertEnvelope = (r, code, label) => {
 // 于是拿 build 的产物跑外壳闸门会红在「螺柱 4 个 / 钻孔 0 个」。
 // 完整链（流水线 → 安装孔 → 外壳 → 外壳闸门）本来就存在于 scripts/build-board.mjs，
 // 只是没暴露成 op，所以主入口给的是半份交付物。
-const CONTRACT_OPS = ['idea-to-design', 'build', 'build-board', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor', 'design-lint', 'resolve-parts', 'board-verdict']
+const CONTRACT_OPS = ['idea-to-design', 'charm', 'build', 'build-board', 'fabcheck', 'review', 'place-audit', 'census', 'verify', 'doctor', 'design-lint', 'resolve-parts', 'board-verdict']
 const EFFECTS = ['read', 'write', 'spawn']
 
 // ── 1 · 操作目录：typed action 元数据 ────────────────────────────────
@@ -182,13 +182,19 @@ check('每个操作都有 effect / needsEda / needs / exitCodes / idempotent', (
 check('effect / needsEda / needs 与「会不会写盘、要不要 EDA」一致', () => {
   const by = Object.fromEntries(list().json.ops.map((o) => [o.name, o.access]))
   // build 与 build-board 都拉 EDA（后者内部先跑同一条流水线）；
-  // 只有 idea-to-design 写盘；其余只读。
+  // idea-to-design 与 charm 写盘（charm 的 push 是可选的 EDA 路径，不是硬依赖）；其余只读。
   assert(by.build.needsEda === true, 'build.needsEda 应该是 true')
   assert(by.build.effect === 'spawn', `build.effect 应该是 spawn，得到 ${by.build.effect}`)
   // build-board 是 build 的超集：它必须先跑流水线（要 EDA），再注入安装孔、出外壳。
   assert(by['build-board'].needsEda === true, 'build-board.needsEda 应该是 true（内部先跑 pipeline3.js）')
   assert(by['build-board'].effect === 'spawn', `build-board.effect 应该是 spawn，得到 ${by['build-board'].effect}`)
   assert(by['idea-to-design'].effect === 'write', `idea-to-design.effect 应该是 write，得到 ${by['idea-to-design'].effect}`)
+  // charm 是第二条「写盘」入口：它产出 design.json / 预览 / eda_payload。
+  // needsEda 必须是 false —— push 到嘉立创 EDA 是可选路径（--push），不是硬依赖；
+  // 把它标成需要 EDA 会让整条离线出图路径被误报成「环境不满足」。
+  assert(by.charm.effect === 'write', `charm.effect 应该是 write，得到 ${by.charm.effect}`)
+  assert(by.charm.needsEda === false, `charm.needsEda 应该是 false（push 是可选路径），得到 ${by.charm.needsEda}`)
+  assert(by.charm.idempotent === false, `charm.idempotent 应该是 false，得到 ${by.charm.idempotent}`)
   for (const n of ['fabcheck', 'review', 'census', 'verify', 'doctor']) {
     assert(by[n].needsEda === false, `${n}.needsEda 应该是 false`)
     assert(by[n].effect === 'read', `${n}.effect 应该是 read，得到 ${by[n].effect}`)
@@ -208,7 +214,7 @@ check('effect / needsEda / needs 与「会不会写盘、要不要 EDA」一致'
     `review.needs 里应该带 Python 版本下界（实得 ${JSON.stringify(by.review.needs)}）`)
   assert(by.verify.needs.includes('pwsh'), 'verify.needs 里应该有 pwsh')
   assert(by.doctor.needs.includes('node'), 'doctor.needs 里应该有 node')
-  return 'build=spawn/eda，idea-to-design=write，其余 read'
+  return 'build=spawn/eda，idea-to-design 与 charm=write，其余 read'
 })
 
 // ── 2 · describe（表驱动 + 未知操作）────────────────────────────────

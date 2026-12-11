@@ -1,6 +1,9 @@
 # 能力状态
 
-更新于 **2026-12-07** · 版本 **v1.4.0** · 基线提交 **见本次提交**（本版由 Lead 统一提交；本页不写尚未产生的 sha）
+更新于 **2026-12-11** · 版本 **v1.5.0** · 基线提交 **见本次提交**（本版由 Lead 统一提交；本页不写尚未产生的 sha）
+
+> 本页多数读数仍是 v1.4.0 那次测量的结果；只有新增行（如 `charm`）带自己的实测时刻。
+> 换机器 / 换版本要重测，`verified` 只对行内写明的时刻与环境成立。
 
 **此次测量的环境**：Windows 11 专业工作站版（NT 10.0.26200.0）· Node v24.19.0 · pwsh 7.7.0 ·
 Python 3.11.7 · git 2.55.0 · 嘉立创 EDA **在**（[doctor](cli/README.md) 能解析到安装位置；唯一受支持版本是
@@ -24,6 +27,7 @@ Pro 4.1.111，本次读数未核验安装版本）·
 | 能力 | 状态 | 证据（命令 + 读数 + 时刻） | 边界 |
 |---|---|---|---|
 | `idea-to-design` | verified | `node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板，I2C 经排针引出" --dry` → 退出 0，5 器件 / 15 连接 / 4 网络，2026-12-05T06:54:18.556Z | 基于已实测配方的模式匹配；点名的器件装不上时退 1，不瞎编 |
+| `charm`（图 → 挂件，离线 Gerber 路线） | limited | `node cli/pcb.mjs charm test/fixtures/charm-face.png --width 55 --layers 2 --mask "#2C4E8A"` → 退出 0，成品 55.90 × 92.95 mm、沉金 19.2 / 3923 mm²（0.49 %）、线稿 1263 条曲线；随后 `node cli/pcb.mjs fabcheck <产物目录>` → 退出 0（0 阻断 / 2 警告，分母 = 该目录这一批产物），2026-12-11T22:19:33+08:00 | 需要 `uv` + 本机第三方 **GPL-3.0** 技能目录（**不入库**，`--install` 可 clone）；**`--push` 灌 EDA 未验证（not-run）**；离线 Gerber 不替代 EDA 的 DRC / 导出；离线包不含钢网层，集成层补的是**合法空 GTP**（只声明空层，不是伪造铜 / 丝印）。详见 [CHARM](../.agents/skills/pcb-auto/references/CHARM.md) |
 | `build` | limited | 现场构建证据在 `out/` 产物与 [历史构建记录](ARCHITECTURE.md) 的 §13.7 表（as-of 2026-11-27T10:52+08:00）（如 ESP32-S3 那次：`_run.json.ok=true`、PCB DRC 叶子 0、`fabcheck` 退出 0） | 仅 Windows + EDA Pro 4.1.111；2–20 分钟；**v1.3.0 起把现场 EDA 构建列为 deferred**（见[发布证据](releases/README.md)），v1.4.0 也未重跑 |
 | `fabcheck` | verified | `node cli/pcb.mjs fabcheck examples/d1` → 退出 1，1 条阻断 `gerber.copper.thin`（27 < 40 图元），2026-12-07T09:53:49.208Z | 只判**产物可制造性**；不查电气间距 / 短路 / 连通性；`--review` 只附加评审、不改退出码 |
 | `fabcheck`（板类声明 / `board-manifest.json`） | limited | `node test/board-class-gate.mjs` → 退出 0（83 条断言，含每个抑制场景的「拿掉声明 ⇒ 阻断回来」反证）；装饰板产物目录带声明 → `node scripts/fabcheck.js <dir>` 退 0、`summary.line` 点明 `decorative`、`facts.boardManifest` 带声明文件 sha12；同一份产物拿掉声明 → 退 1、6 条阻断（`file.missing` ×5 + `drill.empty`），2026-12-09T14:2x+08:00 | 声明**只能抑制「声明的缺失」这一类阻断**，不能救空板 / 未布线 / 超框 / 板框未闭合；`declared.*` 只进 `notes`、**不进 `passes`**；`emptyLayers` 只对 `structural` 生效；**未验证**：`run-all.ps1` 不会自动产出 manifest，真实 EDA 构建路径没有带声明的样本；退出码 0 / 1 / 2 语义不变。契约见 [板类声明](BOARD-MANIFEST.md) |
@@ -135,6 +139,7 @@ node cli/pcb.mjs eda-lock run --label <你是谁> -- <你的命令>
 | `review` 是静态规则评审，不是电气验证 | [REVIEW](../.agents/skills/pcb-auto/references/REVIEW.md)、[README](../README.md) 已知限制第 9 条 | 规则本体是上游 kicad-happy 的；本仓库不重写规则，也不把静态规则当电气结论 |
 | `place-audit` 只有代理指标（中心距 / 交叉数 / 碰撞盒面积） | [PLACEMENT-PRINCIPLES](PLACEMENT-PRINCIPLES.md)、[README](../README.md) 已知限制第 9 条 | 输入里没有逐引脚坐标与布线成本模型；Method 原文自己也写着「Nothing on this page was measured on a bench」 |
 | 布局器 `SIZES` 是碰撞盒而不是焊盘跨距 | [README](../README.md) 已知限制第 8 条 | 由闸门钉住不变量；改成跨距表要实测全部封装 |
+| `charm` 的 EDA 灌板路线（`--push`）未验证 | [CHARM](../.agents/skills/pcb-auto/references/CHARM.md)、[板类声明](BOARD-MANIFEST.md) | 需要本机嘉立创 EDA 专业版 V4.1.70+ 且已打开工程 + PCB 文档；本仓库没有把 `--push` 当默认路径，也没有完成过一次完整灌板 |
 | 文档里有 13 个已确认错误，公开未修 | [交付-README](../交付-README.md) 的已知限制 | 修生成器要重跑整套产物并重新验证；写清楚哪里不可靠比悄悄改一半安全 |
 
 ## 本页不证明什么

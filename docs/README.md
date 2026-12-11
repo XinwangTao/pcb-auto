@@ -20,6 +20,7 @@
 | 查性能与并发 | [架构](ARCHITECTURE.md) 的调用链与运行时 | [并发保护](../README.md#并发保护进程内闸门--全局锁--杀整棵进程树)、`core/build-semaphore.mjs` |
 | 要加/查安装孔 | [安装孔](MOUNTING-HOLES.md) | [CLI 参考](cli/README.md)、`scripts/mounting-holes.mjs`、`test/mounting-holes.test.mjs` |
 | 要出 3D 外壳 | [3D 外壳](ENCLOSURE.md) | `scripts/enclosure.mjs`、`scripts/forma/enclosure.template.forma`、`scripts/_enclosure-verify.mjs` |
+| 要把一张角色图变成 PCB 挂件 | [挂件（`charm`）](../.agents/skills/pcb-auto/references/CHARM.md) | [根 README](../README.md) 的「第三个入口」、[板类声明](BOARD-MANIFEST.md) 的 `decorative` |
 | 要查/扩器件库 | [实时器件库](CATALOG-LIVE.md) | [目录](CATALOG.md)、`scripts/catalog-index.js`、`node scripts/_catalog-verify.mjs` |
 
 ## 信息只有一个维护位置

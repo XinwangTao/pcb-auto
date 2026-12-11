@@ -146,6 +146,66 @@ function human(opName, r) {
         ? `设计 ${r.complexity}：${r.components} 器件 / ${r.connections} 连接 / ${r.nets} 网络` +
           (r.path ? `\n  已写入 ${r.path}` : '\n  (dry，未写盘)') + `\n  网络 ${r.netsList}\n  ${r.parts}`
         : `编译被拒绝（exit ${r.exitCode}）：\n${r.error?.message || r.reason || ''}`
+    case 'charm': {
+      // 回执由 core/charm.mjs 产出：`dir` / `stages` / `outputs` / `fabcheck`。
+      // 所有字段都可能缺席（例如 --gerber=false 时没有 outputs.gerberZip），所以每条都先判类型：
+      // 人读输出里出现 `undefined` 比少一行更糟 —— 它让人以为「有个值叫 undefined」。
+      // dry-run 是**另一种信封**（plan，不是结果），单独先处理。
+      if (r.plan && typeof r.plan === 'object') {
+        const cmds = Array.isArray(r.plan.commands) ? r.plan.commands : []
+        return `DRY-RUN  计划已生成，未执行、未写盘` +
+          `\n  技能目录 ${r.plan.charmDir || '(未定)'}` +
+          `\n  输出目录 ${r.plan.out || '(未定)'}` +
+          `\n  将执行 ${cmds.length} 条命令` +
+          (cmds.length ? '\n' + cmds.map((c) => `    ${c}`).join('\n') : '')
+      }
+      // exit 2 是「没能测」（缺 uv / 技能目录找不到 / 图片不存在 / 超时取消 /
+      // 适配层补包失败 / fabcheck 自己退 2 或输出不可解析 / 要求 --push 但灌板失败）：
+      // 这时没有可下单结论可报，唯一的有效信息是 error.message 与 nextAction。
+      // 以前这里会退化成「FAIL / Gerber 未出 / (未找到产物目录)」——把「没量成」说成「产出了但不合格」。
+      if (r.exitCode === 2) {
+        const msg = r.error && typeof r.error === 'object' && r.error.message ? r.error.message : '未知原因'
+        // push 失败属于 2，但此时产物已落盘（不回滚）—— 把目录说出来，人才知道不用重跑 design。
+        const where = typeof r.dir === 'string' && r.dir ? `\n  产物目录 ${r.dir}（已保留，不回滚）` : ''
+        return `没能测（exit 2）：${msg}` + where + (r.nextAction ? `\n  下一步：${r.nextAction}` : '')
+      }
+      const stages = Array.isArray(r.stages) ? r.stages : []
+      const failed = stages.filter((s) => s && s.ok === false).map((s) => s.name || '?')
+      const fc = r.fabcheck && typeof r.fabcheck === 'object' ? r.fabcheck : null
+      const outputs = r.outputs && typeof r.outputs === 'object' ? r.outputs : {}
+      const lines = [
+        `${r.ok ? 'PASS' : 'FAIL'}  挂件` +
+          (stages.length ? `  阶段 ${stages.length - failed.length}/${stages.length} 通过` : '') +
+          (failed.length ? `（红：${failed.join(', ')}）` : ''),
+      ]
+      // 成品尺寸与金区：只在信封真的带了这些读数时才打印（没有分母的百分比不许出现）。
+      const board = r.board && typeof r.board === 'object' ? r.board : null
+      const size = r.size && typeof r.size === 'object' ? r.size : null
+      const geometry = []
+      for (const s of [board, size]) {
+        if (!s) continue
+        if (Number.isFinite(s.widthMM) && Number.isFinite(s.heightMM)) geometry.push(`${s.widthMM}×${s.heightMM} mm`)
+        if (Number.isFinite(s.areaMM2)) geometry.push(`板 ${s.areaMM2} mm²`)
+        if (Number.isFinite(s.goldMM2)) geometry.push(`沉金 ${s.goldMM2} mm²`)
+        if (Number.isFinite(s.goldPct)) geometry.push(`金区 ${s.goldPct}%`)
+      }
+      if (geometry.length) lines.push(`  成品 ${geometry.join(' / ')}`)
+      if (fc) {
+        lines.push(`  fabcheck ${fc.orderable ? '可下单' : `有阻断 ${fc.blockerCount ?? '?'} 条`}` +
+          (Number.isFinite(fc.warningCount) ? ` / ${fc.warningCount} 警告` : '') +
+          '（以退出码为权威）')
+      } else {
+        lines.push('  fabcheck 未跑（未要求 --gerber / --fabcheck）')
+      }
+      // 「没有可下单结论」时 charm 会在 notes 里说明原因 —— 那是人读输出最该看到的一句。
+      if (Array.isArray(r.notes)) {
+        for (const n of r.notes) if (typeof n === 'string' && n) lines.push(`  注：${n}`)
+      }
+      lines.push(`  Gerber ${outputs.gerberZip ? `已出 ${outputs.gerberZip}` : '未出'}`)
+      lines.push(`  → ${typeof r.dir === 'string' && r.dir ? r.dir : '(未找到产物目录)'}`)
+      if (!r.ok && r.reason) lines.push(`\n${r.reason}`)
+      return lines.join('\n')
+    }
     case 'build':
       return `${r.ok ? 'PASS' : 'FAIL'}  ${r.designName || '?'}  ${r.elapsedSec ?? '?'}s` +
         `\n  DRC ${r.drcPassed ? '通过' : '未通过'}（${r.drcViolations} 条）  导出 ${r.exportsOk}/${r.exportsTotal}` +

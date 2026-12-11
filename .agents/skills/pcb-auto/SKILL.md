@@ -1,10 +1,10 @@
 ---
 name: pcb-auto
-description: "把一句中文电路想法编译成可打样的 PCB（原理图 → 布局 → 布线 → DRC → Gerber/BOM/PnP），并回答「这个产物目录能不能下单」「全语料打样率是多少」「交付文件自不自洽」「这套静态规则看出了什么」「这块板摆得松不松」。当你要做板、判断一块板能不能送打样、引用或复算打样率、核对交付一致性、跑外部静态评审或量布板质量时用它。"
+description: "把一句中文电路想法编译成可打样的 PCB（原理图 → 布局 → 布线 → DRC → Gerber/BOM/PnP），把一张角色图变成装饰性 PCB 挂件，并回答「这个产物目录能不能下单」「全语料打样率是多少」「交付文件自不自洽」「这套静态规则看出了什么」「这块板摆得松不松」。当你要做板、判断一块板能不能送打样、引用或复算打样率、核对交付一致性、跑外部静态评审、量布板质量或把图片做成挂件时用它。"
 license: MIT
 metadata:
   author: 陶鑫旺
-  version: "1.4.0"
+  version: "1.5.0"
   homepage: "https://github.com/XinwangTao/pcb-auto"
 ---
 
@@ -21,6 +21,7 @@ metadata:
 |---|---|---|---|
 | `list` | 先看所有操作的自描述（参数类型 / 是否必填） | 0；带参数 = 2 | 否 |
 | `idea-to-design` | 中文想法 → 设计 JSON（确定性：同一句想法字节相同）。**先加 `--dry`** | 0 / 1 拒绝 / 2 参数错 | 否 |
+| `charm` | 一张角色图 → 0 器件装饰挂件（几何 JSON / 预览 / EDA payload / 离线 Gerber + `fabcheck` 结论），**先加 `--dry-run`** | 0 产物齐全（跑 `fabcheck` 时可下单）/ 1 结论为否（导出阶段失败或 `fabcheck` 有阻断；**1 优先于 2**）/ 2 没能测（缺 `uv` / 技能目录 / 图片不存在 / 补包没做成 / `--push` 失败） | 否（只有 `--push` 要 EDA） |
 | `build` | 设计 JSON → 产物目录（Gerber/BOM/PnP/Netlist/PDF），2–20 分钟 | 0 / 1 失败 / 2 没能运行 | **是**（Windows + 嘉立创 EDA） |
 | `fabcheck` | **唯一权威**：这个目录能不能直接下单。加 `--review` 只附加评审、不改退出码 | 0 可下单 / 1 有阻断 / 2 调用错误 | 否 |
 | `review` | 外部规则的**静态评审**（vendored kicad-happy v3.0.2，只读）；缺输入的 stage 记 `skipped` | 0 / 1 结论为否 / 2 没能测（缺 Python ≥ 3.10 等） | 否 |
@@ -65,6 +66,24 @@ CLI 形态：`node cli/pcb.mjs <op> [参数…] [--human]`。stdout 一行 JSON�
    - 成功判据：退出 0 且 `verdict:"PASS"`。
    - 失败先看：`failures`；`nosample > 0` **不等于通过**，那是没测量。
 
+### 图片 → 挂件（`charm`，另一条入口）
+
+```bash
+node cli/pcb.mjs charm art.png --width 55 --mask "#2C4E8A"
+node cli/pcb.mjs charm art.png --width 55 --dry-run      # 只打印计划，零写盘、零子进程
+```
+
+- 产物目录：`design.json`、三张预览、`report.txt`、`eda_payload.json`、`Gerber.zip`、
+  `board-manifest.json`（`boardClass: decorative`）、`charm.json`（回执：各阶段命令与退出码）。
+- 成功判据：退出 0；跑了 `fabcheck` 时再看它的退出码 —— **能不能下单仍只认 `fabcheck`**。
+- 依赖：Node + `uv` + 一份**本机**第三方技能目录（GPL-3.0，不入库；`--install` 可从 Gitee clone）。
+  **不需要 EDA**，除非 `--push` 灌进嘉立创 EDA 专业版客户端。
+- 两处集成适配要知道：离线包 `charm-Gerber.zip` 被复制成 `Gerber.zip`（后者才是 `fabcheck` 认的名字）；
+  0 器件板不产钢网层，集成层补一个**只含文件头的空 `GTP`**（0 图元）并在 `board-manifest.json` /
+  `charm.json` 的 `compat` 里声明 —— 只声明空层，不是伪造铜 / 丝印。
+- **边界**：`--gerber` 是离线备选，不替代 EDA 的 DRC / 导出；`--push` 完整灌板**未在本机验证**。
+  参数表与故障处置见 [挂件](references/CHARM.md)。
+
 ## 三条不许
 
 1. **不许在 `scripts/*.js` 里加 `import` / `export`。** 根 `package.json` 故意没有 `"type": "module"`，
@@ -88,6 +107,7 @@ CLI 形态：`node cli/pcb.mjs <op> [参数…] [--human]`。stdout 一行 JSON�
 | Node / EDA / Python / pwsh 与换机部署、`doctor` | [环境](references/environments.md) |
 | 仓库里已有的样例及其**真实**判决 | [样例](references/examples.md) |
 | `review` 的 stage / 三态退出码 / 确定性 / 为什么不是电气验证 | [静态评审](references/REVIEW.md) |
+| `charm` 的参数 / 产物 / 两处 Gerber 适配 / 离线 vs `--push` / 故障处置 | [挂件](references/CHARM.md) |
 | `place-audit` 的每一项指标怎么算、边界在哪、Note 74 的 11 条原则逐条落地 | [布板原则](../../../docs/PLACEMENT-PRINCIPLES.md) |
 
 ## 边界
@@ -99,6 +119,8 @@ CLI 形态：`node cli/pcb.mjs <op> [参数…] [--human]`。stdout 一行 JSON�
 - **没有任何一块板被真正制造过。** 所有「可打样」都是**文件层面**的判断，不是「焊出来能用」。
 - `fabcheck` 的 `PASS` **不等于**「没有短路」：它不查电气间距 / 短路 / 网表连通性（输出里有 `scope.electrical` 明说）。
 - `review` 是**静态规则评审**（不是电气验证）；`place-audit` 是**代理指标**（不是布线成本）。两者都不改 `fabcheck` 的退出码。
+- `charm` 的**离线 Gerber 路线**同样不改 `fabcheck` 的权威地位，也不替代 EDA 的 DRC / 导出；
+  它依赖的第三方技能是 **GPL-3.0**、**不入库**（只以子进程调用），`--push` 完整灌板**未验证**。
 
 ## 验证状态
 
@@ -106,7 +128,9 @@ CLI 形态：`node cli/pcb.mjs <op> [参数…] [--human]`。stdout 一行 JSON�
 `capabilities.json` 与 `test/` 下，不在这个入口里。
 - 已在本机实跑过：`list`、`doctor`（退出 0）、`idea-to-design --dry`（退出 0，5 器件 / 15 连接 / 4 网络）、
   `fabcheck examples/d1`（退出 1，1 条已知误判阻断）、`review examples/d1`（退出 0，`status=warn`）、
-  `place-audit examples/d1`（退出 0，退化输入）。
+  `place-audit examples/d1`（退出 0，退化输入）、
+  `charm test/fixtures/charm-face.png --width 55 --layers 2 --mask "#2C4E8A"`（退出 0；随后 `fabcheck` 退 0，
+  0 阻断 / 2 警告，2026-12-11T22:19:33+08:00）。
 - `build` / `census` / `verify` 本 Skill **未重跑**（耗时 / EDA 原因）；它们的耗时与退出码口径来自
-  `README.md` 与 `llms.txt`，处置逻辑来自 `core/ops.mjs`。
+  `README.md` 与 `llms.txt`，处置逻辑来自 `core/ops.mjs`。`charm --push` 全链路**未重跑**。
 - 能力限制以 `docs/STATUS.md` 与 `docs/FEATURES.md` 为准。

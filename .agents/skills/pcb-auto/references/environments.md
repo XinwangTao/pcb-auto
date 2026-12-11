@@ -8,6 +8,7 @@
 | 操作 | Node 下限 | 还要什么 | 哪能跑 |
 |---|---|---|---|
 | `idea-to-design` | ≥ 18.17 | 无（只用 Node 内置模块） | 任何系统 |
+| `charm` | ≥ 18.17 | `uv`（Python 3.9+，依赖由 `uv sync` 装）+ 本机第三方技能目录（GPL-3.0，**不入库**） | 任何系统（`--push` 另需嘉立创 EDA Pro V4.1.70+） |
 | `fabcheck` | ≥ 18.17 | 无（只用 Node 内置模块） | 任何系统 |
 | `census` | ≥ 18.17 | Python 3 | 任何系统 |
 | `verify` | ≥ 18.17 | `pwsh` 7 + Python 3（全判据含普查时） | 任何装了 `pwsh` 的系统 |
@@ -15,6 +16,9 @@
 
 - **18.17 不是随手写的最小值**：`core/ops.mjs` 的 `run()` 用 `AbortSignal.any`（Node 18.17 / 20.3 才有）；
   18.0–18.16 会在第一次跑子进程时抛 `TypeError`。
+- `charm` 有两个「不在包管理器里」的依赖：`uv`（缺它退 2 `ENV_MISSING`）与第三方 **GPL-3.0** 技能目录
+  （发现顺序 `--charm-dir` > `PCB_CHARM_DIR` > `vendor/anime-pcb-charm` > `~/.dsh/skills/anime-pcb-charm`；
+  `--install` 可 clone）。它**不需要** EDA，除非加 `--push`。
 - `package.json` **故意不写** `"os"` 字段：写 `["win32"]` 会让 Linux/macOS 用户连 `fabcheck` 都装不上。
 - 本机实测（2026-12-05，`node -v` / `python --version` / `pwsh -v` / `git --version` 复算）：
   Node v24.19.0、Python 3.11.7、PowerShell 7.7.0、git 2.55.0.windows.2。这些会变，别当常量引用。
@@ -30,6 +34,7 @@
 | `PCB_AUTO_NODE` | 指定 Node 可执行文件（默认是跑 `core/ops.mjs` 的那个） |
 | `PCB_AUTO_PWSH` | 指定 `pwsh`（`build` / `verify` 用） |
 | `PCB_AUTO_PYTHON` | 指定 Python（`census` 用） |
+| `PCB_CHARM_DIR` | 指定 `charm` 的第三方技能目录（优先于 `vendor/anime-pcb-charm` 与 `~/.dsh/skills/anime-pcb-charm`） |
 | `PCB_AUTO_LCEDA` | 指向 **`lceda-pro.exe` 这个可执行文件**，不是安装目录（备用名 `LCEDA_PRO_EXE`，前者优先） |
 | `PCB_AUTO_GIT` | 指定 `git`（`test/_git.mjs` 用它把「缺 git」归到退出码 2） |
 
@@ -43,7 +48,7 @@ npm install                 # 不装 → 契约闸门 scripts/staticcheck.js 会
 node cli/pcb.mjs doctor     # 只读自检（JSON）；人读加 --human
 ```
 
-`doctor` 是正式的第 6 个操作（`OPS` 里有它，MCP / 插件侧是 `pcb_doctor`）。
+`doctor` 是 `OPS` 表里的正式操作之一（MCP / 插件侧是 `pcb_doctor`）。
 `npm run doctor` 仍指向独立的 `scripts/preflight.mjs`，是另一条入口；下面说的都是 `pcb doctor`。
 
 它检查 10 项并区分「阻塞」与「提醒」：Node ≥ 18.17、`acorn` + `eslint-scope`、`pwsh` 7、`git`、

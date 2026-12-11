@@ -26,6 +26,26 @@ MCP 工具名是同名加 `pcb_` 前缀。**本页只记最终形态**，能力�
 示例：`node cli/pcb.mjs idea-to-design "做一个 SHT30 温湿度采集板" --dry`
 失败时先看什么：stderr 里被点名的器件；确认 `designs/_catalog.json` 里有对应 LCSC 号与引脚。
 
+## `charm`
+
+用法：`node cli/pcb.mjs charm <图片> [--width 55] [--mask "#2C4E8A"] [--layers 2] [--gerber] [--fabcheck] [--push] [--dry-run] [--install]`
+
+| 参数 | 必填 | 说明 |
+|---|---|---|
+| `image`（位置参数） | 是 | 角色图（相对仓库根或绝对路径） |
+| `--width` / `--mask` / `--layers` | 否 | 成品宽度（默认 55 mm）/ 阻焊底色 hex / `2` 或 `6`（默认 `2`） |
+| `--out` | 否 | 产物目录，默认 `out/charm-<slug>-<YYYYMMDD-HHmmss>` |
+| `--dry-run` | 否 | 只打印计划：零写盘、零子进程（也不探活 `uv`） |
+| `--install` | 否 | 技能目录缺失时从 Gitee clone 到 `vendor/anime-pcb-charm/` 并 `uv sync` |
+| `--push` | 否 | 灌进嘉立创 EDA 专业版（V4.1.70+，需要客户端在跑；**本仓库未验证**） |
+
+其余参数（`--gold-dense` / `--line-mode` / `--back-image` / `--tab` / `--clear` / `--project` / `--cli-path` / `--charm-dir`）见 [挂件](../../.agents/skills/pcb-auto/references/CHARM.md)。
+
+退出码与 `build` 同构 —— **导出失败算结论，跑不起来算没量成**：`0` 产物齐全（要求 `fabcheck` 时它判可下单）/ `1` 结论为否（`design` / `export` / `gerber` 任一阶段非 0，或 `fabcheck` `orderable=false`；**同一次里两者都有时报 1**）/ `2` 没能测（缺 `uv`、技能目录找不到且没给 `--install`、图片不存在、超时或取消、空 GTP 补包 / zip 追加 / 改名没做成、`fabcheck` 输出不可解析或它自己退 2、`--push` 失败）。
+示例：`node cli/pcb.mjs charm test/fixtures/charm-face.png --width 55 --layers 2 --mask "#2C4E8A"`（退 0；随后 `fabcheck` 退 0，0 阻断 / 2 警告）
+失败时先看什么：`stages[]` 里哪一段退出非 0；`charm.json` 的 `compat` / `fabcheck` / `push`；缺 `uv` 或技能目录时看 `error.detail` 与 `nextAction`。
+**边界**：离线 `--gerber` 不替代 EDA 的 DRC / 导出；`--push` 灌板未在本机验证；离线包不含钢网层，集成层补的是**合法空 GTP**（只声明空层，不是伪造铜 / 丝印）。详见 [CHARM](../../.agents/skills/pcb-auto/references/CHARM.md)。
+
 ## `build`
 
 用法：`node cli/pcb.mjs build <设计 JSON 路径>`

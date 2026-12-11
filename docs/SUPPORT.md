@@ -168,6 +168,7 @@ node install/install.mjs --write    # 写项目内配置文件（写前备份，
 | 操作 | Node 下限 | 还要什么 | 哪能跑 |
 |---|---|---|---|
 | `idea-to-design` | ≥ 18.17 | 无（只用 Node 内置模块） | 任何系统 |
+| `charm`（图 → 挂件） | ≥ 18.17 | `uv`（Python 3.9+，numpy / shapely / Pillow / opencv-python-headless / scikit-image 由 `uv sync` 装）+ 本机第三方技能目录（GPL-3.0，不入库）；`--push` 另需嘉立创 EDA Pro V4.1.70+ | 任何系统（`--push` 还要求那台机器有 EDA 客户端） |
 | `fabcheck` | ≥ 18.17 | 无（只用 Node 内置模块） | 任何系统 |
 | `census` | ≥ 18.17 | Python 3（`python`，或用 `PCB_AUTO_PYTHON` 指路） | 任何系统 |
 | `verify` | ≥ 18.17 | PowerShell 7（`pwsh`）+ Python 3（全判据含普查时） | 任何装了 `pwsh` 的系统 |

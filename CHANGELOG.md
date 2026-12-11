@@ -5,6 +5,55 @@
 > 每条都尽量给出**可复算的依据**（闸门名、提交、或仓库内的探针文档）。
 > 没有依据的结论不写进来 —— 那是口号，不是记录。
 
+## [v1.5.0] — 2026-12-11
+
+主题：**第三个入口 `charm` —— 一张角色图 → 一块能被同一个 `fabcheck` 检查的装饰性 PCB 挂件。**
+
+### 新增
+
+- **`charm`：图片 → 挂件（新增写盘操作）**（`core/charm.mjs` + `core/ops.mjs` 的 `OPS` 表）。
+  上游是一个第三方 Python 技能（**GPL-3.0**，Gitee `xuelianer1218/anime-pcb-charm`，作者挽洲），
+  本仓库**不入库**、只以子进程调用；集成层 `core/charm.mjs` 是 MIT。
+  - 命令：`node cli/pcb.mjs charm art.png --width 55 --mask "#2C4E8A"`；`--dry-run` 零写盘、零子进程。
+  - 产物目录：`design.json`、`preview_front.png` / `preview_back.png` / `preview_real.png`、
+    `report.txt`、`eda_payload.json`、`Gerber.zip`、`board-manifest.json`、`charm.json`。
+  - 退出码与 `build` 同构（**导出失败算结论，跑不起来算没量成**）：`0` 产物齐全（要求 `fabcheck` 时
+    它判可下单）/ `1` **结论为否**：`design` / `export` / `gerber` 任一阶段非 0（图被拒或没转出产物），
+    或 `fabcheck` `orderable=false`（有阻断）；**同一次里 1 与 2 都成立时报 1** / `2` **没能测**：
+    缺 `uv`、技能目录找不到且没给 `--install`、图片不存在、超时或取消、适配层没做成（空 GTP 补包 /
+    zip 追加 / 改名）、`fabcheck` 输出不可解析或它自己退 2、`--push` 失败。`--push` 失败**不回滚**
+    已产出的文件，`charm.json` 里写 `push.ok=false` 与 stderr 尾部。
+  - **升级影响**：老客户端不会自动发现它；`list` / `describe` / MCP `tools/list` / 插件工具表都从
+    `OPS` 表生成，所以三个壳同时多出这一项。它需要 `uv`（Python 3.9+，依赖由 `uv sync` 装），
+    **不需要** EDA —— 只有 `--push` 才需要嘉立创 EDA 专业版客户端（V4.1.70+）。
+- **`board-manifest.json` 的 `decorative` 用法**：0 器件装饰板用 `boardClass: "decorative"` +
+  `declaredAbsent`（`bom` / `pnp` / `netlist` / `board_pdf` / `testpoints`）+ 非空 `rationale` 声明
+  「按板类不需要」。抑制只进 `notes` 的 `declared.absent.<name>`，**不进 `passes`**；声明与事实不符
+  记 `manifest.declaration.stale`。契约见 [docs/BOARD-MANIFEST.md](docs/BOARD-MANIFEST.md)。
+- **离线 Gerber 的两处适配（必须知道，否则会读成「伪造产物」）**：
+  1. 上游离线包叫 `charm-Gerber.zip`，`fabcheck` 只认 `Gerber.zip` —— 集成层复制改名，原件保留。
+  2. 上游 0 器件板不产钢网层，而 `fabcheck` 要求 8 层齐全 —— 集成层补一个**只含文件头的合法空
+     `GTP`**（0 图元），并写进 `board-manifest.json` 的 `rationale` 与 `charm.json` 的
+     `compat.addedLayers`。它只声明「这一层确实为空」，不是伪造铜 / 丝印。
+- **第三方 GPL 技能的安装方式**：`node cli/pcb.mjs charm art.png --install` 会从 Gitee clone 到
+  `vendor/anime-pcb-charm/`（已进 `.gitignore`，不随仓库分发）并 `uv sync`；也可以手工装到
+  `~/.dsh/skills/anime-pcb-charm/`。目录发现顺序：`--charm-dir` > `PCB_CHARM_DIR` >
+  `vendor/anime-pcb-charm` > `~/.dsh/skills/anime-pcb-charm`。许可边界见 [NOTICE.md](NOTICE.md)。
+
+### 边界（本版明确不主张）
+
+- **`--push` 没有在本机验证过完整 EDA 灌板。** `--gerber`（默认）是离线备选，能出可被 `fabcheck`
+  检查的 Gerber，但**不替代** EDA 的 DRC 与导出；上游自述推荐的主路线才是灌进 EDA 再 DRC / 导出。
+- **没有任何一块挂件被制造过。** `fabcheck` 退 0 仍是文件层面的判断。
+
+### 证据
+
+- 实测（as-of **2026-12-11T22:19:33+08:00**，输入 `test/fixtures/charm-face.png`（900×900 PNG 平涂卡通夹具），
+  `--width 55 --layers 2 --mask "#2C4E8A"`）：成品 **55.90 × 92.95 mm**；板 3923 mm²、
+  沉金 19.2 mm²（= 19.2 ÷ 3923 = **0.49 %**）、白油 618 mm²、有铜 3157 mm²；
+  线稿 1263 条曲线 / 5518 控制点；`node cli/pcb.mjs fabcheck <该产物目录>` → 退出 **0**
+  （0 阻断 / 2 警告，分母 = 该目录这一批产物）。
+
 ## [v1.4.0] — 2026-12-07
 
 主题：**把「能不能下单」之外的两类判据补成可复跑的量具 —— 外部规则的静态评审（`review`）与

@@ -33,6 +33,7 @@
 | `build`：整条流水线（布局 → 布线 → DRC → 导出） | 仅 Windows + EDA Pro 4.1.111；2–20 分钟；本版发布把现场构建列为 deferred | 证据在 `out/` 产物与 [STATUS](STATUS.md) 的 `build` 行 |
 | `verify`：交付一致性判据 | 需 pwsh 7；会重写 `out/_probe/` 已发布证据，本版未重跑 | `pwsh -NoProfile -File verify-delivery.ps1` |
 | `review`：外部规则的静态评审（vendored kicad-happy v3.0.2，只读） | **不是电气验证**（不测短路 / 间距 / 连通性）；不联网；规则本体是上游的，误报漏报归上游；显式点名的 stage 跑不起来 ⇒ 退 2 | `node cli/pcb.mjs review examples/d1`（退 0，1 条 warning `GR-003`）；`node test/review-gate.mjs`；[REVIEW](../.agents/skills/pcb-auto/references/REVIEW.md) |
+| `charm`：一张角色图 → 0 器件装饰挂件（离线 Gerber 路线） | 需要 `uv` + 本机第三方 **GPL-3.0** 技能目录（不入库）；**`--push` 灌 EDA 未验证**；离线 Gerber **不替代** EDA 的 DRC / 导出；离线包不含钢网层，集成层补的是**合法空 GTP**（只声明空层，不是伪造铜 / 丝印） | `node cli/pcb.mjs charm test/fixtures/charm-face.png --width 55 --layers 2 --mask "#2C4E8A"`（退 0）；随后 `fabcheck` 退 0（0 阻断 / 2 警告）；[CHARM](../.agents/skills/pcb-auto/references/CHARM.md) |
 | `place-audit`：布板质量代理量具（只读） | **全是代理指标**：交叉数不是布线成本；MST / 去耦是器件中心→中心；courtyard 用 `SIZES` 碰撞盒近似（下界）；**从不产生 exit 1**；0 交叉要看分母（0/0 不是满分） | `node cli/pcb.mjs place-audit examples/d1`（退 0，退化输入）；`node test/place-audit-gate.mjs`；[PLACEMENT-PRINCIPLES](PLACEMENT-PRINCIPLES.md) |
 | `--review` 可选挂载（`fabcheck` / `verify`） | 只附加评审，**不改变原结论与退出码** | `node cli/pcb.mjs fabcheck examples/d1 --review`；`node test/review-gate.mjs` |
 | 接入 19 个客户端 | 协议级覆盖，不逐个验证配置键名 | `node install/install.mjs --list`；[SUPPORT](SUPPORT.md) 的验证等级 |
@@ -67,6 +68,7 @@
 | 不声称任何板被制造过 | 全部「可打样」都是文件层面判断，见 [NOTICE](../NOTICE.md) |
 | `fabcheck` 不查电气间距 / 短路 / 连通性 | 那三件归 EDA DRC 与 `scripts/verify-drc.js`；「能不能下单」是两者的合取，见 [README](../README.md) 已知限制第 7 条 |
 | 不把 `review` 的 0 当电气验证、不把 `place-audit` 的读数当布线成本 | 一个是静态规则评审，一个是中心距 / 交叉数的代理指标；两者都不改变 `fabcheck` 的退出码，见 [README](../README.md) 已知限制第 9 条 |
+| 不用 `charm` 的离线 Gerber 替代 EDA 的 DRC / 导出 | 离线包能过 `fabcheck`，但 `fabcheck` 只判产物可制造性；上游推荐的主路线是 `--push` 灌进嘉立创 EDA 专业版再 DRC / 导出，本仓库没有把它当默认、也没有验证过完整灌板；且离线包不含钢网层，集成层补的是**合法空 GTP**（只声明空层），见 [CHARM](../.agents/skills/pcb-auto/references/CHARM.md) |
 | 不为每个平台各写一份适配 | MCP 与 CLI 是协议，不是平台；只有原生插件格式才写薄壳，见 [SUPPORT](SUPPORT.md) |
 | 不支持 KiCad / Altium / Eagle | 只支持嘉立创 EDA 一家；换厂商等于重做 API 逆向 |
 | 不放宽证据标准换绿色读数 | 闸门红就是红；「没测」不记成「通过」，见 [AGENTS.md](../AGENTS.md) |
