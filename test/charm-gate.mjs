@@ -179,7 +179,7 @@ check('参数键名是 kebab-case（且没有 camelCase 镜像）', () => {
   const r = run(['describe', 'charm'], { env: CLEAN_ENV })
   assert(r.code === 0, `exit ${r.code}`)
   const keys = Object.keys(r.json?.args || {})
-  for (const k of ['image', 'gold-dense', 'line-mode', 'back-image', 'dry-run', 'charm-dir', 'cli-path']) {
+  for (const k of ['image', 'gold-dense', 'line-mode', 'back-image', 'dry-run', 'charm-dir', 'cli-path', 'no-skin-silk']) {
     assert(keys.includes(k), `参数表里缺 --${k}：${keys.join(',')}`)
   }
   // CLI 的 parseArgs 用参数键名逐字查表，所以名字一旦写成 camelCase，
@@ -211,6 +211,25 @@ check('pcb charm <图> --dry-run → exit 0，计划含 --gold-dense 0.65', () =
   assert(all.includes('export_eda.py'), '计划里没有 export 阶段')
   assert(/pcb\.mjs\s+fabcheck/.test(all), '计划里没有 fabcheck 阶段（可下单判定的唯一权威）')
   return `${j.plan.commands.length} 条命令，含 --gold-dense 0.65`
+})
+
+/*
+ * `--no-skin-silk` 是「开关型」参数：它只会**追加**一个上游开关，默认必须不出现。
+ * 两个方向都断言，是因为只测「开了会出现」的话，一个恒真追加（无条件 push）也能绿 ——
+ * 而那种 bug 会让默认路线悄悄改掉，用户看到的白油肚子突然没了。
+ */
+check('--no-skin-silk 只在显式给时才进计划（默认真不出现）', () => {
+  const off = run(['charm', 'test/fixtures/charm-face.png', '--dry-run'], { env: CLEAN_ENV })
+  assert(off.code === 0, `默认干跑 exit ${off.code}`)
+  const offAll = off.json.plan.commands.join('\n')
+  assert(!offAll.includes('--no-skin-silk'), '没给 --no-skin-silk 时计划里却出现了它（默认被改了）')
+
+  const on = run(['charm', 'test/fixtures/charm-face.png', '--dry-run', '--no-skin-silk'], { env: CLEAN_ENV })
+  assert(on.code === 0, `带 --no-skin-silk 干跑 exit ${on.code}\n${on.stderr.slice(0, 400)}`)
+  const designCmd = on.json.plan.commands.find((c) => c.includes('pcb_charm.py design'))
+  assert(designCmd, '计划里找不到 design 命令')
+  assert(designCmd.includes('--no-skin-silk'), `design 命令没带 --no-skin-silk：${designCmd}`)
+  return '默认不带、显式带'
 })
 
 check('kebab 参数的值真的透传进计划（--line-mode skeleton --gold-dense 0.8）', () => {

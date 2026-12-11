@@ -746,6 +746,10 @@ function parseCharmArgs(args, root) {
       cliPath,
       charmDirArg: typeof raw['charm-dir'] === 'string' ? raw['charm-dir'].trim() : '',
       install: asBool(raw.install, false),
+      // 默认关（= 保持上游默认的「肤色打白油」）。卡通角色那片奶油色肚子/脸如果被印成
+      // 一大块白油，预览上会像挖空；这个开关把它改归「无铜浅色」（透基材底色），
+      // 视觉上就是一层浅色阻焊，实测白油面积 218 → 14 mm²。
+      noSkinSilk: asBool(raw['no-skin-silk'], false),
       dryRun: asBool(raw['dry-run'], false),
     },
   }
@@ -853,6 +857,7 @@ function buildStagePlan(conf, charmDir) {
   if (conf.lineMode) designArgv.push('--line-mode', conf.lineMode)
   if (conf.backImage) designArgv.push('--back-image', conf.backImage)
   if (conf.tab) designArgv.push('--tab', conf.tab)
+  if (conf.noSkinSilk) designArgv.push('--no-skin-silk')
   plan.push({ name: 'design', cmd: 'uv', argv: designArgv, cwd: charmDir, timeoutMs: T.design })
 
   plan.push({
@@ -1455,6 +1460,9 @@ export async function charmOp(args = {}, opt = {}) {
       'line-mode': conf.lineMode || '',
       'back-image': conf.backImage || '',
       tab: conf.tab || '',
+      // 非默认开关必须进回执：`charm.json` 是这块板的「怎么造出来的」唯一记录，
+      // 少一个开关就重放不出同一块板（stage 的 cmd 里有，但那是命令串，不是结构化参数）。
+      'no-skin-silk': conf.noSkinSilk,
       gerber: conf.gerber,
       fabcheck: conf.fabcheck,
       push: conf.push,

@@ -39,7 +39,7 @@ MCP 工具名是同名加 `pcb_` 前缀。**本页只记最终形态**，能力�
 | `--install` | 否 | 技能目录缺失时从 Gitee clone 到 `vendor/anime-pcb-charm/` 并 `uv sync` |
 | `--push` | 否 | 灌进嘉立创 EDA 专业版（V4.1.70+，需要客户端在跑；**本仓库未验证**） |
 
-其余参数（`--gold-dense` / `--line-mode` / `--back-image` / `--tab` / `--clear` / `--project` / `--cli-path` / `--charm-dir`）见 [挂件](../../.agents/skills/pcb-auto/references/CHARM.md)。
+其余参数（`--gold-dense` / `--line-mode` / `--back-image` / `--no-skin-silk` / `--tab` / `--clear` / `--project` / `--cli-path` / `--charm-dir`）见 [挂件](../../.agents/skills/pcb-auto/references/CHARM.md)。
 
 退出码与 `build` 同构 —— **导出失败算结论，跑不起来算没量成**：`0` 产物齐全（要求 `fabcheck` 时它判可下单）/ `1` 结论为否（`design` / `export` / `gerber` 任一阶段非 0，或 `fabcheck` `orderable=false`；**同一次里两者都有时报 1**）/ `2` 没能测（缺 `uv`、技能目录找不到且没给 `--install`、图片不存在、超时或取消、空 GTP 补包 / zip 追加 / 改名没做成、`fabcheck` 输出不可解析或它自己退 2、`--push` 失败）。
 示例：`node cli/pcb.mjs charm test/fixtures/charm-face.png --width 55 --layers 2 --mask "#2C4E8A"`（退 0；随后 `fabcheck` 退 0，0 阻断 / 2 警告）

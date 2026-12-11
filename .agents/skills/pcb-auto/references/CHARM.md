@@ -35,6 +35,7 @@ node cli/pcb.mjs describe charm                          # 完整契约（参数
 | `--line-mode` | 否 | `auto` | `auto` / `skeleton` / `boundary` / `centerline` |
 | `--back-image` | 否 | 不传 = 背面镜像正面 | 背面图路径（双面独立图案） |
 | `--tab` | 否 | `auto` | `auto` / `left` / `right` / `none`（挂孔位置） |
+| `--no-skin-silk` | 否 | `false` | 关掉上游默认的「肤色打白油」：卡通角色大片奶油色（肚子/脸）会印成一整块白油，预览上像挖空；开了它改归无铜浅色（透基材底色）。实测（2026-12-12，500×500 卡通图，`--line-mode boundary --gold-dense 0.75`，分母=整板 2678 mm²）白油 218 → 14 mm² |
 | `--gerber` | 否 | `true` | 导出离线 `Gerber.zip` |
 | `--fabcheck` | 否 | `true` | Gerber 出完后跑 `fabcheck`（依赖 `--gerber`） |
 | `--push` | 否 | `false` | 灌进嘉立创 EDA 专业版（需要客户端在跑） |
