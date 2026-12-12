@@ -35,6 +35,8 @@ node cli/pcb.mjs describe charm                          # 完整契约（参数
 | `--line-mode` | 否 | `auto` | `auto` / `skeleton` / `boundary` / `centerline` |
 | `--back-image` | 否 | 不传 = 背面镜像正面 | 背面图路径（双面独立图案） |
 | `--tab` | 否 | `auto` | `auto` / `left` / `right` / `none`（挂孔位置） |
+| `--tab-xy` | 否 | 不传 = 由 `--tab` 决定 | 显式钉住挂孔中心，形如 `"32.9,7"`（mm；原点 = 图片左上角，y **向下**）。与 `--tab` 的 `left` / `right` / `none` **互斥**（同给会被拒）；`--tab auto` 偏了就改用它 |
+| `--preprocess` | 否 | `true` | 设计前先跑上游 `preprocess.py`：去投影 / 水印并紧裁主体，产物 `<out>/preprocessed.png`，design 用该图；`--preprocess=false` 用原图（见下面「为什么默认先 preprocess」） |
 | `--no-skin-silk` | 否 | `false` | 关掉上游默认的「肤色打白油」：卡通角色大片奶油色（肚子/脸）会印成一整块白油，预览上像挖空；开了它改归无铜浅色（透基材底色）。实测（2026-12-12，500×500 卡通图，`--line-mode boundary --gold-dense 0.75`，分母=整板 2678 mm²）白油 218 → 14 mm² |
 | `--gerber` | 否 | `true` | 导出离线 `Gerber.zip` |
 | `--fabcheck` | 否 | `true` | Gerber 出完后跑 `fabcheck`（依赖 `--gerber`） |
@@ -50,6 +52,7 @@ node cli/pcb.mjs describe charm                          # 完整契约（参数
 
 | 文件 | 是什么 |
 |---|---|
+| `preprocessed.png` | preprocess 的输出（`--preprocess` 默认开时才写）：去投影 / 水印 + 紧裁后的图，design 用的就是它 |
 | `design.json` | 挂件几何（曲线 / 区域 / 配色） |
 | `preview_front.png` / `preview_back.png` / `preview_real.png` | 正面 / 背面 / 拟真预览 |
 | `report.txt` | 上游技能的量：成品尺寸、面积、曲线条数 |
@@ -70,6 +73,32 @@ node cli/pcb.mjs describe charm                          # 完整契约（参数
    集成层补一个**只含文件头的合法空 `GTP`**（0 图元，文件名 `Gerber_charm_TopSteelPaste.GTP`），
    并写进 `board-manifest.json` 的 `rationale` 与 `charm.json` 的 `compat.addedLayers`。
    它声明的是「这一层确实为空」；**不是**伪造铜 / 阻焊 / 丝印。
+
+## 为什么默认先 preprocess（第三处适配：设计前先洗图）
+
+`--preprocess`（默认 `true`）在 design **之前**先跑上游的 `preprocess.py`：去投影 / 去水印、紧裁到主体，
+产物落在 `<out>/preprocessed.png`，design 用的就是它；`--preprocess=false` 直接用原图。
+
+**为什么默认开**：design 阶段是「照图找轮廓和配色」的，投影和水印也是像素 —— 先不洗，它们就会跟主体
+一起参与描边与配色（上游 `preprocess.py` 存在的理由就是这个）。集成层不替它判断「哪些像素算主体」，
+只负责按顺序调用、把读数写进回执。实测对照只有三行，每行都带命令 / as-of / 分母（输入同一张 500×500
+`cute.jpg`：白底 + 左下灰色投影 + 右下角水印；分母 = 该次产物的整板面积）：
+
+1. **默认**（preprocess 开）+ `--tab-xy "32.9,7"`，as-of **2026-12-12T09:54:35+08:00**
+   （`_tmp/charm-real/def-xy/`）：成品 **55.90 × 60.68 mm**、挂孔 **(32.90, 7.00) mm**（顶部居中）、
+   金区 **20.4 mm² = 1.09 %**（÷ 整板 1870 mm²）。
+2. **推荐档**（再加 `--line-mode boundary --gold-dense 0.75 --no-skin-silk`），as-of **2026-12-12T09:53:31+08:00**
+   （`_tmp/charm-real/opt-final/`）：同一尺寸、同一挂孔、金区 **90.6 mm² = 4.85 %**（÷ 整板 1870 mm²）
+   —— 这是「金线更密」的那一档，**不是**默认开关的结果。
+3. **不给 `--tab-xy`**（`--tab auto`，同一推荐档参数），as-of **2026-12-12T09:48:15+08:00**
+   （`_tmp/charm-real/opt2/`）：成品 **55.90 × 58.45 mm**、挂孔 **(14.68, 50.15) mm**（左下），
+   信封 `warnings` 出现 `charm.tab.not_top`（该次金区 90.4 mm² = 4.81 %，÷ 整板 1880 mm²）。
+
+preprocess 的读数（三次独立运行一致）：输出 532×532，`preprocess.py` 打印的主体 bbox = **(22,24)–(453,477)**
+（**原图坐标**；输出图另外带 16 px 留白，两套坐标别混用），`whitenedPx` = 0（涂白的边缘墨迹 0）。
+
+**它仍然是上游的代码**：集成层只以子进程调用 `preprocess.py`，不重写图像处理 ——
+GPL-3.0 边界与前面两处一样不变（技能目录不入库，见 [NOTICE](../../../../NOTICE.md) §四）。
 
 ## 退出码（三态，处置相反）
 
@@ -107,6 +136,8 @@ node cli/pcb.mjs describe charm                          # 完整契约（参数
 | exit 1 但 `fabcheck.orderable=true` | `design` / `export` / `gerber` 阶段非 0 | 看 `stages` 里哪一段退出非 0：这是「图被拒 / 没转出产物」，属结论，不是环境问题 |
 | `push.ok=false`（exit 2） | `--push` 阶段失败：EDA 侧没完成 | 产物保留；看 `charm.json` 的 `push` 与 stderr 尾部，修 EDA 侧再重跑 `--push`；若同一次 `fabcheck` 有阻断，按 **1 优先** 报 1 |
 | `--dry-run` 什么都没产出 | 设计行为 | 它只打印 `plan.charmDir` 与 `plan.commands`；确认计划对了再去掉 `--dry-run` |
+| 挂孔不在顶部（信封 `warnings` 里有 `charm.tab.not_top`） | `--tab auto` 在外形不对称（帽子 / 歪头 / 侧脸）或紧裁后主体偏移时会算偏 | 用 `--tab-xy "32.9,7"` 显式钉住（mm；原点 = 图片左上角，y 向下）；它与 `--tab` 的 `left` / `right` / `none` 互斥，二选一 |
+| preprocess 误裁（主体被裁掉一块 / 该留的留丢了） | 上游把背景或细节当成要去的部分 | 加 `--preprocess=false` 用原图（图已自己洗过时也走这条）；两边都不满意就先手工出一张干净的图再传 |
 
 ## 实测（2026-12-11T22:19:33+08:00，本机）
 

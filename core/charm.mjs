@@ -497,9 +497,93 @@ function lastLine(s) {
   return lines.length ? lines[lines.length - 1] : ''
 }
 
+/**
+ * 从 `scripts/preprocess.py` 的 stdout 里取两个读数。
+ *
+ * 上游打印的是（缩进两格、全角冒号也可能出现）：
+ *   预处理完成：<out>
+ *     主体 bbox: (22, 24) - (453, 477)
+ *     涂白的边缘墨迹像素: 0
+ *
+ * **解析失败不报错、置 null**：这两个数只是「这次清洗动了什么」的旁注，
+ * 不是可下单判据。为了一个格式变更把整条流水线判红，是用旁注否决主结论。
+ * 全程解析不到 ⇒ null（而不是一堆 null 字段），让「没读到」与「读到 0」可区分。
+ *
+ * @param {string} stdout
+ * @returns {{subjectBbox: number[]|null, whitenedPx: number|null}|null}
+ */
+function parsePreprocessReadout(stdout) {
+  const text = String(stdout || '')
+  const bbox = text.match(
+    /主体\s*bbox\s*[:：]\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s*-\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)/)
+  const white = text.match(/涂白的边缘墨迹像素\s*[:：]\s*(\d+)/)
+  if (!bbox && !white) return null
+  return {
+    subjectBbox: bbox && bbox.slice(1, 5).every((v) => Number.isFinite(Number(v)))
+      ? bbox.slice(1, 5).map(Number)
+      : null,
+    whitenedPx: white ? Number(white[1]) : null,
+  }
+}
+
+/**
+ * 从 `report.txt` 里取「成品尺寸」与「挂环中心」。
+ *
+ * 上游那两行的实际形态（见 `_tmp/charm-real/final2/report.txt`）：
+ *   成品尺寸 : 55.90 x 76.85 mm（--width 55 指主体宽度，成品还含边缘余量）
+ *   挂环 : 板内中心 (44.77, 4.00) mm；外形 Ø7.2 / 焊盘 Ø4.5（环壁 0.45）/ 孔 Ø3.6
+ *
+ * 读不到就返回 null（**不编数字**）：report.txt 的措辞是上游的事，
+ * 它一变，正确的行为是「这次不给挂孔提醒」，而不是拿一个默认几何去吓人。
+ *
+ * @param {string} outDir
+ * @returns {{x: number, y: number, width: number, height: number}|null}
+ */
+function parseReportTab(outDir) {
+  let text
+  try { text = readFileSync(join(outDir, 'report.txt'), 'utf8') } catch { return null }
+  const size = text.match(/成品尺寸\s*[:：]\s*([\d.]+)\s*[x×]\s*([\d.]+)\s*mm/)
+  const tab = text.match(/挂环\s*[:：]\s*板内中心\s*\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)\s*mm/)
+  if (!size || !tab) return null
+  const [width, height, x, y] = [Number(size[1]), Number(size[2]), Number(tab[1]), Number(tab[2])]
+  if (![width, height, x, y].every(Number.isFinite)) return null
+  return { x, y, width, height }
+}
+
+/**
+ * 挂孔不在顶部 1/3 时的提醒。
+ *
+ * 为什么值得一条 warning：`--tab auto` 找的是「轮廓最高点」，外形不对称（帽子 / 歪头 /
+ * 紧裁 / 有投影）时最高点会跑到侧下方，挂环落在左下（实测 (14.68, 50.15) mm），
+ * 挂起来是歪的 —— 而产物、fabcheck、Drc 全绿，没有任何一步会报错。这个提醒是唯一
+ * 会说出「把它挂起来会歪」的地方。
+ *
+ * 阈值取 H/3：顶部 1/3 是「能挂着不翻」的经验区；比这更靠下的位置，重心已经不对。
+ * 提醒里给的是**可以直接抄**的命令（x 取 W/2 保留一位小数、y 建议 7），
+ * 而不是「请调整挂孔位置」这种抄不动的话。
+ */
+function tabWarning(t) {
+  if (t.y <= t.height / 3) return null
+  const suggest = `${(t.width / 2).toFixed(1)},7`
+  return {
+    id: 'charm.tab.not_top',
+    msg: `挂孔在 y=${t.y} mm（板高 ${t.height}），不在顶部；想挂在顶部用 --tab-xy ${suggest} 重跑（y 取 5~8 之间均可）`,
+    detail: { x: t.x, y: t.y, height: t.height },
+  }
+}
+
 /** 每个阶段失败时，能真正照着做的那一句（不是「请重试」）。 */
 function nextActionForStage(stage, charmDir) {
   switch (stage) {
+    /*
+     * preprocess 失败是唯一一条「可能跟图本身有关」的前置失败：上游跑起来了、读了图、
+     * 然后拒绝它（不是标准 PNG/JPG、已损坏、或整张图都被判成边缘墨迹）。处置是
+     * 「先确认图片本身，再考虑绕过这一步」—— 绕过时必须显式 `--preprocess=false`，
+     * 不能让我们偷偷退回原图（那会把「清洗没跑」变成「清洗跑了但没用」，读者分不清）。
+     */
+    case 'preprocess':
+      return '图片可能不是标准 PNG/JPG 或已损坏；先用 --preprocess=false 试原图，'
+        + '确认是图片的问题还是清洗这一步的问题（要保留清洗就换一张导出的 PNG 重试）'
     case 'design':
       return '按 stderr 里的上游提示调参数重跑：--gold-dense 0.7~0.8 或 --line-mode centerline；'
         + '主体不足 200px 的小图会被拒（换清晰原图）；双面参数也可以先去掉 --back-image 试一张'
@@ -577,6 +661,13 @@ function interrupted(ctx, rec, r) {
 const LINE_MODES = ['auto', 'skeleton', 'boundary', 'centerline']
 const TABS = ['auto', 'left', 'right', 'none']
 
+/**
+ * `--tab-xy` 的合法形态：`x,y`，两个十进制数（可负、可带小数），逗号两侧空格随意。
+ * 与上游 `parse_xy` 的接受面同宽 —— 宽一倍会让我们放过去一个上游必拒的值，
+ * 窄一分会把用户抄来的 `32.9, 7` 拦在门外。
+ */
+const TAB_XY_RE = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/
+
 /** 布尔值收三种形态：MCP 传布尔、CLI 传字符串、配置文件传 0/1。 */
 function asBool(v, dflt) {
   if (v === undefined || v === null || v === '') return dflt
@@ -617,6 +708,20 @@ function isFile(p) {
 function isDir(p) {
   try { return existsSync(p) && statSync(p).isDirectory() } catch { return false }
 }
+
+/** 预清洗产物落在输出目录里（与 design.json / report.txt 同处，便于整目录留档）。 */
+const preprocessedPath = (conf) => join(conf.outDir, 'preprocessed.png')
+
+/**
+ * `design` 阶段真正吃的输入图。
+ *
+ * 预清洗开着就吃清洗后的图，**且不看文件在不在**：实跑时 preprocess 阶段退 0 之后
+ * 会验产物（缺 / 0 字节 ⇒ MEASUREMENT_FAILED，见 STAGE_OUTPUTS），所以走到 design 时
+ * 文件必然存在。dry-run 时它当然还不存在 —— 而计划要显示的正是「真跑会用哪张图」，
+ * 拿 `existsSync` 去判会让干跑显示原图、实跑显示清洗图，两者漂开。
+ * 换句话说：这里的判据是**配置**，不是**磁盘**；磁盘那一半由 preprocess 的产物校验负责。
+ */
+const designImageFor = (conf) => (conf.preprocess ? preprocessedPath(conf) : conf.imagePath)
 
 /**
  * 解析并校验参数。**全部校验都在这里做完**：跑一次 design 要几十秒，
@@ -697,6 +802,40 @@ function parseCharmArgs(args, root) {
     }
   }
 
+  /*
+   * `--tab-xy`：钉死挂环中心（mm，原点 = 图片左上角，y 向下）。
+   *
+   * 为什么需要它：上游的 `--tab auto` 是「找轮廓最高点放挂环」，外形不对称时
+   * （帽子 / 歪头 / 侧脸 / 紧裁）最高点不在正中，挂环会偏到一侧（实测偏到左下
+   * (14.68, 50.15) mm），挂起来是歪的。上游文档的推荐做法就是拿 `--tab-xy` 钉住。
+   *
+   * 为什么和 `--tab` 的 left/right/none **互斥**：auto/left/right/none 是「让上游按
+   * 规则自己选位置」，tab-xy 是「我已经算好了，别猜」。两者同时给时上游会以一个
+   * 优先级静默覆盖另一个 —— 用户写下的那条被丢掉，而结果看起来完全正常。
+   * 本仓库对「静默忽略你明确说的那句话」一律报错（同 discoverSkill 的显式路径策略）。
+   * `--tab auto` 与 tab-xy 同给不算冲突：auto 本来就是默认值，我们只是不再显式传它。
+   */
+  let tabXy = ''
+  if (raw['tab-xy'] !== undefined && raw['tab-xy'] !== null && String(raw['tab-xy']).trim()) {
+    const rawXy = String(raw['tab-xy']).trim()
+    if (!TAB_XY_RE.test(rawXy)) {
+      return {
+        error: invocationError('BAD_ARGS', `tab-xy 格式不对（要 "x,y"，单位 mm）：${rawXy}`,
+          { arg: 'tab-xy', value: rawXy },
+          '合法写法例如 --tab-xy 32.9,7（水平 32.9mm、从图片顶边往下 7mm）'),
+      }
+    }
+    tabXy = rawXy.replace(/\s+/g, '')
+    if (tab.value && tab.value !== 'auto') {
+      return {
+        error: invocationError('BAD_ARGS',
+          `tab 与 tab-xy 互斥（tab=${tab.value} 是让上游自己选位置，tab-xy 是你已经算好的位置）：二选一`,
+          { arg: 'tab-xy', value: tabXy, tab: tab.value },
+          '要自己钉住挂孔就只给 --tab-xy 32.9,7；要让上游按规则选就只给 --tab left|right|none 或都不用'),
+      }
+    }
+  }
+
   let backImage = ''
   if (typeof raw['back-image'] === 'string' && raw['back-image'].trim()) {
     backImage = absFrom(root, raw['back-image'].trim())
@@ -712,6 +851,14 @@ function parseCharmArgs(args, root) {
   // fabcheck 读的是 Gerber.zip；没有 Gerber 就没有可下单判定，所以它只能跟着 gerber 走。
   const wantFabcheck = asBool(raw.fabcheck, true)
   const push = asBool(raw.push, false)
+  /*
+   * 预清洗（默认**开**）。为什么默认开：真跑一张从网上抓来的角色图，左下角的
+   * 灰色投影/水印会被当成主体描进金层 —— 板子多出一块「影子板」，挂孔也随之跑偏。
+   * 上游 `scripts/preprocess.py` 已经用连通域把与主体分离的边缘墨迹涂白（实测
+   * 涂白 0 像素 = 原图本来就干净，是幂等无害的），所以「默认开」比「让人先踩一次坑
+   * 再回来加开关」正确。要拿原图直接跑（已手工清洗过的 PNG）用 --preprocess=false。
+   */
+  const preprocess = asBool(raw.preprocess, true)
   const cliPath = typeof raw['cli-path'] === 'string' ? raw['cli-path'].trim() : ''
   const project = typeof raw.project === 'string' ? raw.project.trim() : ''
 
@@ -737,6 +884,8 @@ function parseCharmArgs(args, root) {
       lineMode: lineMode.value,
       backImage,
       tab: tab.value,
+      tabXy,
+      preprocess,
       gerber,
       fabcheck: wantFabcheck && gerber,
       fabcheckSkipped: wantFabcheck && !gerber,
@@ -846,8 +995,27 @@ function buildStagePlan(conf, charmDir) {
     conditional: '只当 .venv 缺失时执行（运行期其余 uv 调用一律 --no-sync，不同步就不重复联网）',
   })
 
+  /*
+   * 预清洗：先去掉与主体不连通的边缘墨迹（投影 / 水印 / logo），再交给 design。
+   *
+   * 为什么不能省（哪怕默认只多花几秒）：不清洗时那些边缘小块会被当成主体的一部分，
+   * 板框跟着长出一块「影子板」，挂孔位置也随之偏移。而这是**默认行为**，
+   * 不是用户显式选择的参数 —— 一个默认就错的流水线，跑得再快也没用。
+   * 超时沿用 export 的 5 分钟：这一步只是连通域 + 涂白，比 design 轻一个量级。
+   */
+  if (conf.preprocess) {
+    plan.push({
+      name: 'preprocess',
+      cmd: 'uv',
+      argv: ['run', '--no-sync', 'python', join(scripts, 'preprocess.py'),
+        conf.imagePath, '-o', preprocessedPath(conf)],
+      cwd: charmDir,
+      timeoutMs: T.export,
+    })
+  }
+
   const designArgv = [
-    'run', '--no-sync', 'python', pc, 'design', conf.imagePath,
+    'run', '--no-sync', 'python', pc, 'design', designImageFor(conf),
     '-o', conf.outDir,
     '--width', String(conf.width),
     '--layers', String(conf.layers),
@@ -856,7 +1024,15 @@ function buildStagePlan(conf, charmDir) {
   designArgv.push('--gold-dense', String(conf.goldDense))
   if (conf.lineMode) designArgv.push('--line-mode', conf.lineMode)
   if (conf.backImage) designArgv.push('--back-image', conf.backImage)
-  if (conf.tab) designArgv.push('--tab', conf.tab)
+  /*
+   * tab-xy 与 tab 二选一：给了坐标就**不再**传 `--tab`（连默认的 `auto` 也不传）。
+   * auto 是「让上游找最高点」，tab-xy 是「我已经算好了」；两个一起给，上游只能用其中
+   * 一个，另一个被静默丢弃 —— 而读者从命令串上看不出谁赢。所以在这里就把它们分岔。
+   * 未给 tab-xy 时如果用户没提挂环（conf.tab === ''），也不补 `--tab auto`：
+   * 多传一个上游默认值不是信息，还会把「用户没提」伪装成「用户选了 auto」。
+   */
+  if (conf.tabXy) designArgv.push('--tab-xy', conf.tabXy)
+  else if (conf.tab) designArgv.push('--tab', conf.tab)
   if (conf.noSkinSilk) designArgv.push('--no-skin-silk')
   plan.push({ name: 'design', cmd: 'uv', argv: designArgv, cwd: charmDir, timeoutMs: T.design })
 
@@ -922,6 +1098,13 @@ function planLines(plan) {
  * （假技能实测：`export_eda.py` 退 0 却不写 payload），所以「退出码为 0」不能当成交付。
  */
 const STAGE_OUTPUTS = Object.freeze({
+  /*
+   * preprocess 的产物必须进这张表：它退 0 却一张图都没写（磁盘满 / 路径奇怪 / 上游
+   * 版本把 `-o` 改了）时，design 会拿原图继续跑 —— 于是「清洗没生效」被静默降级成
+   * 「这次不清洗」，而那正是这个开关存在的唯一理由。所以缺产物 ⇒ 2（MEASUREMENT_FAILED），
+   * 与 design 的产物校验同一口径。
+   */
+  preprocess: ['preprocessed.png'],
   design: ['design.json', 'preview_front.png', 'report.txt'],
   export: ['eda_payload.json'],
   gerber: ['charm-Gerber.zip'],
@@ -1036,6 +1219,8 @@ function collectOutputs(outDir) {
     return isFile(f) ? f : null
   }
   return {
+    // 预清洗产物：关掉 preprocess 时它不存在 ⇒ null（不是空串，见上面的注释）。
+    preprocessedImage: p('preprocessed.png'),
     design: p('design.json'),
     previewFront: p('preview_front.png'),
     previewBack: p('preview_back.png'),
@@ -1200,7 +1385,10 @@ export async function charmOp(args = {}, opt = {}) {
    */
   const requiredScripts = () => {
     if (!planDir) return []
-    const need = ['pcb_charm.py', 'export_eda.py', ...(conf.push ? ['push_eda.js'] : [])]
+    const need = ['pcb_charm.py', 'export_eda.py']
+    // 要跑的脚本才要求在场：preprocess 关掉时缺它不算「目录不完整」（此时它确实不会被用到）。
+    if (conf.preprocess) need.push('preprocess.py')
+    if (conf.push) need.push('push_eda.js')
     return need.filter((f) => !isFile(join(planDir, 'scripts', f)))
   }
   const missingScripts = requiredScripts()
@@ -1310,10 +1498,15 @@ export async function charmOp(args = {}, opt = {}) {
     })
   }
 
-  // 设计 → EDA payload → Gerber。任一阶段非 0 就停：后面的阶段都以这一步的产物为输入。
+  // 清洗 → 设计 → EDA payload → Gerber。任一阶段非 0 就停：后面的阶段都以这一步的产物为输入。
   // 非 0 是「这张图/这组参数没通过」⇒ exit 1（只有跑不起来才归 2，见 stageEnvelope）。
   // **退 0 也要验产物**：上游可以「跑完但什么都没写」，那种情况必须报 2，不能报 0。
-  for (const name of ['design', 'export', 'gerber']) {
+  //
+  // preprocess 排在最前且走同一套结算：它是「上游跑了但拒绝了这张图」（⇒ 1，
+  // 要去换图 / 换参数）还是「这一步根本没起来 / 超时」（⇒ 2，要修环境）的分岔口，
+  // 与 design 完全同形 —— 所以不需要第二套退出码语义。
+  let preprocessReading = null
+  for (const name of ['preprocess', 'design', 'export', 'gerber']) {
     const spec = plan.find((s) => s.name === name)
     if (!spec) continue
     const { rec, r } = await execStage(ctx, spec)
@@ -1324,6 +1517,8 @@ export async function charmOp(args = {}, opt = {}) {
     if (check.missing.length) {
       return missingOutputsEnvelope(ctx, name, conf.outDir, check)
     }
+    // 读数只在前一步成功、产物已验之后才取：失败路径的理由在 stderr，不在这些旁注里。
+    if (name === 'preprocess') preprocessReading = parsePreprocessReadout(r.out)
   }
 
   // 产物适配
@@ -1444,12 +1639,41 @@ export async function charmOp(args = {}, opt = {}) {
     try { return createHash('sha256').update(readFileSync(conf.imagePath)).digest('hex') } catch { return '' }
   })()
 
+  /*
+   * 挂孔位置提醒（design 之后才有 report.txt，所以放在这里而不是更早）。
+   *
+   * `warnings` 恒为数组：一个「有时有这个键、有时没有」的字段，消费方一定会在某个分支上
+   * 读到 undefined 然后静默跳过 —— 那正好会让这条**唯一**能说出「挂起来会歪」的提醒消失。
+   */
+  const warnings = []
+  const reportTab = parseReportTab(conf.outDir)
+  const tabWarn = reportTab ? tabWarning(reportTab) : null
+  if (tabWarn) warnings.push(tabWarn)
+
+  /*
+   * 挂环的**结构化**记录：要么是钉住的坐标，要么是让上游自选的模式。
+   * `conf.tab` 为空时上游的实际默认值就是 auto（design 子命令的 --tab default="auto"），
+   * 这里如实写 auto，而不是写一个空串 —— 空串读起来像「不知道」。
+   */
+  const tabRecord = conf.tabXy ? { xy: conf.tabXy } : { mode: conf.tab || 'auto' }
+  const designImage = designImageFor(conf)
+  /*
+   * `inputs` 存在的理由只有一个：重放。`designImage` 与 `image` 可能不是同一张
+   * （默认开 preprocess），只记 `image` 的话，「为什么这块板的轮廓跟我给的原图不一样」
+   * 就永远查不出来。
+   */
+  const inputs = { image: conf.imagePath, designImage, preprocessed: conf.preprocess }
+
   // ── ⑨ 回执：它就是「这次到底产出了什么」的可审计记录 ──────────────
   const receipt = {
     schemaVersion: 1,
     at,
     image: { path: conf.imagePath, sha256: sha },
     charm: { dir: charmDir, version: charmVersion(charmDir) },
+    inputs,
+    preprocess: preprocessReading,
+    tab: tabRecord,
+    warnings,
     args: {
       image: conf.imagePath,
       out: conf.outDir,
@@ -1460,8 +1684,12 @@ export async function charmOp(args = {}, opt = {}) {
       'line-mode': conf.lineMode || '',
       'back-image': conf.backImage || '',
       tab: conf.tab || '',
+      'tab-xy': conf.tabXy || '',
       // 非默认开关必须进回执：`charm.json` 是这块板的「怎么造出来的」唯一记录，
       // 少一个开关就重放不出同一块板（stage 的 cmd 里有，但那是命令串，不是结构化参数）。
+      // preprocess 默认是 **true**，所以真正「非默认」的是写成 false 的那一次 ——
+      // 而正是那一次需要被记住（它说明这块板吃的是原图，不是清洗图）。
+      preprocess: conf.preprocess,
       'no-skin-silk': conf.noSkinSilk,
       gerber: conf.gerber,
       fabcheck: conf.fabcheck,
@@ -1515,6 +1743,11 @@ export async function charmOp(args = {}, opt = {}) {
     dir: conf.outDir,
     image: conf.imagePath,
     charm: receipt.charm,
+    inputs,
+    preprocess: preprocessReading,
+    tab: tabRecord,
+    // 恒在（可能是空数组）：见上面 warnings 的注释。
+    warnings,
     stages: ctx.stages,
     outputs,
     compat,

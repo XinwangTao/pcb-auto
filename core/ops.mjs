@@ -2226,6 +2226,16 @@ export const OPS = {
       'line-mode': { type: 'string', description: '线稿提取模式：auto / skeleton / boundary / centerline（默认 auto）' },
       'back-image': { type: 'string', description: '背面图路径（双面独立图案）；空则背面镜像正面' },
       tab: { type: 'string', description: '挂孔位置：auto / left / right / none（默认 auto）' },
+      preprocess: {
+        type: 'boolean',
+        description: '设计前先跑上游 preprocess.py 去掉投影/水印并紧裁主体（默认 true）；'
+          + '产物 <out>/preprocessed.png，--preprocess=false 用原图',
+      },
+      'tab-xy': {
+        type: 'string',
+        description: '显式钉住挂孔中心（mm，原点=图片左上角、y 向下，如 "32.9,7"）；'
+          + '外形不对称或紧裁后 auto 会偏时用它，与 --tab left/right/none 互斥',
+      },
       'no-skin-silk': {
         type: 'boolean',
         description: '关闭默认「肤色打白油」：卡通角色大片奶油色（肚子/脸）会印成一块白油，'

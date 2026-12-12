@@ -201,6 +201,38 @@ function human(opName, r) {
       if (Array.isArray(r.notes)) {
         for (const n of r.notes) if (typeof n === 'string' && n) lines.push(`  注：${n}`)
       }
+      // 预处理读数：只在信封真的带了对象时才打印。缺字段就少打那一段，
+      // 不允许出现「`预处理 undefined`」—— 那比少一行更糟，它让人以为空格子本身就意味着什么。
+      const pre = r.preprocess && typeof r.preprocess === 'object' ? r.preprocess : null
+      if (pre) {
+        const parts = []
+        if (Array.isArray(pre.subjectBbox) && pre.subjectBbox.length === 4
+          && pre.subjectBbox.every((n) => Number.isFinite(n))) {
+          parts.push(`主体 bbox ${pre.subjectBbox.join(',')}`)
+        }
+        if (Number.isFinite(pre.whitenedPx)) parts.push(`涂白 ${pre.whitenedPx} px`)
+        if (parts.length) lines.push(`  预处理 ${parts.join(' / ')}`)
+      }
+      // 挂孔：`tab-xy` 钉住时报 xy，否则报上游的 mode（auto/left/right/none）。
+      const tab = r.tab && typeof r.tab === 'object' ? r.tab : null
+      if (tab) {
+        const at = typeof tab.xy === 'string' && tab.xy
+          ? `${tab.xy} mm（--tab-xy 钉住）`
+          : (typeof tab.mode === 'string' && tab.mode ? tab.mode : '')
+        if (at) lines.push(`  挂孔 ${at}`)
+      }
+      // 提醒：这是「结果没坏、但有一处不像你想的那样」的唯一出口。
+      // 本文件（cli/pcb.mjs）全程不用 ANSI 颜色（NO_COLOR / 重定向友好），
+      // 所以警告色在文本层就是 `⚠` 这个记号本身 —— 与 build-board 那段同一写法。
+      if (Array.isArray(r.warnings)) {
+        for (const w of r.warnings) {
+          if (!w || typeof w !== 'object') continue
+          const id = typeof w.id === 'string' && w.id ? w.id : ''
+          const msg = typeof w.msg === 'string' && w.msg ? w.msg : ''
+          if (!id && !msg) continue
+          lines.push(`  ⚠ ${id ? `${id}：` : ''}${msg}`)
+        }
+      }
       lines.push(`  Gerber ${outputs.gerberZip ? `已出 ${outputs.gerberZip}` : '未出'}`)
       lines.push(`  → ${typeof r.dir === 'string' && r.dir ? r.dir : '(未找到产物目录)'}`)
       if (!r.ok && r.reason) lines.push(`\n${r.reason}`)

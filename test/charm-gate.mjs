@@ -179,16 +179,21 @@ check('参数键名是 kebab-case（且没有 camelCase 镜像）', () => {
   const r = run(['describe', 'charm'], { env: CLEAN_ENV })
   assert(r.code === 0, `exit ${r.code}`)
   const keys = Object.keys(r.json?.args || {})
-  for (const k of ['image', 'gold-dense', 'line-mode', 'back-image', 'dry-run', 'charm-dir', 'cli-path', 'no-skin-silk']) {
+  for (const k of ['image', 'gold-dense', 'line-mode', 'back-image', 'dry-run', 'charm-dir', 'cli-path', 'no-skin-silk',
+    'preprocess', 'tab-xy']) {
     assert(keys.includes(k), `参数表里缺 --${k}：${keys.join(',')}`)
   }
   // CLI 的 parseArgs 用参数键名逐字查表，所以名字一旦写成 camelCase，
   // 用户敲 `--gold-dense` 会变成「不认识的参数」退 2（或者更糟：被当成位置参数）。
   const bad = keys.filter((k) => /[A-Z]/.test(k))
   assert(bad.length === 0, `参数键名里出现了 camelCase：${bad.join(',')}（应全为 kebab-case）`)
-  for (const k of ['goldDense', 'lineMode', 'backImage', 'dryRun', 'charmDir']) {
+  for (const k of ['goldDense', 'lineMode', 'backImage', 'dryRun', 'charmDir', 'tabXy']) {
     assert(!keys.includes(k), `参数表里出现了 camelCase 镜像键 ${k}（同一个参数两种名字 = 两种行为）`)
   }
+  // `preprocess` 全小写，没有「camelCase 版本」这种东西（上面那条 [A-Z] 全量扫描已经涵盖
+  // `preProcess` 之类的变形）。真正有镜像风险的是 `tab-xy` → `tabXy`，上面已显式点名。
+  // 为什么两个方向都写：只声明 `tabXy` 而漏掉 `tab-xy` 时，用户敲 `--tab-xy` 会变成
+  // 「不认识的参数」退 2；两个名字并存时同一个参数有两种行为。两种都是静默腐化。
   return `${keys.length} 个参数，全 kebab-case`
 })
 
@@ -255,6 +260,99 @@ check('干跑真的不落盘：out/ 下没有新建 charm-* 目录', () => {
   assert(typeof planned === 'string' && planned, 'plan.out 缺失')
   assert(!existsSync(planned), `干跑把计划输出目录真的创建了：${planned}`)
   return `out/ 仍是 ${after.length} 个 charm-* 目录，计划目录未创建`
+})
+
+// ── 3b · 预处理与挂孔（--preprocess / --tab-xy）──────────────────────
+console.log(`\n${C.bold}3b · 预处理与挂孔（--preprocess / --tab-xy）${C.reset}`)
+
+/*
+ * 这两条参数各有一次「静默腐化」的机会，所以每条都**双向**断言：
+ *   · `--preprocess` 默认开、`--preprocess=false` 关：只测「开了会出现」的话，
+ *     一个无条件追加 preprocess.py 的 bug 也能绿 —— 而那种 bug 会让 `--preprocess=false`
+ *     这个逃逸口变成摆设，误裁时用户没有任何退路。
+ *   · `--tab-xy` 不许与独立的 `--tab` 开关并存：只测「给了 tab-xy 就出现」的话，
+ *     一个同时传两者的实现也能绿 —— 而上游会静默忽略其中一个（挂孔还是猜的）。
+ *     所以另一向也钉：`--tab left` 必须照旧透传，默认则一个 `--tab*` 参数都不该出现。
+ */
+const dryPlan = (extra) => {
+  const r = run(['charm', 'test/fixtures/charm-face.png', '--dry-run', ...extra], { env: CLEAN_ENV })
+  assert(r.code === 0, `exit ${r.code}\n${r.stderr.slice(0, 400)}`)
+  const cmds = r.json?.plan?.commands
+  assert(Array.isArray(cmds) && cmds.length > 0, `plan.commands 缺失或为空：${r.stdout.slice(0, 400)}`)
+  return {
+    all: cmds.join('\n'),
+    design: cmds.find((c) => c.includes('pcb_charm.py design')) || '',
+  }
+}
+
+check('默认干跑：计划里有 preprocess.py，且 design 用的是 preprocessed.png', () => {
+  const p = dryPlan([])
+  assert(p.all.includes('preprocess.py'), `默认计划里没有 preprocess.py：\n${p.all.slice(0, 800)}`)
+  assert(p.design, '计划里找不到 design 命令')
+  assert(p.design.includes('preprocessed.png'),
+    `默认 design 没有用 preprocessed.png（预处理白跑了）：${p.design}`)
+  return 'preprocess.py + preprocessed.png 都在默认计划里'
+})
+
+check('--preprocess=false：计划里没有 preprocess.py（双向钉住逃逸口）', () => {
+  const p = dryPlan(['--preprocess=false'])
+  assert(!p.all.includes('preprocess.py'),
+    `--preprocess=false 时计划里仍有 preprocess.py（开关没生效，误裁时无退路）：\n${p.all.slice(0, 800)}`)
+  assert(p.design, '计划里找不到 design 命令')
+  assert(!p.design.includes('preprocessed.png'),
+    `--preprocess=false 时 design 仍指着 preprocessed.png：${p.design}`)
+  return '关闭后 preprocess.py / preprocessed.png 均不出现'
+})
+
+check('--tab-xy 32.9,7：design 含 --tab-xy 32.9,7，且不含 --tab auto', () => {
+  const p = dryPlan(['--tab-xy', '32.9,7'])
+  assert(p.design, '计划里找不到 design 命令')
+  // 值与空格都必须原样透传：上游按 "x,y" 解析，被格式化成 "32.9, 7" 或 32.90 都可能被拒。
+  assert(p.design.includes('--tab-xy 32.9,7'),
+    `design 没有透传 --tab-xy 32.9,7：${p.design}`)
+  // `--tab-xy` 里含 `--tab` 这个子串，所以不能用 includes('--tab')；按「独立 flag 边界」判。
+  assert(!/(^|\s)--tab(\s|=|$)/.test(p.design),
+    `给了 --tab-xy 却还传了独立的 --tab 开关（与 tab-xy 语义冲突）：${p.design}`)
+  return '--tab-xy 32.9,7 原样透传，无 --tab 开关'
+})
+
+check('不给 --tab-xy / --tab 时 design 不传任何独立 --tab 开关（默认路线没被改掉）', () => {
+  const p = dryPlan([])
+  assert(p.design, '计划里找不到 design 命令')
+  // 这里原本按 brief 写成「必须含 --tab auto」。实测（2026-12-12，peer 实现确认）：默认
+  // **不传** `--tab` —— 上游 auto 本来就是默认，多传一个默认值会把「用户没提挂孔」
+  // 伪装成「用户选了 auto」。所以这里钉的是更强的反向判据：默认既没有 `--tab` 开关
+  // 也没有 `--tab-xy`，即「用户没提挂孔 ⇒ 命令里就不该出现挂孔参数」。
+  assert(!/(^|\s)--tab(\s|=|$)/.test(p.design),
+    `默认 design 传了独立 --tab 开关（默认路线被改了）：${p.design}`)
+  assert(!p.design.includes('--tab-xy'),
+    `没给 --tab-xy 时 design 却出现了它：${p.design}`)
+  return '默认不含 --tab* 任何挂孔参数'
+})
+
+check('--tab left 仍原样透传（别为了 tab-xy 把 tab 整体关掉）', () => {
+  const p = dryPlan(['--tab', 'left'])
+  assert(p.design, '计划里找不到 design 命令')
+  assert(/--tab\s+left(?!\S)/.test(p.design), `--tab left 没透传进 design：${p.design}`)
+  return '--tab left 透传'
+})
+
+check('非法 --tab-xy abc ⇒ exit 2 BAD_ARGS', () => {
+  const r = run(['charm', 'test/fixtures/charm-face.png', '--dry-run', '--tab-xy', 'abc'], { env: CLEAN_ENV })
+  // 必须是 2（调用错误），不能是 1（结论为否）：坐标格式错不是「这张图做不出板」。
+  assert(r.code === 2, `exit ${r.code}（期望 2 = 调用错误）\n${r.stdout.slice(0, 300)}`)
+  assert(r.json && r.json.error && r.json.error.code === 'BAD_ARGS',
+    `error.code 期望 BAD_ARGS，得到 ${JSON.stringify(r.json && r.json.error && r.json.error.code)}`)
+  return 'exit 2 code=BAD_ARGS'
+})
+
+check('--tab-xy 1,2 与 --tab left 同时给 ⇒ exit 2 BAD_ARGS（互斥）', () => {
+  const r = run(['charm', 'test/fixtures/charm-face.png', '--dry-run', '--tab-xy', '1,2', '--tab', 'left'],
+    { env: CLEAN_ENV })
+  assert(r.code === 2, `exit ${r.code}（期望 2；两个都传时上游只会听一个，必须拒绝而不是挑一个执行）\n${r.stdout.slice(0, 300)}`)
+  assert(r.json && r.json.error && r.json.error.code === 'BAD_ARGS',
+    `error.code 期望 BAD_ARGS，得到 ${JSON.stringify(r.json && r.json.error && r.json.error.code)}`)
+  return 'exit 2 code=BAD_ARGS'
 })
 
 // ── 4 · 显式路径不许静默回退 ───────────────────────────────────────

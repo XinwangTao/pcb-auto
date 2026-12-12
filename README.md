@@ -107,7 +107,7 @@ node cli/pcb.mjs place-audit examples/d1         # 退化输入：1 器件 / 全
 > npm install && npm test        # 整套闸门（条数会变，用 --list 查当前值）
 > ```
 
-## 第三个入口：一张图 → PCB 挂件（v1.5.0 · `charm`）
+## 第三个入口：一张图 → PCB 挂件（v1.6.0 · `charm`）
 
 **一句话定位**：前两个入口吃的是「一句想法」和「一份设计 JSON」，`charm` 吃的是**一张角色图** —— 它把图变成一块 0 器件的装饰性 PCB 挂件（铜 / 阻焊 / 丝印都是画出来的），产物仍然交给同一个 `fabcheck` 判「能不能下单」。
 
@@ -122,18 +122,20 @@ node cli/pcb.mjs charm art.png --width 55 --dry-run          # 只打印计划�
 
 | 文件 | 是什么 |
 |---|---|
+| `preprocessed.png` | preprocess 的输出（`--preprocess` 默认开时才写）：去投影 / 水印 + 紧裁后的图，design 用的就是它 |
 | `design.json` | 挂件几何（曲线 / 区域 / 配色） |
 | `preview_front.png`、`preview_back.png`、`preview_real.png` | 正面 / 背面 / 拟真预览 |
 | `report.txt` | 上游技能的量：成品尺寸、面积、曲线条数 |
 | `eda_payload.json` | 灌进 EDA 用的 payload（只有 `--push` 会用到） |
-| `Gerber.zip` | 离线 Gerber 包（8 层 + 钻孔，见下面的两处适配） |
+| `Gerber.zip` | 离线 Gerber 包（8 层 + 钻孔，见下面第 1、2 条适配） |
 | `board-manifest.json` | 板类声明：`boardClass: decorative` + 缺了哪些产物、为什么 |
 | `charm.json` | 回执：参数、每个阶段的命令与退出码、`compat`、`fabcheck` 结论、`push` 结果 |
 
-**两处集成适配（是诚实边界，不是魔法）**：
+**三处集成适配（是诚实边界，不是魔法）**：
 
 1. 上游的离线包叫 `charm-Gerber.zip`，而 `fabcheck` 只认 `Gerber.zip` —— 集成层复制改名，原件保留。
 2. 上游的 0 器件板**不产钢网层**，而 `fabcheck` 的 8 层要求里有 `GTP` —— 集成层补一个**只含文件头的合法空 GTP**（0 图元），并把这件事写进 `board-manifest.json` 的 `rationale` 与 `charm.json` 的 `compat.addedLayers`。它**不是**伪造铜 / 丝印，只声明「这一层确实为空」。
+3. 设计前默认先跑上游 `preprocess.py` 去投影 / 水印并紧裁主体（产物 `preprocessed.png`，`--preprocess=false` 关闭）—— 实测同批三次运行（as-of **2026-12-12T09:47:52 / 09:47:57 / 09:48:11 +08:00**，输入同一张 500×500 卡通图，分母 = 该次产物的整板面积）：默认加 `--tab-xy "32.9,7"` → **55.90 × 60.68 mm**、挂孔 **(32.90, 7.00) mm**（顶部居中）、金区 **20.4 mm² = 1.09 %**（1870 mm²）；再加 `--line-mode boundary --gold-dense 0.75 --no-skin-silk` → 同尺寸 / 同挂孔、金区 **90.6 mm² = 4.85 %**（1870 mm²）；不给 `--tab-xy`（auto）→ **55.90 × 58.45 mm**、挂孔 **(14.68, 50.15) mm**（左下）并在信封 `warnings` 里给 `charm.tab.not_top`。
 
 **两条边界**：
 

@@ -107,7 +107,7 @@ node cli/pcb.mjs place-audit examples/d1         # degenerate input: one part, a
 > npm install && npm test        # whole gate suite (count changes; query with --list)
 > ```
 
-## A third entry: one image → a PCB charm (v1.5.0 · `charm`)
+## A third entry: one image → a PCB charm (v1.6.0 · `charm`)
 
 **One line**: the first two entries eat "one sentence" and "one design JSON"; `charm` eats **one character-art image** — it turns the picture into a 0-part decorative PCB charm (copper / solder mask / silkscreen are all drawn), and the artifacts still go through the same `fabcheck` to decide "can this be ordered".
 

@@ -4,7 +4,7 @@ description: "把一句中文电路想法编译成可打样的 PCB（原理图 �
 license: MIT
 metadata:
   author: 陶鑫旺
-  version: "1.5.0"
+  version: "1.6.0"
   homepage: "https://github.com/XinwangTao/pcb-auto"
 ---
 
@@ -21,7 +21,7 @@ metadata:
 |---|---|---|---|
 | `list` | 先看所有操作的自描述（参数类型 / 是否必填） | 0；带参数 = 2 | 否 |
 | `idea-to-design` | 中文想法 → 设计 JSON（确定性：同一句想法字节相同）。**先加 `--dry`** | 0 / 1 拒绝 / 2 参数错 | 否 |
-| `charm` | 一张角色图 → 0 器件装饰挂件（几何 JSON / 预览 / EDA payload / 离线 Gerber + `fabcheck` 结论），**先加 `--dry-run`** | 0 产物齐全（跑 `fabcheck` 时可下单）/ 1 结论为否（导出阶段失败或 `fabcheck` 有阻断；**1 优先于 2**）/ 2 没能测（缺 `uv` / 技能目录 / 图片不存在 / 补包没做成 / `--push` 失败） | 否（只有 `--push` 要 EDA） |
+| `charm` | 一张角色图 → 0 器件装饰挂件（几何 JSON / 预览 / EDA payload / 离线 Gerber + `fabcheck` 结论），**先加 `--dry-run`**；设计前默认先跑上游 `preprocess.py` 洗图（`--preprocess=false` 关），挂孔 auto 偏了用 `--tab-xy "32.9,7"` 钉 | 0 产物齐全（跑 `fabcheck` 时可下单）/ 1 结论为否（导出阶段失败或 `fabcheck` 有阻断；**1 优先于 2**）/ 2 没能测（缺 `uv` / 技能目录 / 图片不存在 / 补包没做成 / `--push` 失败） | 否（只有 `--push` 要 EDA） |
 | `build` | 设计 JSON → 产物目录（Gerber/BOM/PnP/Netlist/PDF），2–20 分钟 | 0 / 1 失败 / 2 没能运行 | **是**（Windows + 嘉立创 EDA） |
 | `fabcheck` | **唯一权威**：这个目录能不能直接下单。加 `--review` 只附加评审、不改退出码 | 0 可下单 / 1 有阻断 / 2 调用错误 | 否 |
 | `review` | 外部规则的**静态评审**（vendored kicad-happy v3.0.2，只读）；缺输入的 stage 记 `skipped` | 0 / 1 结论为否 / 2 没能测（缺 Python ≥ 3.10 等） | 否 |
@@ -78,9 +78,12 @@ node cli/pcb.mjs charm art.png --width 55 --dry-run      # 只打印计划，零
 - 成功判据：退出 0；跑了 `fabcheck` 时再看它的退出码 —— **能不能下单仍只认 `fabcheck`**。
 - 依赖：Node + `uv` + 一份**本机**第三方技能目录（GPL-3.0，不入库；`--install` 可从 Gitee clone）。
   **不需要 EDA**，除非 `--push` 灌进嘉立创 EDA 专业版客户端。
-- 两处集成适配要知道：离线包 `charm-Gerber.zip` 被复制成 `Gerber.zip`（后者才是 `fabcheck` 认的名字）；
+- 三处集成适配要知道：离线包 `charm-Gerber.zip` 被复制成 `Gerber.zip`（后者才是 `fabcheck` 认的名字）；
   0 器件板不产钢网层，集成层补一个**只含文件头的空 `GTP`**（0 图元）并在 `board-manifest.json` /
-  `charm.json` 的 `compat` 里声明 —— 只声明空层，不是伪造铜 / 丝印。
+  `charm.json` 的 `compat` 里声明 —— 只声明空层，不是伪造铜 / 丝印；
+  设计前默认先跑上游 `preprocess.py`（去投影 / 水印 + 紧裁，`--preprocess=false` 关）——
+  默认档 + `--tab-xy "32.9,7"` 实测成品 55.90 × 60.68 mm、金区 20.4 mm² = **1.09 %**
+  （分母 = 整板 1870 mm²，as-of 2026-12-12T09:47:52+08:00）。
 - **边界**：`--gerber` 是离线备选，不替代 EDA 的 DRC / 导出；`--push` 完整灌板**未在本机验证**。
   参数表与故障处置见 [挂件](references/CHARM.md)。
 

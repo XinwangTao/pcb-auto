@@ -59,11 +59,14 @@ belong to upstream kicad-happy (MIT, vendored byte-for-byte; `test/vendor-drift.
 `core/charm.mjs` (MIT) only calls it as a subprocess. The default `--gerber` route is an **offline
 fallback** that produces Gerber `fabcheck` can inspect; it does not replace EDA's DRC/export.
 Upstream's recommended main route is `--push` into 嘉立创 EDA Pro (V4.1.70+) for DRC and export —
-this repository does not default to it and has **not** verified a full EDA push. Two integration
+this repository does not default to it and has **not** verified a full EDA push. Two artifact-level
 adaptations are disclosed: the bundle is renamed `charm-Gerber.zip` → `Gerber.zip` (the only name
 `fabcheck` accepts), and a **header-only empty `GTP`** is added because a 0-part board has no steel
 paste while `fabcheck` requires 8 layers — declared in `board-manifest.json` (`boardClass:
-decorative`) and `charm.json`'s `compat.addedLayers`, not a forged copper or silkscreen layer.
+decorative`) and `charm.json`'s `compat.addedLayers`, not a forged copper or silkscreen layer. The design
+step also runs the upstream `preprocess.py` by default to strip shadows/watermarks and crop tight to the
+subject (`--preprocess=false` turns it off); if `--tab auto` puts the hang hole off-centre on an
+asymmetric outline, pin it with `--tab-xy "32.9,7"` (mm; origin = image top-left, y down).
 
 ## Runtime requirements, per operation
 
