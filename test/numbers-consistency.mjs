@@ -349,7 +349,7 @@ const FORBID = [
  * 篡改一份历史记录 —— 这与本仓库反复在防的「把没测记成通过」是同一类错误
  * （把旧记录改成新读数）。历史留在 v1.3.0，本版另立 v1.4.0。
  * ──────────────────────────────────────────────────────────────── */
-const EVIDENCE_VERSION = 'v1.4.0'
+const EVIDENCE_VERSION = 'v1.6.0'
 const EVIDENCE_REPORT_REL = `docs/releases/evidence/${EVIDENCE_VERSION}/test-report.md`
 
 /* ────────────────────────────────────────────────────────────────

@@ -1,0 +1,34 @@
+# 这份 .editorconfig 只描述**仓库里已经在用的习惯**，不发明新风格。
+# 每条的测量依据（改这里要同步改 .gitattributes；冲突时 git 的 eol 优先）：
+#
+#   换行 LF          .gitattributes:2    `* text=auto eol=lf`
+#   换行 CRLF        .gitattributes:5-8  `*.ps1/*.psm1/*.bat/*.cmd text eol=crlf`
+#                    （原注释：部分 pwsh 对 LF here-string 有兼容问题）
+#   ps1 带 BOM       42/47 个 .ps1 是 UTF-8 BOM —— 提交 8ef35b5
+#                    「给 42 个 PowerShell 脚本补 UTF-8 BOM，中文在 PS 5.1 下别再乱码」
+#   其余 UTF-8 无 BOM  js/mjs/json/md/yml/py 全部无 BOM
+#   空格缩进 2 格     js/mjs/json/yml/md 里 0 个文件用 Tab 开头
+#   末尾有换行        抽样 400 个文件，0 个缺
+#   行尾不留空格      抽样约 1400 个文件，只有 6 个带行尾空格
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# 与 .gitattributes:5-8 一致
+[*.{ps1,psm1,bat,cmd}]
+end_of_line = crlf
+
+# 中文注释里有全角标点，PS 5.1 读无 BOM 的 UTF-8 会乱码 —— BOM 是刻意的
+[*.{ps1,psm1}]
+charset = utf-8-bom
+
+# Markdown 用行尾两个空格表示硬换行，不许自动删
+[*.md]
+trim_trailing_whitespace = false

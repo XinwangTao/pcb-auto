@@ -95,9 +95,9 @@ questions. See [Mistake to avoid](#mistake-to-avoid).
 as-of time is maintained there — this file must not carry a second copy, because a copied number
 drifts. Cite it like this: "as of `<MEASUREMENTS.md as-of>`, N of M directories were orderable".
 
-Current headline (quote it only together with its as-of): as of **2026-12-07T18:50:05+08:00**, with
-`census --settle 180` (`source=live`, using this release's `scripts/fabcheck.js` sha12 `FA5D001397BD`),
-**174 of 237 settled product directories were orderable (73.4 %)**, 63 blocked (26.6 %) and 0 parse errors. Denominators, blocker classes, disagreement counts and the overnight
+Current headline (quote it only together with its as-of): as of **2026-12-13T10:09:17+08:00**, with
+`census --settle 180` (`source=live`, using this release's `scripts/fabcheck.js` sha12 `D872461238A4`),
+**198 of 280 settled product directories were orderable (70.7 %)**, 82 blocked (29.3 %) and 0 parse errors. Denominators, blocker classes, disagreement counts and the overnight
 records are all in MEASUREMENTS.md. Recompute with `node cli/pcb.mjs census --settle 180`.
 
 The denominator is not stable by construction: with settle 0 / 180 / live scan you get three
@@ -155,7 +155,7 @@ Other measured facts:
 be sent to a fab". A board can be `ok=true` yet have almost no copper in the Gerber.
 
 The dangerous direction (self-report `ok=true` but actually blocked) is what you must fear. In the
-most recent census it occurred **0 times over the 150 directories that self-reported ok** — the
+most recent census it occurred **0 times over the 173 directories that self-reported ok** — the
 denominator and as-of are recorded in `docs/MEASUREMENTS.md` ("dangerous disagreement"). The
 self-report is mostly conservative rather than optimistic, but "mostly" is a measurement, not a
 guarantee. Use `fabcheck`.

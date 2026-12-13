@@ -11,13 +11,13 @@
 
 | 指标 | 值 | 分母 | settle 窗口 | as-of (ISO 8601) | 复算命令 |
 |---|---|---|---|---|---|
-| 产物目录 `dirs`（= 本次快照的 `all.n`） | 237 | `out/` 下带 `_run.json` 的目录 | 180 s | 2026-12-07T18:50:05+08:00 | `node cli/pcb.mjs census --settle 180` |
-| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | 174 可下单 / 63 有阻断 / 0 解析失败 | 237 目录 | 180 s | 同上 | 同上 |
-| 可下单率 / 有阻断占比 | 73.4 % / 26.6 % | 174 ÷ 237、63 ÷ 237 | 180 s | 同上 | 同上（两个计数相除） |
-| 自评 `ok=true` / 其中真可下单 | 150 / 150 | 237 | 180 s | 同上 | 同上（输出字段 `selfOkTrue` / `selfOkTrueOk`） |
-| 危险方向分歧（自评 ok 但不可下单） | 0 | 150 | 180 s | 同上 | 同上（150 − 150） |
-| 悲观方向分歧（自评失败但可下单） | 24 | 87 | 180 s | 同上 | 同一次 census 输出：`selfOkFalse = dirs − selfOkTrue`（237 − 150 = 87），其中 24 个其实可下单 |
-| 阻断实例分类 | `drc.leaves.open` 62 · `gerber.coord.outside` 38 · `file.missing` 18 · `pnp.outside` 8 · `drill.outside` 6 · `netlist.parse` 3 · `gerber.copper.thin` 3 · `antenna.keepout.copper` 2 · `gerber.layer.missing` 1 · `antenna.keepout.unmeasured` 1 · `gerber.copper.empty` 1 · `bom.empty` 1 · `gerber.mask.top.empty` 1 · `gerber.silk.top.empty` 1 | 实例数（一个目录可有多条；合计 146 > 63 个目录，同一目录可有多条阻断） | 180 s | 2026-12-07T18:50:05+08:00（产出这组数的是本版提交里的 `fabcheck` 脚本，sha12 `FA5D001397BD`） | 快照的 `blocker_ids` |
+| 产物目录 `dirs`（= 本次快照的 `all.n`） | 280 | `out/` 下带 `_run.json` 的目录 | 180 s | 2026-12-13T10:09:17+08:00 | `node cli/pcb.mjs census --settle 180` |
+| 可下单 `fabOk` / 有阻断 `blocked` / 解析失败 `parseErrors` | 198 可下单 / 82 有阻断 / 0 解析失败 | 280 目录 | 180 s | 同上 | 同上 |
+| 可下单率 / 有阻断占比 | 70.7 % / 29.3 % | 198 ÷ 280、82 ÷ 280 | 180 s | 同上 | 同上（两个计数相除） |
+| 自评 `ok=true` / 其中真可下单 | 173 / 173 | 280 | 180 s | 同上 | 同上（输出字段 `selfOkTrue` / `selfOkTrueOk`） |
+| 危险方向分歧（自评 ok 但不可下单） | 0 | 173 | 180 s | 同上 | 同上（173 − 173） |
+| 悲观方向分歧（自评失败但可下单） | 25 | 107 | 180 s | 同上 | 同一次 census 输出：`selfOkFalse = dirs − selfOkTrue`（280 − 173 = 107），其中 25 个其实可下单 |
+| 阻断实例分类 | `drc.leaves.open` 81 · `gerber.coord.outside` 38 · `file.missing` 24 · `pnp.outside` 8 · `drill.outside` 6 · `antenna.keepout.copper` 3 · `gerber.copper.thin` 2 | 实例数（一个目录可有多条；合计 162 > 82 个目录，同一目录可有多条阻断） | 180 s | 2026-12-13T10:09:17+08:00（产出这组数的是本版提交里的 `fabcheck` 脚本，sha12 `D872461238A4`） | 快照的 `blocker_ids` |
 | `fabcheck examples/d1` | 退出 1 · 1 条阻断 `gerber.copper.thin`（27 < 40 图元） | 1 个目录 | 不设窗口 | 2026-12-07T09:53:49.208Z | `node cli/pcb.mjs fabcheck examples/d1` |
 | `doctor` | 退出 0 · 8 通过 / 2 提醒 / 0 阻塞（**前提：仓库根已 `npm install`**；干净 clone 里会多一条 acorn/eslint-scope 缺失，正确地报成阻塞，退出 1） | 10 项前置检查 | 不设窗口 | 2026-12-07T09:51:55.173Z | `node cli/pcb.mjs doctor` |
 | `npm test` 串起来的闸门数 | 108 | `scripts/run-gates.mjs` 的 `GATES` 清单 | 不设窗口 | 2026-12-11T23:00:55+08:00 | 见下面「闸门数口径」 |
@@ -50,7 +50,7 @@
 `tools/pack-release.mjs` 用**另一套白名单**构建，带 `out/_probe/` 与 `INSTALL-NOTE.md`、不含 `test/` 与 `tools/`。
 两者内容不同，**不要互相引用**。
 
-**阻断分类怎么读**：一个目录可同时命中多条阻断，所以实例合计（153）大于有阻断的目录数（64）；
+**阻断分类怎么读**：一个目录可同时命中多条阻断，所以实例合计（162）大于有阻断的目录数（82）；
 两者之间没有固定倍数。要数阻断请 `ConvertFrom-Json` 后取 `@($j.blockers)`，**别用正则数 `"id"`**
 （那是 blockers / warnings / notes / passes 四个数组之和）。
 

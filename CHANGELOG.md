@@ -46,6 +46,7 @@
     信封 `warnings` 出现 `charm.tab.not_top`（该次金区 90.4 mm² = 4.81 %，÷ 整板 1880 mm²）。
   - preprocess 的读数（三次独立运行一致）：输出 532×532、`preprocess.py` 打印的主体 bbox **(22,24)–(453,477)**
     （原图坐标；输出图另外带 16 px 留白，两套坐标别混用）、`whitenedPx` 0（涂白的边缘墨迹 0）。
+- **census 重发布读数**（本版发布后重新普查并发布，`out/_probe/fab-census.json` 换成这份；各入口此前引用的旧读数随之作废）：`node cli/pcb.mjs census --settle 180` → `source=live`、跑的是**当前提交里的** `scripts/fabcheck.js`（sha12 `D872461238A4`）、measurement_id `A3B1F33C059F`，as-of **2026-12-13T10:09:17+08:00**：**280 个产物目录 → 198 个可下单（70.7 %）/ 82 个有阻断（29.3 %）/ 0 解析失败**。危险方向分歧 **0 / 173**、悲观方向分歧 25 / 107（派生方式见 `docs/MEASUREMENTS.md`）。
 
 ## [v1.5.0] — 2026-12-11
 
@@ -163,7 +164,7 @@
 ### 证据
 
 - `node cli/pcb.mjs census --settle 180` → `source=live`、
-  跑的是**本版提交里的** `scripts/fabcheck.js`（sha12 `FA5D001397BD`），as-of **2026-12-07T18:50:05+08:00**：
+  跑的是**v1.4.0 那次提交里的** `scripts/fabcheck.js`（那一版的 sha12 不在此重复，见当时的发布证据），as-of **2026-12-07T18:50:05+08:00**：
   **237 个产物目录 → 174 个可下单（73.4 %）/ 63 个有阻断（26.6 %）/ 0 解析失败**。
   危险方向分歧 **0 / 150**、悲观方向分歧 24 / 87（派生方式见 `docs/MEASUREMENTS.md`）。
 - `node test/cli-contract.mjs` → 25 项全过；`node test/plugin-harness.mjs` → 10 项全过；

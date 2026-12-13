@@ -10,10 +10,10 @@
 
 | 层 | 路径 | 形态 | 职责 |
 |---|---|---|---|
-| 实现层 | `core/ops.mjs` | ESM（`.mjs`），零第三方依赖 | 6 个操作的全部逻辑（含只读自检 `doctor`）；参数校验、子进程、结果整形、退出码 |
+| 实现层 | `core/ops.mjs` | ESM（`.mjs`），零第三方依赖 | 13 个操作的全部逻辑（含只读自检 `doctor`）；参数校验、子进程、结果整形、退出码 |
 | 适配层 | `cli/pcb.mjs` | ESM，零依赖 | 通用命令行：解析 `--flag`，打一行 JSON 到 stdout，日志到 stderr |
 | 适配层 | `mcp/server.mjs` | ESM，零依赖 | MCP stdio JSON-RPC 2.0，工具名 `pcb_<op>` |
-| 适配层 | `plugin/index.js` | DSH Cordis bundle | 把 6 个操作注册成 DSH 工具 |
+| 适配层 | `plugin/index.js` | DSH Cordis bundle | 把 13 个操作注册成 DSH 工具 |
 | 流水线本体 | `scripts/` | CommonJS | 真正跟 EDA 打交道的步骤；只被 `build` / `fabcheck` / `census` 以子进程调用 |
 | 数据 | `designs/`、`out/` | JSON | 输入设计与产物目录；`out/_probe/` 是量具 |
 
@@ -254,9 +254,9 @@ Python 的解析顺序在 `tool-paths.ps1` 里被刻意排在 PATH 之前的两�
 | 4 | `test/placement-rules.mjs` | `audit-placement.mjs` **会失败，也只会为自己失败**（每条判据配定向变异 + 阴性对照） | 0 / 1 / 2 |
 | 5 | `test/capability-gate.mjs` | 未验证能力不许出现在无人值守依赖链上 | 0 / 1 / 2 |
 | 6 | `test/smoke.mjs` | 三层外壳把参数送到同一个实现、退出码语义一致、`census` 的 `live`/`snapshot` 分辨 | 0 / 1 |
-| 7 | `test/plugin-harness.mjs` | `plugin/index.js` 被 `apply()` 后真往工具表里放下 6 个工具 | 0 / 1 |
+| 7 | `test/plugin-harness.mjs` | `plugin/index.js` 被 `apply()` 后真往工具表里放下 13 个工具 | 0 / 1 |
 | 8 | `test/mutants.mjs` | `fabcheck` 的每条判据都能被一个具体故障点亮 | 0 / 1 / 2 |
-| 9 | `test/cli-contract.mjs` | 6 个 op 的 access 元数据 / `describe` / 错误信封 / MCP 版本单源都对得上契约（含大小写、`__proto__`、`constructor` 三类负样本） | 0 / 1 / 2 |
+| 9 | `test/cli-contract.mjs` | 13 个 op 的 access 元数据 / `describe` / 错误信封 / MCP 版本单源都对得上契约（含大小写、`__proto__`、`constructor` 三类负样本） | 0 / 1 / 2 |
 | 10 | `test/numbers-consistency.mjs` | 若干个对外入口（README 中/英、llms.txt、MCP instructions、AGENTS、STATUS、MEASUREMENTS、CHANGELOG、test-report 等；**清单在闸门的 SURFACES 里，别在这儿数**）里的目录数 / 可下单数 / 可下单率 / 阻断数 / 阻断分类 / as-of / fabcheck sha 与**随仓库入库的** `out/_probe/fab-census.json` 同源；过期值与未来 as-of 也会红 | 0 / 1 / 2 |
 | 11 | `test/numbers-consistency-adversarial.mjs` | 上面那条闸门**自己**站得住：每条用例做「注入→要求变红或保持绿→逐字节还原」，全过才算 PASS（条数以套件输出为准，会随修订增长）| 0 / 1 |
 | 12 | `test/tz-consistency.mjs` | 同一份文档在**不同时区**必须给出同一结论：把元闸门在 Asia/Shanghai 与 UTC 各跑一次，要求退出码与总结行逐字一致 | 0 / 1 / 2 |

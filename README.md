@@ -159,7 +159,7 @@ node cli/pcb.mjs charm art.png --width 55 --dry-run          # 只打印计划�
 
 ## 数字：只在 [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) 维护
 
-Headline（as-of **2026-12-07T18:50:05+08:00**，`census --settle 180`，`source=live`，跑的是本版提交里的 `scripts/fabcheck.js` sha12 `FA5D001397BD`）：**237 个产物目录 → 174 个可下单（73.4 %）、63 个有阻断（26.6 %）**，0 个解析失败。复算：`node cli/pcb.mjs census --settle 180`。
+Headline（as-of **2026-12-13T10:09:17+08:00**，`census --settle 180`，`source=live`，跑的是本版提交里的 `scripts/fabcheck.js` sha12 `D872461238A4`）：**280 个产物目录 → 198 个可下单（70.7 %）、82 个有阻断（29.3 %）**，0 个解析失败。复算：`node cli/pcb.mjs census --settle 180`。
 
 一个数字要成立必须同时给三样：**分母、settle 窗口、as-of**——同一个 `out/` 在 settle 0 / 180 / 实时扫描下会给出三个**都成立**的目录数。**能不能下单只认 `fabcheck` 退出码，不是 `_run.json.ok`**：后者只回答「流水线自己跑完了没有」，两者是不同问题。
 

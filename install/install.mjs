@@ -50,7 +50,7 @@ const CLIENTS = {
       '1) 把 plugin/cordis.patch.yml 里的 root 改成 ' + ROOT,
       '2) 用 plugin_manager  install_bundle  target=' + join(ROOT, 'plugin'),
       '   （或在 Web GUI：插件 → 添加插件 → 选 plugin/ 目录）',
-      '3) 重载后应看到 6 个工具：pcb_idea_to_design / pcb_build / pcb_fabcheck / pcb_census / pcb_verify / pcb_doctor',
+      '3) 重载后应看到 13 个工具：pcb_idea_to_design / pcb_charm / pcb_build / pcb_build_board / pcb_fabcheck / pcb_place_audit / pcb_review / pcb_census / pcb_verify / pcb_doctor / pcb_design_lint / pcb_resolve_parts / pcb_board_verdict',
       '',
       '本仓库的 DSH 插件是**薄壳**，运行时从 core/ops.mjs 加载实现 —— 所以仓库更新后插件自动跟着更新。',
     ].join('\n'),

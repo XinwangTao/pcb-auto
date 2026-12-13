@@ -157,7 +157,7 @@ The point: the first 14 items cross-check "design intent vs artifacts", and agre
 
 ## Numbers: maintained only in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md)
 
-Headline (as-of **2026-12-07T18:50:05+08:00**, `census --settle 180`, `source=live`, produced by this release's `scripts/fabcheck.js` sha12 `FA5D001397BD`): **237 settled product directories → 174 orderable (73.4 %)**, 63 blocked (26.6 %), 0 parse errors. Recompute: `node cli/pcb.mjs census --settle 180`.
+Headline (as-of **2026-12-13T10:09:17+08:00**, `census --settle 180`, `source=live`, produced by this release's `scripts/fabcheck.js` sha12 `D872461238A4`): **280 settled product directories → 198 orderable (70.7 %)**, 82 blocked (29.3 %), 0 parse errors. Recompute: `node cli/pcb.mjs census --settle 180`.
 
 For a number to mean anything it needs three things together: **denominator, settle window, as-of** — the same `out/` yields three different, all-legitimate directory counts under settle 0 / 180 / live scan. **Orderability is only ever `fabcheck`'s exit code, never `_run.json.ok`**: the latter answers "did the pipeline finish", which is a different question.
 

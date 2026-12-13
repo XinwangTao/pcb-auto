@@ -1,6 +1,9 @@
 # pcb-auto · DeepSeek Harness bundle
 #
-# 装载六个工具：pcb_idea_to_design / pcb_build / pcb_fabcheck / pcb_census / pcb_verify / pcb_doctor
+# 装载全部 13 个工具（`core/ops.mjs` 的 OPS 表里有几个就注册几个）：
+#   pcb_idea_to_design / pcb_charm / pcb_build / pcb_build_board / pcb_fabcheck / pcb_review /
+#   pcb_place_audit / pcb_census / pcb_verify / pcb_doctor / pcb_design_lint /
+#   pcb_resolve_parts / pcb_board_verdict
 #
 # 不需要写 root —— 插件会从自身位置往上找 core/ops.mjs。
 # 以 link 方式安装时（pnpm link / plugin_manager 的 link:）插件文件就在仓库内，

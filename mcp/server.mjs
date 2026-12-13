@@ -99,9 +99,9 @@ BAD_ARGS / UNKNOWN_OP / MISSING_INPUT / ENV_MISSING / NOT_A_DIR，
 同一个语料用不同 settle 窗口会得到三个**都成立**的目录数，
 所以引用时必须说明分母和时刻，否则这个数字没有意义。
 
-已知事实（as-of 2026-12-07T18:50:05+08:00，\`census --settle 180\`，\`source=live\`，产出这组数的是本版提交里的 \`scripts/fabcheck.js\` sha12 \`FA5D001397BD\`，可自行用 pcb_census 复核）：
-- 237 个产物目录（settle 180 s）：174 可打样（73.4 %），63 有阻断（26.6 %），0 解析错。
-- 自评 ok=true 的 150 个里，**危险方向分歧 0 个 / 150**（自评通过但其实不可下单）。
+已知事实（as-of 2026-12-13T10:09:17+08:00，\`census --settle 180\`，\`source=live\`，产出这组数的是本版提交里的 \`scripts/fabcheck.js\` sha12 \`D872461238A4\`，可自行用 pcb_census 复核）：
+- 280 个产物目录（settle 180 s）：198 可打样（70.7 %），82 有阻断（29.3 %），0 解析错。
+- 自评 ok=true 的 173 个里，**危险方向分歧 0 个 / 173**（自评通过但其实不可下单）。
 - **没有任何一块板被真正制造过。** 全部结论都是「文件层面可打样」。
 - 从零画板（pcb_build）只有 Windows + 嘉立创 EDA 一条技术路线；pcb_idea_to_design /
   pcb_fabcheck / pcb_census / review / place-audit 不依赖 Windows（Node ≥ 18.17；

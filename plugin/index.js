@@ -1,5 +1,5 @@
 /**
- * DeepSeek Harness 插件：把 pcb-auto 的 6 个操作暴露成 Cordis 工具。
+ * DeepSeek Harness 插件：把 pcb-auto 的全部 13 个操作暴露成 Cordis 工具。
  *
  * 架构：本文件是**薄壳**。真正的实现在 `${root}/core/ops.mjs`，同一份代码同时驱动
  *   - DSH 插件（本文件）

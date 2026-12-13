@@ -1,0 +1,29 @@
+# 依赖更新。运行时**零依赖**（package.json 没有 dependencies），
+# 需要跟进的是两份测试依赖（acorn / eslint-scope，见 package.json 的 devDependencies）
+# 和 CI 里用到的 action 版本。
+#
+# 生态填 npm：仓库里只有 package-lock.json，没有 pnpm-lock.yaml / yarn.lock。
+# 将来若换 pnpm，这里仍然写 `npm`（dependabot 没有 pnpm 生态），
+# 只把 directory 指到 lockfile 所在目录。
+#
+# 为什么 PR 上限是 3：本仓库的闸门对版本号与数字一致性很敏感（见
+# test/numbers-consistency.mjs、tools/release-check.mjs）。一次涌进十几条
+# 依赖 PR 会把「哪条改动动了哪个数」淹没掉；少量、可逐条复跑更划算。
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(ci)"

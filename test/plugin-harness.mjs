@@ -117,7 +117,7 @@ check('apply() 能跑完（不需要任何配置）', () => {
 // 断言恒真。实测 2026-11-27（对抗性审查）：`delete OPS.verify` 整个删掉 verify 操作，
 // 仍然 PLUGIN=PASS 11 项全过。现在改 OPS 必须同时改这里 —— 这才是契约。
 //
-// v1.3.0 加 `pcb_doctor`：doctor 进了 OPS 表（第 6 个 op），所以这条**必须**跟着改。
+// v1.3.0 加 `pcb_doctor`：doctor 进了 OPS 表，所以这条**必须**跟着改。
 // v1.4.0 加 `pcb_review` 与 `pcb_place_audit`：两个都进了 OPS 表，同样必须同步。
 // 其后加 `pcb_build_board`：build-board 进了 OPS 表（第 9 个 op），同样必须同步。
 // v1.5.0 加 `pcb_charm`：charm 是第二条入口（图 → 挂件），进了 OPS 表，同样必须同步。

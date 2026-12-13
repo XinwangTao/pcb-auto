@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "version": "v1.6.0",
+  "result": "pass",
+  "independentReview": "pass",
+  "acceptanceScope": "docs-and-metadata-integrity",
+  "deferredScope": "live-eda-build-regression",
+  "deferredUntil": "follow-up",
+  "sha256": {
+    "baseline.md": "16e334ecb6b6af6a56424cee2cfe55e21f25414e6fe7af4e19fc0bd3b672284e",
+    "test-cases.md": "63b22c2aa9cfee7748625865f9cad3b96aa2982aeb3e464de06efed90faefcac",
+    "test-report.md": "cd5a84191eab5a4b9118c4fbe635eca8d358336e995934eb5d2865ad5c1f06b4"
+  }
+}
