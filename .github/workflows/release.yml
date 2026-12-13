@@ -27,7 +27,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 证据文件的 git 跟踪状态由 `git ls-files` 判定，需要真实索引；
           # 打 tag 的提交也要能被 tag 名对上 —— 不要浅克隆。
@@ -76,7 +76,7 @@ jobs:
     permissions:
       contents: write # 只有这一 job 需要写权限；verify 仍是只读
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
