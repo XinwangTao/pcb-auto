@@ -84,7 +84,7 @@ async function callJarvis(text) {
     try { body = await res.text() } catch { /* ignore */ }
     let code = ''
     try { code = JSON.parse(body).error?.code || '' } catch { /* ignore */ }
-    if (res.status === 403 && /sol_daily_limit|daily_limit|quota/i.test(code + body)) return { ok: false, quota: true, message: body.slice(0, 400) }
+    if (res.status === 403 && /sol_daily_limit|daily_limit|quota/i.test(code + body)) return { ok: false, quota: true, fatal: 'quota', message: body.slice(0, 400) }
     return { ok: false, fatal: `http_${res.status}`, message: body.slice(0, 600) }
   }
   const reader = res.body.getReader()
@@ -150,9 +150,10 @@ if (!result.ok && result.quota && args['allow-fallback']) {
   if (result.ok) result.fallback = true
 }
 if (!result.ok) {
-  console.error(`[sol_loop] 失败：${result.fatal} ${result.message || ''}`)
-  process.exit(result.quota ? 75 : 1)
-}
+  console.error(`[sol_loop] 失败：${result.fatal || 'unknown'} ${result.message || ''}`)
+  // 不用 process.exit：Windows 上 fetch 之后立刻 process.exit 会触发 libuv 断言（0xC0000409）
+  process.exitCode = result.quota ? 75 : 1
+} else {
 
 const now = new Date()
 const header = [
@@ -172,4 +173,4 @@ const header = [
 mkdirSync(dirname(outPath), { recursive: true })
 writeFileSync(outPath, header, 'utf8')
 console.log(`[sol_loop] OK ${result.modelUsed} via ${result.channel} → ${outPath}（${result.text.length} 字符）`)
-process.exit(0)
+}
