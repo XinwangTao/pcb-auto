@@ -1,0 +1,13 @@
+{
+  "model": "gpt-6.1-sol",
+  "apiBase": "https://jarvisai.to/v1",
+  "maxOutputTokens": 32000,
+  "fallback": {
+    "url": "http://127.0.0.1:15721/v1/messages",
+    "model": "ccs-quanthatch/gpt-6-sol",
+    "note": "非 gpt-6.1-sol；仅 --allow-fallback 显式启用，回复头会标记降级"
+  },
+  "branchPrefix": "feat/finish-mixed-rendering",
+  "quotaTz": "Asia/Shanghai",
+  "note": "token 不落盘：JARVIS_TOKEN 环境变量，或运行时只读解析 DSH profile 的 jarvis 段"
+}
