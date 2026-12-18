@@ -30,6 +30,11 @@ node cli/pcb.mjs describe charm                          # 完整契约（参数
 | `--out` | 否 | `out/charm-<slug>-<YYYYMMDD-HHmmss>` | 产物目录 |
 | `--width` | 否 | `55` | 成品主体宽度（mm） |
 | `--mask` | 否 | 由上游按图推荐 | 阻焊底色，hex，如 `#2C4E8A` |
+| `--finish` | 否 | `enig` | 表面处理工艺的拟真预览：`enig` 沉金 / `hasl` 喷锡 / `osp` 裸铜 / `silver` 沉银 / `tin` 沉锡 / `flat` 旧平涂（原样保留上游三图）。详见 [拟真工艺渲染](../../../../docs/finish-rendering.md) |
+| `--mask-color` | 否 | 跟随 `--mask` / `design.json` | 仅渲染用的阻焊色覆盖 hex（如 `"#2C4E8A"`），不改 Gerber |
+| `--finish-scheme` | 否 | `solid` | `solid` 整板单一工艺；`auto` / `mixed` 按 `core/render/finish_zones.py` 的通用策略把开窗金属自动分区（主轮廓/贴白油→ENIG，挂环/大焊盘/贴深色阻焊→HASL，贴浅色阻焊→OSP）。混合是**示意**：三张拟真预览带水印、`finish.json.feasibility=not_fabricable_jlc_standard`（嘉立创标准打样整板只接一种表面处理） |
+| `--finish-policy` | 否 | `hypothetical` | `hypothetical` 允许混合示意；`jlc-standard` 只接受 `solid`（配 mixed/auto/zones-file 退 2 BAD_ARGS） |
+| `--zones-file` | 否 | 空 | 显式分区 JSON `{zones:[{finish,name?,polygons:[[[x,y],...]]}]}`（mm，原点左下）；先出现的优先，只作用于开窗金属；可叠加在 `auto` 上 |
 | `--layers` | 否 | `2` | `2` 或 `6` |
 | `--gold-dense` | 否 | `0.65` | 沉金线稿的挖空强度：越大 = 金区越大，越小 = 线更细 |
 | `--line-mode` | 否 | `auto` | `auto` / `skeleton` / `boundary` / `centerline` |
@@ -54,7 +59,9 @@ node cli/pcb.mjs describe charm                          # 完整契约（参数
 |---|---|
 | `preprocessed.png` | preprocess 的输出（`--preprocess` 默认开时才写）：去投影 / 水印 + 紧裁后的图，design 用的就是它 |
 | `design.json` | 挂件几何（曲线 / 区域 / 配色） |
-| `preview_front.png` / `preview_back.png` / `preview_real.png` | 正面 / 背面 / 拟真预览 |
+| `preview_front.png` / `preview_back.png` / `preview_real.png` | 正面 / 背面 / 拟真预览（`render` 阶段按 `--finish` 重画；`flat` 时是上游平涂原图） |
+| `finish.json` | 拟真渲染回执：工艺、渲染器版本、种子、maskColor、三图哈希与尺寸；混合时另有 `scheme` / `policy` / `feasibility` / `watermark` / `finishesUsed` / `zones` |
+| `preview_zones.png` / `zones.json` | 仅混合模式：分区示意图（金=ENIG、银白=HASL、铜橙=OSP）与分区报告（`schema: finish-zones/1`） |
 | `report.txt` | 上游技能的量：成品尺寸、面积、曲线条数 |
 | `eda_payload.json` | 灌进 EDA 的 payload（只有 `--push` 用） |
 | `Gerber.zip` | 离线 Gerber 包（8 层 + 钻孔；文件头见下面第 2 条适配） |

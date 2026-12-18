@@ -263,6 +263,8 @@ const T = Object.freeze({
   design: 20 * 60 * 1000,
   export: 5 * 60 * 1000,
   gerber: 10 * 60 * 1000,
+  /** 拟真渲染：2x 超采样 5 种工艺；55mm 挂件实测约 13s，给 2 分钟余量。 */
+  render: 2 * 60 * 1000,
   fabcheck: 5 * 60 * 1000,
   push: 15 * 60 * 1000,
 })
@@ -593,6 +595,9 @@ function nextActionForStage(stage, charmDir) {
     case 'gerber':
       return 'design.json 可读但 Gerber 导出失败：先看 stderrTail 的原始报错，'
         + '换一组参数（--width / --gold-dense）重跑 design 后再导出'
+    case 'render':
+      return '拟真渲染器（core/render/finish_render.py）没跑成：按 stderr 查 design.json / numpy / Pillow；'
+        + '只想先拿旧平涂预览可加 --finish flat；或检查 vendor/.venv 是否完整'
     case 'sync':
       return '在技能目录里手工跑一次 uv sync 看完整回溯（网络/镜像不可达是最常见的）'
     default:
@@ -624,6 +629,17 @@ function stageEnvelope(ctx, rec, r, charmDir) {
       ...invocationError(code, `${why}${stderrTail ? `：${stderrTail}` : ''}`,
         { stage: rec.name, cmd: rec.cmd, exitCode: rec.exitCode },
         '这是「没能跑」，不是「图不行」；先按 detail 修好可执行文件 / 依赖再重试'),
+      stages: ctx.stages,
+    }
+  }
+
+  // 拟真渲染器自己的退出码约定：2 = 参数/输入/依赖问题（没能测），不是「图被拒」。
+  if (rec.name === 'render' && rec.exitCode === 2) {
+    return {
+      ...invocationError('MEASUREMENT_FAILED',
+        `拟真渲染器没能运行（exit 2）${stderrTail ? `：${stderrTail}` : ''}`,
+        { stage: rec.name, cmd: rec.cmd, exitCode: rec.exitCode },
+        '按上面的原因修渲染器的输入/依赖（numpy / Pillow / design.json）；这不是图被拒'),
       stages: ctx.stages,
     }
   }
@@ -660,6 +676,14 @@ function interrupted(ctx, rec, r) {
 
 const LINE_MODES = ['auto', 'skeleton', 'boundary', 'centerline']
 const TABS = ['auto', 'left', 'right', 'none']
+/** 表面处理工艺的拟真预览（与 core/render/finish_render.py 的注册表一一对应）。 */
+const FINISHES = ['enig', 'hasl', 'osp', 'silver', 'tin', 'flat']
+/** 混合表面处理的分配方式：solid = 整板单一工艺（默认，与 v1.1 前行为相同）；auto = 按几何自动分区。 */
+const FINISH_SCHEMES = ['solid', 'auto', 'mixed']
+/** 表面处理策略：hypothetical（默认，允许混合示意；图带水印）；jlc-standard（整板只允许一种工艺）。 */
+const FINISH_POLICIES = ['hypothetical', 'jlc-standard']
+/** 本仓库自己的拟真渲染器（MIT；不属于上游 GPL 技能目录，不修改 vendor）。 */
+const RENDER_SCRIPT = join(REPO, 'core', 'render', 'finish_render.py')
 
 /**
  * `--tab-xy` 的合法形态：`x,y`，两个十进制数（可负、可带小数），逗号两侧空格随意。
@@ -785,6 +809,87 @@ function parseCharmArgs(args, root) {
     mask = `#${hex.toLowerCase()}`
   }
 
+  // 表面处理工艺（拟真预览）：默认 enig 沉金；flat = 原样保留上游平涂预览。
+  let finish = 'enig'
+  if (raw.finish !== undefined && raw.finish !== null && String(raw.finish).trim()) {
+    const f = String(raw.finish).trim().toLowerCase()
+    if (!FINISHES.includes(f)) {
+      return {
+        error: invocationError('BAD_ARGS', `finish 不在合法枚举里：${raw.finish}`,
+          { arg: 'finish', value: raw.finish, allowed: FINISHES },
+          `可选：${FINISHES.join(' / ')}（默认 enig 沉金；flat = 旧平涂预览）`),
+      }
+    }
+    finish = f
+  }
+
+  // 混合表面处理方案：solid（默认）| auto（finish_zones.py 的通用分区策略）。
+  let finishScheme = 'solid'
+  if (raw['finish-scheme'] !== undefined && raw['finish-scheme'] !== null && String(raw['finish-scheme']).trim()) {
+    const sc = String(raw['finish-scheme']).trim().toLowerCase()
+    if (!FINISH_SCHEMES.includes(sc)) {
+      return {
+        error: invocationError('BAD_ARGS', `finish-scheme 不在合法枚举里：${raw['finish-scheme']}`,
+          { arg: 'finish-scheme', value: raw['finish-scheme'], allowed: FINISH_SCHEMES },
+          `可选：${FINISH_SCHEMES.join(' / ')}（默认 solid 整板单一工艺；auto = 同一块板上按几何自动混用多种工艺）`),
+      }
+    }
+    finishScheme = sc
+  }
+  if (finishScheme !== 'solid' && finish === 'flat') {
+    return {
+      error: invocationError('BAD_ARGS', '--finish flat 只能配 --finish-scheme solid（旧平涂不重绘，不能分区）',
+        { arg: 'finish-scheme', value: finishScheme, finish }),
+    }
+  }
+
+  // 显式分区文件（可选）：{zones:[{finish, name?, polygons:[[[x,y],...]]}]}，先出现的优先。
+  let zonesFile = ''
+  if (raw['zones-file'] !== undefined && raw['zones-file'] !== null && String(raw['zones-file']).trim()) {
+    zonesFile = absFrom(root, String(raw["zones-file"]).trim())
+    if (!isFile(zonesFile)) {
+      return {
+        error: invocationError('NOT_FOUND', `zones 文件不存在：${zonesFile}`, { arg: 'zones-file', value: raw['zones-file'] },
+          '给一个 {zones:[{finish, polygons}]} 的 JSON 文件；不传则只有 --finish-scheme auto 的自动分区'),
+      }
+    }
+  }
+
+  // 工艺策略：嘉立创标准打样整板只接一种表面处理；mixed/auto 只能配 hypothetical（示意、带水印）。
+  let finishPolicy = 'hypothetical'
+  if (raw['finish-policy'] !== undefined && raw['finish-policy'] !== null && String(raw['finish-policy']).trim()) {
+    const po = String(raw['finish-policy']).trim().toLowerCase()
+    if (!FINISH_POLICIES.includes(po)) {
+      return {
+        error: invocationError('BAD_ARGS', `finish-policy 不在合法枚举里：${raw['finish-policy']}`,
+          { arg: 'finish-policy', value: raw['finish-policy'], allowed: FINISH_POLICIES },
+          `可选：${FINISH_POLICIES.join(' / ')}（默认 hypothetical 示意；jlc-standard = 只接受整板单一工艺）`),
+      }
+    }
+    finishPolicy = po
+  }
+  if (finishPolicy === 'jlc-standard' && (finishScheme !== 'solid' || zonesFile)) {
+    return {
+      error: invocationError('BAD_ARGS',
+        '嘉立创标准打样整板只接一种表面处理（官方：金手指只在选 ENIG 时镀金，选 HASL 则为锡；客服答复不支持局部喷锡+镀金）。'
+        + '--finish-policy jlc-standard 不能配 mixed/auto/zones-file；要可下单请用 --finish-scheme solid --finish <enig|hasl|osp|silver|tin>',
+        { arg: 'finish-policy', value: finishPolicy, 'finish-scheme': finishScheme }),
+    }
+  }
+  // 仅渲染用的阻焊色覆盖（不改 Gerber）；缺省跟随 --mask / design.json 的 mask_hex。
+  let maskColor = ''
+  if (raw['mask-color'] !== undefined && raw['mask-color'] !== null && String(raw['mask-color']).trim()) {
+    const hex = String(raw['mask-color']).trim().replace(/^#/, '')
+    if (!/^[0-9a-fA-F]{6}$/.test(hex)) {
+      return {
+        error: invocationError('BAD_ARGS', `mask-color 必须是 6 位 hex 颜色：${raw['mask-color']}`,
+          { arg: 'mask-color', value: raw['mask-color'] },
+          '例如 --mask-color "#2C4E8A"；它只影响拟真预览的阻焊底色，不改 Gerber'),
+      }
+    }
+    maskColor = `#${hex.toLowerCase()}`
+  }
+
   const lineMode = asEnum(raw['line-mode'], LINE_MODES)
   if (lineMode.bad) {
     return {
@@ -881,6 +986,11 @@ function parseCharmArgs(args, root) {
       layers,
       goldDense,
       mask,
+      finish,
+      finishScheme,
+      finishPolicy,
+      zonesFile,
+      maskColor,
       lineMode: lineMode.value,
       backImage,
       tab: tab.value,
@@ -1034,6 +1144,14 @@ function buildStagePlan(conf, charmDir) {
   if (conf.tabXy) designArgv.push('--tab-xy', conf.tabXy)
   else if (conf.tab) designArgv.push('--tab', conf.tab)
   if (conf.noSkinSilk) designArgv.push('--no-skin-silk')
+  /*
+   * 上游 design 的 --finish 只认 enig / osp 两值。拟真渲染工艺映射：
+   *   enig / flat → 不传（上游默认 enig，保持现有默认计划不变）
+   *   osp / hasl / silver / tin → 传 osp：走「非沉金 / 裸开窗」口径，
+   *   避免上游按沉金券口径写说明；design.json 的 finish 会记 osp（上游两值模型的限制），
+   *   charm.json 的 finish.id 才是用户选的工艺。
+   */
+  if (conf.finish && conf.finish !== 'enig' && conf.finish !== 'flat') designArgv.push('--finish', 'osp')
   plan.push({ name: 'design', cmd: 'uv', argv: designArgv, cwd: charmDir, timeoutMs: T.design })
 
   plan.push({
@@ -1055,6 +1173,19 @@ function buildStagePlan(conf, charmDir) {
       timeoutMs: T.gerber,
     })
   }
+
+  /*
+   * 拟真表面处理渲染：读 design.json 几何，覆盖上游平涂 preview_front/back/real.png，
+   * 写 finish.json。放在 gerber 之后、fabcheck 之前；即使 gerber=false 也执行。
+   */
+  const renderArgv = ['run', '--no-sync', 'python', RENDER_SCRIPT,
+    '--design', join(conf.outDir, 'design.json'), '--out-dir', conf.outDir,
+    '--finish', conf.finish || 'enig', '--quiet']
+  if (conf.maskColor) renderArgv.push('--mask-color', conf.maskColor)
+  if (conf.finishScheme && conf.finishScheme !== 'solid') renderArgv.push('--finish-scheme', conf.finishScheme)
+  if (conf.zonesFile) renderArgv.push('--zones-file', conf.zonesFile)
+  if (conf.finishPolicy) renderArgv.push('--finish-policy', conf.finishPolicy)
+  plan.push({ name: 'render', cmd: 'uv', argv: renderArgv, cwd: charmDir, timeoutMs: T.render })
 
   if (conf.fabcheck) {
     plan.push({
@@ -1108,6 +1239,7 @@ const STAGE_OUTPUTS = Object.freeze({
   design: ['design.json', 'preview_front.png', 'report.txt'],
   export: ['eda_payload.json'],
   gerber: ['charm-Gerber.zip'],
+  render: ['preview_front.png', 'preview_back.png', 'preview_real.png', 'finish.json'],
 })
 
 /**
@@ -1225,6 +1357,9 @@ function collectOutputs(outDir) {
     previewFront: p('preview_front.png'),
     previewBack: p('preview_back.png'),
     previewReal: p('preview_real.png'),
+    previewZones: p('preview_zones.png'),
+    finish: p('finish.json'),
+    zonesJson: p('zones.json'),
     report: p('report.txt'),
     edaPayload: p('eda_payload.json'),
     gerberZip: p('Gerber.zip'),
@@ -1506,7 +1641,7 @@ export async function charmOp(args = {}, opt = {}) {
   // 要去换图 / 换参数）还是「这一步根本没起来 / 超时」（⇒ 2，要修环境）的分岔口，
   // 与 design 完全同形 —— 所以不需要第二套退出码语义。
   let preprocessReading = null
-  for (const name of ['preprocess', 'design', 'export', 'gerber']) {
+  for (const name of ['preprocess', 'design', 'export', 'gerber', 'render']) {
     const spec = plan.find((s) => s.name === name)
     if (!spec) continue
     const { rec, r } = await execStage(ctx, spec)
@@ -1664,6 +1799,17 @@ export async function charmOp(args = {}, opt = {}) {
    */
   const inputs = { image: conf.imagePath, designImage, preprocessed: conf.preprocess }
 
+  // 拟真渲染回执：finish.json 是渲染器写的唯一凭据；这里原样并入 charm.json，
+  // 并保留 requested（用户要的工艺）与 receipt（读不到时为 null）。
+  let finishRecord = { requested: conf.finish || 'enig', scheme: conf.finishScheme || 'solid', receipt: null }
+  try {
+    const finishJsonPath = join(conf.outDir, 'finish.json')
+    if (isFile(finishJsonPath)) {
+      const fj = JSON.parse(readFileSync(finishJsonPath, 'utf8'))
+      finishRecord = { requested: conf.finish || 'enig', ...fj }
+    }
+  } catch { /* 读不到保持 receipt:null；finish.json 的存在性已由 render 阶段产物校验覆盖 */ }
+
   // ── ⑨ 回执：它就是「这次到底产出了什么」的可审计记录 ──────────────
   const receipt = {
     schemaVersion: 1,
@@ -1673,12 +1819,18 @@ export async function charmOp(args = {}, opt = {}) {
     inputs,
     preprocess: preprocessReading,
     tab: tabRecord,
+    finish: finishRecord,
     warnings,
     args: {
       image: conf.imagePath,
       out: conf.outDir,
       width: conf.width,
       mask: conf.mask || '',
+      finish: conf.finish || 'enig',
+      'finish-scheme': conf.finishScheme || 'solid',
+      'finish-policy': conf.finishPolicy || 'hypothetical',
+      'zones-file': conf.zonesFile || '',
+      'mask-color': conf.maskColor || '',
       layers: conf.layers,
       'gold-dense': conf.goldDense,
       'line-mode': conf.lineMode || '',

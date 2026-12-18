@@ -131,6 +131,9 @@ node cli/pcb.mjs charm art.png --width 55 --dry-run          # 只打印计划�
 | `board-manifest.json` | 板类声明：`boardClass: decorative` + 缺了哪些产物、为什么 |
 | `charm.json` | 回执：参数、每个阶段的命令与退出码、`compat`、`fabcheck` 结论、`push` 结果 |
 
+**拟真表面处理预览（`--finish`）**：同一种阻焊色在沉金 / 喷锡 / OSP 裸铜 / 沉银 / 沉锡下的实物观感不同，`charm` 默认用拟真渲染器重画三张预览（`--finish enig|hasl|osp|silver|tin`；`--finish flat` 回退上游平涂），`--mask-color "#2C4E8A"` 可只覆盖渲染用阻焊色。它不改几何与 Gerber，只多写一份 `finish.json` 并把回执带进 `charm.json` 的 `finish`；原理、工艺注册表、上游映射与复跑验证见 [docs/finish-rendering.md](docs/finish-rendering.md)。
+**混合工艺（示意）**：`--finish-scheme mixed`（或 `auto`）让同一块板的开窗金属按通用策略自动分区上不同工艺（主轮廓/贴白油细线→沉金，挂环/大焊盘/贴深色阻焊的线→喷锡，贴浅色阻焊的线→OSP），并多出 `preview_zones.png` / `zones.json`；`--zones-file` 可显式覆盖分区。**嘉立创标准打样整板只接一种表面处理**（官方帮助：金手指仅在选 ENIG 时镀金、选 HASL 则覆锡；官方客服答复不支持局部喷锡+镀金），所以混合图默认打水印、回执标 `feasibility: not_fabricable_jlc_standard`，`--finish-policy jlc-standard` 会直接拒绝混合（退 2）。查证见 [docs/research/jlc-finish-mixing.md](docs/research/jlc-finish-mixing.md)。
+
 **三处集成适配（是诚实边界，不是魔法）**：
 
 1. 上游的离线包叫 `charm-Gerber.zip`，而 `fabcheck` 只认 `Gerber.zip` —— 集成层复制改名，原件保留。

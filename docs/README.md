@@ -21,6 +21,8 @@
 | 要加/查安装孔 | [安装孔](MOUNTING-HOLES.md) | [CLI 参考](cli/README.md)、`scripts/mounting-holes.mjs`、`test/mounting-holes.test.mjs` |
 | 要出 3D 外壳 | [3D 外壳](ENCLOSURE.md) | `scripts/enclosure.mjs`、`scripts/forma/enclosure.template.forma`、`scripts/_enclosure-verify.mjs` |
 | 要把一张角色图变成 PCB 挂件 | [挂件（`charm`）](../.agents/skills/pcb-auto/references/CHARM.md) | [根 README](../README.md) 的「第三个入口」、[板类声明](BOARD-MANIFEST.md) 的 `decorative` |
+| 想看同一阻焊色在不同表面处理下的拟真预览 | [拟真工艺渲染](finish-rendering.md) | [挂件（`charm`）](../.agents/skills/pcb-auto/references/CHARM.md)、`node cli/pcb.mjs describe charm` |
+| 想查嘉立创能否在一块板上混用多种表面处理 | [嘉立创混合工艺查证](research/jlc-finish-mixing.md) | [拟真工艺渲染 §11](finish-rendering.md) 的混合示意与 `--finish-policy` |
 | 要查/扩器件库 | [实时器件库](CATALOG-LIVE.md) | [目录](CATALOG.md)、`scripts/catalog-index.js`、`node scripts/_catalog-verify.mjs` |
 
 ## 信息只有一个维护位置

@@ -1,0 +1,212 @@
+#!/usr/bin/env node
+/**
+ * pcb-auto · finish_render 的 Node 侧集成/契约测试（node:test）
+ *
+ *     node --test test/finish-render.test.mjs
+ *
+ * 覆盖：
+ *   1. `--list-finishes`：退出 0、纯 JSON、六个工艺 id、字段齐全。
+ *   2. 一次真实 `--finish enig` 渲染：退出 0、三张 PNG + finish.json 落盘、
+ *      finish/seed/renderer/version 字段与 outputs 哈希/尺寸自洽、inputSha256 对齐 design.json 字节。
+ *   3. `charm --dry-run --finish hasl --mask-color "#2C4E8A"` 的计划里含 render 阶段（调用 finish_render.py）
+ *      且带 `--finish hasl`。集成 worker 尚未落地时这条会红 —— 那是「待集成」，不是渲染器坏了。
+ *
+ * 运行环境：优先 vendor/anime-pcb-charm/.venv 的 python（内装 numpy/Pillow）；没有就退回 `uv run`。
+ * 缺渲染器 / 缺 Python 环境时：打印 ENV MISSING 原因并 exit 2（不是测试失败）。
+ * 临时输出：_tmp/finish-tests/node/（只清本文件自己的这个子目录）。
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const ROOT = resolve(HERE, '..')
+const SCRIPT = join(ROOT, 'core', 'render', 'finish_render.py')
+const FIXTURE = join(ROOT, 'test', 'fixtures', 'finish', 'design.json')
+const VENDOR = join(ROOT, 'vendor', 'anime-pcb-charm')
+const TMP = join(ROOT, '_tmp', 'finish-tests', 'node')
+
+const FINISH_IDS = ['enig', 'hasl', 'osp', 'silver', 'tin', 'flat']
+const REGISTRY_FIELDS = ['id', 'name', 'nameZh', 'metal', 'f0', 'roughness', 'metalness', 'thickness', 'notes']
+const OUTPUT_FILES = { front: 'preview_front.png', back: 'preview_back.png', real: 'preview_real.png' }
+const RECEIPT_FIELDS = [
+  'finish', 'renderer', 'version', 'seed', 'maskColor', 'ppmm', 'renderPpmm',
+  'inputSha256', 'outputs', 'vendorDesignFinish',
+]
+
+function envFail(reason) {
+  console.error(`ENV MISSING: ${reason}`)
+  process.exit(2)
+}
+
+const PY_ENV = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+
+function probePython(cmd, base, label) {
+  const r = spawnSync(cmd, [...base, '-c', 'import numpy, PIL; print(numpy.__version__, PIL.__version__)'], {
+    encoding: 'utf8', timeout: 120_000, windowsHide: true, env: PY_ENV,
+  })
+  if (!r.error && r.status === 0) return { cmd, base, label }
+  return null
+}
+
+function findPython() {
+  const venvDir = join(VENDOR, '.venv')
+  const cands = process.platform === 'win32'
+    ? [join(venvDir, 'Scripts', 'python.exe')]
+    : [join(venvDir, 'bin', 'python'), join(venvDir, 'bin', 'python3')]
+  for (const c of cands) {
+    if (!existsSync(c)) continue
+    const hit = probePython(c, [], c)
+    if (hit) return hit
+  }
+  // 退回 uv run（首次可能同步依赖；--no-sync 失败再试不带 --no-sync 的）
+  const uvVer = spawnSync('uv', ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 })
+  if (!uvVer.error && uvVer.status === 0) {
+    const label = `uv run python (${String(uvVer.stdout || '').trim()})`
+    for (const extra of [['--no-sync'], []]) {
+      const base = ['run', ...extra, '--directory', VENDOR, 'python']
+      const hit = probePython('uv', base, label)
+      if (hit) return hit
+    }
+  }
+  return null
+}
+
+if (!existsSync(SCRIPT)) envFail(`渲染器不存在: ${SCRIPT}`)
+if (!existsSync(FIXTURE)) envFail(`夹具不存在: ${FIXTURE}`)
+const PY = findPython()
+if (!PY) {
+  envFail('找不到可用的 Python（numpy + Pillow）：缺 vendor/anime-pcb-charm/.venv 且 `uv run` 不可用或未装依赖')
+}
+
+function sha256(buf) {
+  return createHash('sha256').update(buf).digest('hex')
+}
+
+function parseJsonLoose(text) {
+  const t = String(text || '').trim()
+  if (!t) throw new Error('empty output')
+  try { return JSON.parse(t) } catch { /* try next */ }
+  const lines = t.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try { return JSON.parse(lines[i]) } catch { /* try next */ }
+  }
+  const a = t.indexOf('{'); const b = t.lastIndexOf('}')
+  if (a >= 0 && b > a) {
+    try { return JSON.parse(t.slice(a, b + 1)) } catch { /* fallthrough */ }
+  }
+  throw new Error('output is not valid JSON: ' + t.slice(0, 200).replace(/\s+/g, ' '))
+}
+
+function registryItems(registry) {
+  if (Array.isArray(registry)) return registry
+  if (registry && typeof registry === 'object') {
+    if (Array.isArray(registry.finishes)) return registry.finishes
+    return Object.entries(registry)
+      .filter(([, v]) => v && typeof v === 'object')
+      .map(([k, v]) => ({ id: k, ...v }))
+  }
+  return []
+}
+
+function runRenderer(args, timeout = 300_000) {
+  return spawnSync(PY.cmd, [...PY.base, SCRIPT, ...args], {
+    cwd: ROOT, encoding: 'utf8', timeout, windowsHide: true, env: PY_ENV, maxBuffer: 16 * 1024 * 1024,
+  })
+}
+
+function runFinish(finish, outDir, extra = []) {
+  mkdirSync(outDir, { recursive: true })
+  return runRenderer(['--design', FIXTURE, '--out-dir', outDir, '--finish', finish, '--quiet', ...extra])
+}
+
+function tail(s, n = 600) {
+  const t = String(s || '').trim()
+  return t.length <= n ? t : t.slice(-n)
+}
+
+test('--list-finishes 输出纯 JSON，含六个工艺与完整字段', () => {
+  const r = runRenderer(['--list-finishes'], 120_000)
+  assert.equal(r.status, 0, `exit ${r.status}; stderr=${tail(r.stderr)}`)
+  const reg = parseJsonLoose(r.stdout)
+  const items = registryItems(reg)
+  assert.ok(items.length >= 6, `registry has only ${items.length} items`)
+  const ids = items.map((it) => it && it.id)
+  for (const id of FINISH_IDS) assert.ok(ids.includes(id), `missing finish id ${id}; got ${JSON.stringify(ids)}`)
+  for (const it of items) {
+    if (!it || !FINISH_IDS.includes(it.id)) continue
+    for (const f of REGISTRY_FIELDS) assert.ok(Object.prototype.hasOwnProperty.call(it, f), `finish ${it.id} missing field ${f}`)
+    assert.equal(typeof it.metal, 'boolean', `finish ${it.id}: metal must be boolean`)
+    assert.ok(Array.isArray(it.f0) && it.f0.length === 3, `finish ${it.id}: f0 must be a 3-array`)
+    for (const v of it.f0) assert.ok(typeof v === 'number' && v >= 0 && v <= 1, `finish ${it.id}: f0 component ${v} out of [0,1]`)
+    for (const k of ['roughness', 'metalness']) assert.ok(typeof it[k] === 'number' && it[k] >= 0 && it[k] <= 1, `finish ${it.id}: ${k}=${it[k]} invalid`)
+    assert.ok(typeof it.name === 'string' && it.name.length > 0, `finish ${it.id}: empty name`)
+    assert.ok(typeof it.nameZh === 'string' && it.nameZh.length > 0, `finish ${it.id}: empty nameZh`)
+  }
+})
+
+test('enig 渲染：退出 0、三图 + finish.json、字段与哈希自洽', () => {
+  rmSync(TMP, { recursive: true, force: true })
+  mkdirSync(TMP, { recursive: true })
+  const out = join(TMP, 'enig')
+  const r = runFinish('enig', out)
+  assert.equal(r.status, 0, `exit ${r.status}; stderr=${tail(r.stderr)}`)
+  for (const name of [...Object.values(OUTPUT_FILES), 'finish.json']) {
+    assert.ok(existsSync(join(out, name)), `missing output ${name}`)
+  }
+  const rec = JSON.parse(readFileSync(join(out, 'finish.json'), 'utf8'))
+  assert.equal(rec.finish, 'enig')
+  assert.ok(typeof rec.renderer === 'string' && rec.renderer.trim().length > 0, `renderer invalid: ${JSON.stringify(rec.renderer)}`)
+  assert.ok(typeof rec.version === 'string' && rec.version.trim().length > 0, `version invalid: ${JSON.stringify(rec.version)}`)
+  assert.match(String(rec.seed), /^[0-9a-fA-F]{16,}$/, `seed not hex: ${JSON.stringify(rec.seed)}`)
+  for (const f of RECEIPT_FIELDS) assert.ok(Object.prototype.hasOwnProperty.call(rec, f), `finish.json missing field ${f}`)
+  assert.equal(String(rec.maskColor).toLowerCase(), '#2c4e8a')
+  assert.equal(Number(rec.ppmm), 14)
+  assert.equal(Number(rec.renderPpmm), 28)
+  const fixtureSha = sha256(readFileSync(FIXTURE))
+  assert.equal(String(rec.inputSha256).toLowerCase(), fixtureSha, 'inputSha256 != sha256(design.json bytes)')
+  assert.equal(rec.vendorDesignFinish, 'enig')
+  for (const key of ['front', 'back', 'real']) {
+    const ent = rec.outputs[key]
+    assert.ok(ent && typeof ent === 'object', `outputs.${key} missing`)
+    assert.equal(ent.file, OUTPUT_FILES[key])
+    const buf = readFileSync(join(out, OUTPUT_FILES[key]))
+    assert.deepEqual([...buf.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], `${ent.file} is not a PNG`)
+    assert.equal(String(ent.sha256).toLowerCase(), sha256(buf), `outputs.${key}.sha256 mismatch`)
+    assert.equal(Number(ent.width), buf.readUInt32BE(16), `outputs.${key}.width mismatch with PNG IHDR`)
+    assert.equal(Number(ent.height), buf.readUInt32BE(20), `outputs.${key}.height mismatch with PNG IHDR`)
+  }
+  // 尺寸与夹具几何一致：board 40x30 + pad 2mm 每边，14px/mm
+  assert.equal(rec.outputs.front.width, 616)
+  assert.equal(rec.outputs.front.height, 476)
+  assert.equal(rec.outputs.back.width, 616)
+  assert.equal(rec.outputs.back.height, 476)
+  assert.equal(rec.outputs.real.width, 151)
+  // 写一份成功标记，供闸门之外的人工排查引用
+  writeFileSync(join(out, '_node_test_ok.txt'), `enig ok @ ${new Date().toISOString()}\n`)
+})
+
+test('charm --dry-run --finish hasl --mask-color #2C4E8A 的计划含 render 阶段与 --finish hasl', () => {
+  const r = spawnSync(process.execPath, [
+    join(ROOT, 'cli', 'pcb.mjs'), 'charm', 'test/fixtures/charm-face.png',
+    '--dry-run', '--finish', 'hasl', '--mask-color', '#2C4E8A',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 180_000, windowsHide: true, env: { ...process.env, NO_COLOR: '1' } })
+  assert.ok(!r.error, `failed to spawn cli: ${r.error && r.error.message}`)
+  assert.equal(r.status, 0, `dry-run exit ${r.status}; stdout=${tail(r.stdout)}; stderr=${tail(r.stderr)}`)
+  const env = parseJsonLoose(r.stdout)
+  const plan = env.plan || (env.result && env.result.plan) || (env.data && env.data.plan)
+  assert.ok(plan && Array.isArray(plan.commands) && plan.commands.length > 0, `dry-run output has no plan.commands: ${tail(r.stdout, 400)}`)
+  const cmds = plan.commands.map(String)
+  const renderIdx = cmds.findIndex((c) => c.includes('finish_render.py'))
+  assert.ok(renderIdx >= 0, `计划里没有 render 阶段（finish_render.py）:\n${cmds.join('\n')}`)
+  const renderCmd = cmds[renderIdx]
+  assert.ok(renderCmd.includes('--finish hasl'), `render 命令缺 --finish hasl: ${renderCmd}`)
+  assert.ok(/--mask-color\s+#2C4E8A/i.test(renderCmd), `render 命令缺 --mask-color #2C4E8A: ${renderCmd}`)
+  assert.ok(renderCmd.includes('--design') && renderCmd.includes('design.json'), `render 命令缺 --design <out>/design.json: ${renderCmd}`)
+  const gerberIdx = cmds.findIndex((c) => c.includes('pcb_charm.py') && c.includes('gerber'))
+  if (gerberIdx >= 0) assert.ok(renderIdx > gerberIdx, `render 阶段应排在 gerber 之后（gerber=#${gerberIdx}, render=#${renderIdx}）`)
+})

@@ -2209,14 +2209,39 @@ export const OPS = {
   },
   charm: {
     fn: charmOp,
-    summary: '一张动漫/二次元角色图 → PCB 挂件：几何 JSON / 配色预览 / EDA payload / 离线 Gerber，并给出 fabcheck 结论',
+    summary: '一张动漫/二次元角色图 → PCB 挂件：几何 JSON / 拟真工艺预览（沉金·喷锡·OSP·沉银·沉锡，可混合示意）/ EDA payload / 离线 Gerber，并给出 fabcheck 结论',
     summaryEn: 'One character-art image → a decorative PCB charm: geometry JSON, colour previews, EDA payload, offline Gerber, plus the fabcheck verdict.',
-    example: 'node cli/pcb.mjs charm art.png --width 55 --mask "#2C4E8A"',
+    example: 'node cli/pcb.mjs charm art.png --width 55 --mask "#2C4E8A" --finish enig',
     args: {
       image: { type: 'string', required: true, description: '输入图片路径（绝对，或相对仓库根）' },
       out: { type: 'string', description: '输出目录，默认 out/charm-<slug>-<YYYYMMDD-HHmmss>' },
       width: { type: 'number', description: '成品主体宽度 mm（默认 55）' },
       mask: { type: 'string', description: '阻焊底色 hex（如 "#2C4E8A"）；空则按原图配色推荐' },
+      finish: {
+        type: 'string',
+        description: '表面处理工艺的拟真预览：enig 沉金（默认）/ hasl 喷锡 / osp 裸铜 / silver 沉银 / tin 沉锡 / flat 旧平涂（保留上游平涂预览）。'
+          + '配合 --finish-scheme mixed/auto 时它是基准（兜底）工艺',
+      },
+      'finish-scheme': {
+        type: 'string',
+        description: '表面处理的分配方式：solid（默认，整板开窗金属用同一种工艺）| auto / mixed（同一块板上按几何自动混用：'
+          + '主轮廓与贴白油细线→沉金，挂环/大焊盘/贴深色阻焊的线→喷锡，贴浅色阻焊的线→OSP；可用 --zones-file 显式覆盖）。'
+          + '注意：这是预览与分区设计，嘉立创标准打样一块板只接一种表面处理，所以 mixed/auto 的预览会打水印、回执标 feasibility=not_fabricable_jlc_standard',
+      },
+      'finish-policy': {
+        type: 'string',
+        description: '表面处理策略：hypothetical（默认；允许 mixed/auto 混合示意，图带水印）| jlc-standard'
+          + '（整板只接一种表面处理；配 mixed/auto/zones-file 直接 BAD_ARGS）。嘉立创官方：金手指只在选 ENIG 时镀金，选 HASL 则为锡',
+      },
+      'zones-file': {
+        type: 'string',
+        description: '显式分区 JSON：{zones:[{finish:"hasl", name:"...", polygons:[[[x,y],...]]}]}（坐标 mm，原点=design.json 的左下角）；'
+          + '先出现的优先，只作用于开窗金属层；可与 --finish-scheme auto/mixed 叠加',
+      },
+      'mask-color': {
+        type: 'string',
+        description: '仅渲染用的阻焊色覆盖 hex（如 "#2C4E8A"）；默认跟随 --mask / design.json 的 mask_hex，不改 Gerber',
+      },
       layers: { type: 'integer', description: '层数，2 或 6（默认 2）' },
       'gold-dense': {
         type: 'number',
