@@ -198,6 +198,13 @@ echo EXIT:$?        # 期望 0
 ## 11. 混合表面处理（v1.6.0，仅示意）
 
 > 先读查证记录：[docs/research/jlc-finish-mixing.md](research/jlc-finish-mixing.md)。
+
+![同一张板：整板单一表面处理 vs 混合工艺分区示意（仅渲染概念）](media/charm-lion-girl-mixed-compare.png)
+
+*上图（v1.6.0 实跑输出）：①② 整板 ENIG / 整板 HASL（单一工艺，符合 jlc-standard 约束）；③ 混合工艺自动分区示意（带底部说明条）；④ 分区示意图（金=ENIG、银白=HASL、橙=OSP）。同一 design.json、同一噪声种子，只有 `--finish` / `--finish-scheme` 不同。混合仅示意，不可据此下单。*
+
+![换一张图（charm-face.png）同一套规则直接出混合示意](media/charm-face-mixed-compare.png)
+
 > **本文只支持「嘉立创标准打样按整单选一种表面处理，整板统一施工」这一结论**（官方帮助：金手指只在选 ENIG 时镀金、选 HASL 则被锡覆盖；官方问答：工作人员回复做不了局部喷锡保护后再镀金）。所以：
 > - 混合工艺在本仓库里**只作「假如能混」的观感示意**，不是可下单能力；
 > - `--finish-policy jlc-standard` 是**本项目的单一表面处理约束检查**，通过它 ≠ 工厂确认该工艺可下单；`fabcheck` 只管 Gerber/DFM；工厂档位/层数/价格以下单页为准。
