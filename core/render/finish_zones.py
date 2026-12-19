@@ -9,6 +9,7 @@
 策略 ``component-adjacency`` v2.2.0（按**连通金属块**给一个工艺，不在一条线上切碎）：
 
 1. **挂环 → HASL 喷锡**：整块金属基本落在挂孔焊盘半径 + ``tab_ring_extra_mm`` 圆内。
+   （角色是视觉启发式，不声称焊环受力/电气功能。）
 2. **宽金属区域 → HASL 喷锡**：该块最大内切圆直径 ``thick`` ≥ ``pad_min_mm``（默认 1.2mm），
    且紧凑度 ``fill = 4A/(π·thick²)`` ≤ ``pad_max_fill``（默认 3.0，圆盘≈1、矩形焊盘≈1.3–2.6、
    长粗线≈4L/(πw)），且宽区域占比 ``wideShare`` ≥ ``wide_share_min``（默认 0.35；宽区域 =
@@ -18,7 +19,9 @@
    wideShare 很小，都不命中。
 3. **主轮廓 → ENIG 沉金**（可用 ``rules["main"]`` 改）：面积最大且 ≥ ``main_min_mm2`` 的连通块；
    若最大块已经是挂环/宽金属，则不再另设主轮廓（``mainComponent: null``）。
-4. **其余细线按「贴着哪种可见图层」分工**（金属块外扩 ``ring_mm`` 的环内计数，**可见层优先序
+4. **其余细线按「贴着哪种可见图层」分工**（把不属任何金属、且**最近金属块就是本块**的背景像素里、
+   距离 ≤ ``ring_mm`` 的那些称为本块的「环内像素」，统计其中可见图层数；这是对「每块外扩环」的
+   Voronoi 近似：同一背景像素若同时在两块金属的环内，只计给更近的那块，不重复计数。**可见层优先序
    silk > copper > pale**：被白油盖住的 copper 不算深底；平票按 ``TIE_BREAK``）：
    - 白油丝印 ``silk``（脸、毛、蕾丝等白色区）→ ENIG 沉金；
    - 无铜浅色阻焊 ``pale``（浅蓝高光块）→ OSP 裸铜（暖铜在浅底上做点缀）；
@@ -191,6 +194,7 @@ def assign(gold, silk, copper, pale, S, base="enig", tab=None, tp=None, rules=No
     finish_lut = np.full(n + 1, -1, dtype=np.int8)
     role_lut = np.full(n + 1, -1, dtype=np.int8)
     comp_rows = []
+    comp_diag = []
     for i in idxs:
         k = i - 1
         if ring_hit[k]:
@@ -213,6 +217,9 @@ def assign(gold, silk, copper, pale, S, base="enig", tab=None, tp=None, rules=No
         finish_lut[i] = idx_of[fid]
         role_lut[i] = _ROLE_INDEX[role]
         comp_rows.append((i, float(areas[k]), float(thick_max[k]), role, fid))
+        comp_diag.append({"index": int(i), "areaMm2": round(float(areas[k]), 3), "role": role, "finish": fid,
+                          "thickMm": round(float(thick_max[k]), 3), "fill": round(float(fill[k]), 3),
+                          "wideShare": round(float(wide_share[k]), 3)})
     labels = finish_lut[cc]
     role_map = role_lut[cc]
 
@@ -239,5 +246,7 @@ def assign(gold, silk, copper, pale, S, base="enig", tab=None, tp=None, rules=No
         "goldComponents": int(n),
         "mainComponent": ({"index": int(main[0]), "areaMm2": round(main[1], 3), "finish": main[4]} if main else None),
         "zones": zones,
+        # 逐块原始指标（未舍入值见 thickMm/fill/wideShare 的展示精度）：用于诊断「为什么这块是这个角色」
+        "componentStats": comp_diag,
     })
     return (labels, report, role_map) if return_roles else (labels, report)

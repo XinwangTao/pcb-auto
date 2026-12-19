@@ -231,7 +231,7 @@ test('mixed 渲染：水印/回执口径/zones.json schema 2/派生物清理', (
     '--ppmm', '14', '--render-ppmm', '14', '--quiet'])
   assert.equal(r.status, 0, `exit ${r.status}; stderr=${tail(r.stderr)}`)
   const rec = JSON.parse(readFileSync(join(out, 'finish.json'), 'utf8'))
-  assert.equal(rec.version, '1.3.0')
+  assert.equal(rec.version, '1.4.0')
   assert.equal(rec.scheme, 'auto')
   assert.equal(rec.policy, 'hypothetical')
   assert.equal(rec.feasibility, 'not_fabricable_jlc_standard')
@@ -292,4 +292,79 @@ test('charm --dry-run --finish-scheme mixed 的计划把 scheme/policy 传给渲
   assert.ok(renderCmd, '计划里没有 finish_render.py 阶段')
   assert.ok(renderCmd.includes('--finish-scheme mixed'), renderCmd)
   assert.ok(renderCmd.includes('--finish-policy hypothetical'), renderCmd)
+})
+
+// ── v1.4.0：charm.collectOutputs 严格校验（只收本轮回执列出、文件名/摘要合法且哈希一致的产物） ──
+import { collectOutputs } from '../core/charm.mjs'
+
+test('collectOutputs：缺摘要/错文件名/坏 JSON/设计哈希不符/旧回执都不会收集派生产物', () => {
+  const out = join(TMP, 'collect')
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  const designBytes = readFileSync(FIXTURE)
+  writeFileSync(join(out, 'design.json'), designBytes)
+  const designSha = sha256(designBytes)
+  const mk = (name, bytes) => { writeFileSync(join(out, name), bytes); return sha256(bytes) }
+  const hFront = mk('preview_front.png', Buffer.from('front'))
+  const hBack = mk('preview_back.png', Buffer.from('back'))
+  const hReal = mk('preview_real.png', Buffer.from('real'))
+  const hZones = mk('preview_zones.png', Buffer.from('zones'))
+  const hZonesBack = mk('preview_zones_back.png', Buffer.from('zones-back'))
+  const hZjson = mk('zones.json', Buffer.from('{"schema":"finish-zones/2"}'))
+  const baseOutputs = () => ({
+    front: { file: 'preview_front.png', sha256: hFront },
+    back: { file: 'preview_back.png', sha256: hBack },
+    real: { file: 'preview_real.png', sha256: hReal },
+    zones: { file: 'preview_zones.png', sha256: hZones },
+    zonesBack: { file: 'preview_zones_back.png', sha256: hZonesBack },
+    zonesJson: { file: 'zones.json', sha256: hZjson },
+  })
+  const writeRec = (outputs, extra = {}) => writeFileSync(join(out, 'finish.json'), JSON.stringify({
+    inputSha256: designSha, version: '1.4.0', outputs, ...extra,
+  }))
+  // 1) 完整合法回执：全部收集
+  writeRec(baseOutputs())
+  let o = collectOutputs(out)
+  assert.ok(o.previewFront && o.previewBack && o.previewReal, 'main previews collected when hashes match')
+  assert.equal(o.previewZones, join(out, 'preview_zones.png'))
+  assert.equal(o.previewZonesBack, join(out, 'preview_zones_back.png'))
+  assert.equal(o.zonesJson, join(out, 'zones.json'))
+  // 2) 空对象条目（缺 file/sha256）：拒收（旧实现会放行）
+  const o2 = baseOutputs(); o2.zones = {}; o2.zonesJson = {}; delete o2.zonesBack
+  writeRec(o2)
+  o = collectOutputs(out)
+  assert.equal(o.previewZones, null, '{} 条目必须拒收')
+  assert.equal(o.zonesJson, null)
+  assert.equal(o.previewZonesBack, null, '缺失的条目必须拒收')
+  // 3) 错文件名 / 非 64 hex 摘要 / 摘要不匹配
+  const o3 = baseOutputs(); o3.zones = { file: 'other.png', sha256: hZones }; o3.zonesJson = { file: 'zones.json', sha256: 'abc' }
+  writeRec(o3)
+  o = collectOutputs(out)
+  assert.equal(o.previewZones, null, 'file 名不一致必须拒收')
+  assert.equal(o.zonesJson, null, '非 64 位 hex 摘要必须拒收')
+  const o4 = baseOutputs(); o4.zonesBack.sha256 = '0'.repeat(64)
+  writeRec(o4)
+  o = collectOutputs(out)
+  assert.equal(o.previewZonesBack, null, '哈希不符必须拒收')
+  // 4) 主预览同样按回执哈希校验
+  const o5 = baseOutputs(); o5.front.sha256 = 'f'.repeat(64)
+  writeRec(o5)
+  o = collectOutputs(out)
+  assert.equal(o.previewFront, null, '主预览哈希不符也必须拒收')
+  // 5) 设计哈希不符（旧回执被复用到新 design）：派生产物全部拒收
+  writeRec(baseOutputs(), { inputSha256: 'e'.repeat(64) })
+  o = collectOutputs(out)
+  assert.equal(o.previewZones, null)
+  assert.equal(o.zonesJson, null)
+  // 6) 坏 JSON：派生产物 null（主预览退回存在性）
+  writeFileSync(join(out, 'finish.json'), '{ not json')
+  o = collectOutputs(out)
+  assert.equal(o.previewZones, null)
+  assert.equal(o.zonesJson, null)
+  assert.ok(o.previewFront, 'no receipt → main previews fall back to existence')
+  // 7) 回执缺失
+  rmSync(join(out, 'finish.json'))
+  o = collectOutputs(out)
+  assert.equal(o.previewZones, null)
+  assert.equal(o.zonesJson, null)
 })

@@ -53,7 +53,7 @@ import tempfile
 import time
 from pathlib import Path
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 RENDERER = "finish_render.py"
 DEFAULT_MASK = "#2C4E8A"
 BG_SRGB = (247, 246, 242)
@@ -246,36 +246,42 @@ def _add_watermark(img, cjk_text=WATERMARK_TEXT, ascii_text=WATERMARK_TEXT_ASCII
             raise RuntimeError("找不到任何可用字体（中文或 ASCII）来绘制必需的水印")
     layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
     dr = ImageDraw.Draw(layer)
-    pad = max(3, fs // 2)
-    edge = max(1, W // 100)
-    max_text_w = max(8, W - 2 * edge - 2 * pad)
+    edge_x = max(1, W // 100)
+    edge_y = max(1, H // 100)
+    avail_h = H - 2 * edge_y
 
-    def layout(fnt):
-        lines = _wrap_lines(dr, text, fnt, max_text_w)
-        boxes = [dr.textbbox((0, 0), ln, font=fnt) for ln in lines]
-        widths = [b[2] - b[0] for b in boxes]
-        heights = [b[3] - b[1] for b in boxes]
-        return lines, boxes, widths, heights
+    def layout(fs_cur, fnt):
+        """返回该字号下的完整布局（pad/gap/宽高都由这一处算，判定与绘制用同一份结果）。"""
+        pad_ = max(2, fs_cur // 2)
+        gap_ = max(1, fs_cur // 8)
+        max_w_ = max(8, W - 2 * edge_x - 2 * pad_)
+        lines_ = _wrap_lines(dr, text, fnt, max_w_)
+        boxes_ = [dr.textbbox((0, 0), ln, font=fnt) for ln in lines_]
+        widths_ = [b[2] - b[0] for b in boxes_]
+        heights_ = [b[3] - b[1] for b in boxes_]
+        block_w_ = max(widths_)
+        block_h_ = sum(heights_) + gap_ * max(0, len(lines_) - 1)
+        fits_ = (block_w_ <= max_w_) and (block_h_ + 2 * pad_ <= avail_h)
+        return {"fs": fs_cur, "pad": pad_, "gap": gap_, "lines": lines_, "boxes": boxes_,
+                "widths": widths_, "heights": heights_, "blockW": block_w_, "blockH": block_h_, "fits": fits_}
 
-    lines = boxes = widths = heights = None
-    while True:
-        lines, boxes, widths, heights = layout(font)
-        block_h = sum(heights) + max(0, len(lines) - 1) * 1
-        if (max(widths) <= max_text_w and block_h + 2 * pad <= H) or fs <= 6:
-            break
+    lay = layout(fs, font)
+    while not lay["fits"] and fs > 6:
         fs -= 1
         font, ok = _load_font(fs, cjk)
         if not ok or font is None:
             raise RuntimeError("水印字体在缩小到 %d px 时不可用" % fs)
-    lines, boxes, widths, heights = layout(font)
-    gap = max(1, fs // 8)
-    block_w = max(widths)
-    block_h = sum(heights) + gap * max(0, len(lines) - 1)
-    if block_w > max_text_w or block_h + 2 * pad > H:
-        raise RuntimeError("水印文字放不进画幅 %dx%d（块 %dx%d）" % (W, H, block_w + 2 * pad, block_h + 2 * pad))
-    x1 = W - edge
+        lay = layout(fs, font)
+    if not lay["fits"]:
+        raise RuntimeError("水印文字放不进画幅 %dx%d（%d 行，块 %dx%d，字号 %d）"
+                           % (W, H, len(lay["lines"]), lay["blockW"] + 2 * lay["pad"], lay["blockH"] + 2 * lay["pad"], fs))
+    pad = lay["pad"]
+    gap = lay["gap"]
+    lines, boxes, widths, heights = lay["lines"], lay["boxes"], lay["widths"], lay["heights"]
+    block_w, block_h = lay["blockW"], lay["blockH"]
+    x1 = W - edge_x
     x0 = max(0, x1 - block_w - 2 * pad)
-    y1 = H - max(1, H // 100)
+    y1 = H - edge_y
     y0 = max(0, y1 - block_h - 2 * pad)
     dr.rectangle([x0, y0, x1, y1], fill=(20, 24, 34, 178))
     cy = y0 + pad
@@ -664,12 +670,17 @@ def _effective_report(labels, role_map, S, auto_rep, zones, visible_mask=None):
     vis = visible_mask if visible_mask is not None else (labels >= 0)
     roles_mod = _zones_mod if (_zones_mod is not None and hasattr(_zones_mod, "ROLE_ORDER")) else None
     rows = []
+    used = []
+    vis_used = []
     for i, fid in enumerate(METAL_IDS):
         m = labels == i
         cnt = int(m.sum())
         if cnt == 0:
             continue
         vcnt = int((m & vis).sum())
+        used.append(fid)
+        if vcnt > 0:
+            vis_used.append(fid)
         row = {"finish": fid, "areaMm2": round(cnt / (S * S), 3), "share": round(cnt / max(1, total), 4),
                "visibleAreaMm2": round(vcnt / (S * S), 3),
                "components": _cc_count(m)}
@@ -720,8 +731,6 @@ def _effective_report(labels, role_map, S, auto_rep, zones, visible_mask=None):
                "explicitZones": [{"finish": z["finish"], "name": z["name"],
                                   "coordinateSystem": z.get("coordinateSystem", "design")} for z in zones or []],
                "roleSemantics": "纯显式分区：没有自动角色；roles 为空数组"}
-    used = [r["finish"] for r in rows]
-    vis_used = [r["finish"] for r in rows if r["visibleAreaMm2"] > 0]
     rep["finishesUsed"] = used
     rep["visibleFinishesUsed"] = vis_used
     return rep
@@ -731,7 +740,7 @@ def _effective_report(labels, role_map, S, auto_rep, zones, visible_mask=None):
 # 单面渲染
 # ─────────────────────────────────────────────────────────────────────────────
 def render_side(d, side, W, H, S, tp, finish_id, mask_hex, rng, scheme="solid", zones=None, report=None,
-                zone_maps=None, aux=None):
+                zone_maps=None, aux=None, solid_stats=None):
     """渲染一面，返回 (H, W, 3) float32 sRGB 0..1。
 
     scheme="solid" 且 zones 为空时与 v1.0 同一算法（整面单一工艺，VERSION 进种子）；
@@ -789,7 +798,8 @@ def render_side(d, side, W, H, S, tp, finish_id, mask_hex, rng, scheme="solid", 
             for z in zones:
                 polys = z["polygons"]
                 if z.get("coordinateSystem") == "board-local":
-                    polys = _shift_polys(polys, -_bx[0], -_bx[2])
+                    # board-local 原点 = 板框左下角 (minx, miny)；换到 design 坐标要加回去
+                    polys = _shift_polys(polys, _bx[0], _bx[2])
                 zm = _rasterize(polys, W, H, tp) > 0.5
                 cand = zm & metal_mask
                 apply = cand & (~claimed)
@@ -803,6 +813,11 @@ def render_side(d, side, W, H, S, tp, finish_id, mask_hex, rng, scheme="solid", 
             zone_maps[side] = labels.copy()
         if aux is not None:
             aux[side] = (board_solid.copy(), hole.copy())
+
+    if solid_stats is not None and labels is None:
+        # solid：没有分区报告，但集合判定仍必须来自真实像素计数（零金属/全被丝印遮住/极小可见面积）
+        solid_stats[side] = {"assignedPx": int((gold > 0.5).sum()),
+                             "visiblePx": int(((gold > 0.5) & (silk < 0.5) & (hole < 0.5)).sum())}
 
     # 噪声发生器：确定性、顺序固定
     def noise(sigma, sigma_x=None):
@@ -915,8 +930,12 @@ def render_side(d, side, W, H, S, tp, finish_id, mask_hex, rng, scheme="solid", 
             m = labels == i
             if not bool(m.any()):
                 continue
-            hc = h_base + w_gold * cand_height[i]
-            nxc, nyc, nzc, aoc = _fields(hc)
+            if len(cand_height) == 1:
+                # 只有一种候选工艺：上面已经对同一高度场算过 fields，直接复用（不再重复高斯/梯度）
+                nxc, nyc, nzc, aoc = nx, ny, nz, ao
+            else:
+                hc = h_base + w_gold * cand_height[i]
+                nxc, nyc, nzc, aoc = _fields(hc)
             shaded = _shade_metal(nxc[m][:, None], nyc[m][:, None], nzc[m][:, None],
                                   REGISTRY[fid], aoc[m][:, None])
             gold_col[m] = shaded[:, 0, :]
@@ -1095,35 +1114,121 @@ def _json_bytes(obj):
     return (json.dumps(obj, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def _publish_group(out_dir, items, commit_obj, commit_name):
-    """整组发布：先把所有产物与回执写到同目录的临时文件，全部写成功后再逐个 os.replace，回执最后提交。
+class _PublishError(Exception):
+    """发布阶段失败：rolled_back=True 表示已把旧文件全部恢复；False 表示回滚也失败了（目录可能处于混杂状态）。"""
 
-    这保证：任何写盘失败时不会先留下「无水印的混合图」或半份产物；回执永远最后出现。
-    注意：多个文件之间不是事务——os.replace 阶段若被强杀（断电/杀进程）仍可能新旧混杂；
-    单机正常失败（磁盘满/权限/编码/水印异常）都在临时文件阶段就中止，旧回执仍然自洽。
+    def __init__(self, msg, rolled_back, detail=""):
+        super().__init__(msg)
+        self.rolled_back = rolled_back
+        self.detail = detail
+
+
+def _publish_group(out_dir, items, commit_obj, commit_name):
+    """整组发布：产物与回执先全部写到同目录临时文件，再逐个 os.replace，回执最后提交。
+
+    替换失败时**回滚**：发布前把每个目标文件的旧字节读进内存（不存在记 None）；替换中途失败就把已替换的文件
+    按旧字节恢复（旧时不存在的删除），并清理所有残留临时文件。回滚成功抛 _PublishError(rolled_back=True)，
+    回滚本身失败抛 rolled_back=False（调用方必须明确告知目录可能混杂，不能声称旧结果完好）。
+    仍不覆盖「替换阶段被强杀/断电」——那不会进入 except；文档 §11.7 写明该边界。
     """
-    tmp_paths = []
-    try:
-        for name, data in items:
-            path = os.path.join(out_dir, name)
-            fd, tmp = tempfile.mkstemp(prefix=".finish_tmp_", suffix=os.path.splitext(name)[1], dir=out_dir)
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-            tmp_paths.append((tmp, path))
-        fd, ctmp = tempfile.mkstemp(prefix=".finish_tmp_", suffix=".json", dir=out_dir)
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(commit_obj, f, ensure_ascii=False, indent=2)
-            f.write("\n")
-        tmp_paths.append((ctmp, os.path.join(out_dir, commit_name)))
-    except Exception:
+    targets = [(os.path.join(out_dir, name), data) for name, data in items]
+    cpath = os.path.join(out_dir, commit_name)
+    targets.append((cpath, None))  # 回执最后提交；内容单独序列化
+
+    # 旧文件快照（用于回滚）
+    originals = {}
+    for path, _d in targets:
+        try:
+            with open(path, "rb") as f:
+                originals[path] = f.read()
+        except FileNotFoundError:
+            originals[path] = None
+        except OSError as e:
+            raise _PublishError("读不到旧文件 %s，无法保证失败可回滚：%s" % (os.path.basename(path), e), True)
+
+    tmp_paths = []  # (tmp, target)
+    def cleanup_tmps():
         for tmp, _p in tmp_paths:
             try:
                 os.unlink(tmp)
             except OSError:
                 pass
-        raise
-    for tmp, path in tmp_paths:
-        os.replace(tmp, path)
+
+    try:
+        for path, data in targets[:-1]:
+            fd, tmp = tempfile.mkstemp(prefix=".finish_tmp_", suffix=os.path.splitext(path)[1], dir=out_dir)
+            tmp_paths.append((tmp, path))  # 创建后立刻登记：写入中途失败也能被清理
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+        fd, ctmp = tempfile.mkstemp(prefix=".finish_tmp_", suffix=".json", dir=out_dir)
+        tmp_paths.append((ctmp, cpath))
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(commit_obj, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+    except Exception as e:
+        cleanup_tmps()
+        raise _PublishError("写临时文件失败：%s: %s" % (type(e).__name__, e), True)
+
+    replaced = []
+    try:
+        for tmp, path in tmp_paths:
+            os.replace(tmp, path)
+            replaced.append(path)
+    except Exception as e:
+        # 回滚已替换的目标
+        rollback_fail = []
+        for path in reversed(replaced):
+            try:
+                old = originals.get(path)
+                if old is None:
+                    if os.path.exists(path):
+                        os.unlink(path)
+                else:
+                    fd2, rtmp = tempfile.mkstemp(prefix=".finish_rb_", suffix=os.path.splitext(path)[1], dir=out_dir)
+                    try:
+                        with os.fdopen(fd2, "wb") as f:
+                            f.write(old)
+                        os.replace(rtmp, path)
+                    except Exception:
+                        try:
+                            os.unlink(rtmp)
+                        except OSError:
+                            pass
+                        raise
+            except Exception as e2:
+                rollback_fail.append("%s: %s" % (os.path.basename(path), e2))
+        cleanup_tmps()
+        if rollback_fail:
+            raise _PublishError("替换 %s 失败（%s: %s），且回滚失败：%s —— 目录可能新旧混杂，请不要把本次目录结果当成有效的一组。"
+                                % (os.path.basename(path), type(e).__name__, e, "；".join(rollback_fail)), False)
+        raise _PublishError("替换 %s 失败（%s: %s）；已回滚到本组发布前的状态。" % (os.path.basename(path), type(e).__name__, e), True)
+
+
+RENDER_TARGETS = ("preview_front.png", "preview_back.png", "preview_real.png",
+                  "preview_zones.png", "preview_zones_back.png", "zones.json", "finish.json")
+
+
+def _same_file(a, b):
+    """两个路径是否指向同一文件身份（规范化路径相同，或都已存在且 samefile——覆盖硬链接/大小写别名）。"""
+    if os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b)):
+        return True
+    try:
+        return os.path.exists(a) and os.path.exists(b) and os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _collision_guard(out_dir, design_path, zpath):
+    """输入文件不得与本轮任何写入/清理目标重名（design 位于 out-dir 但名字不同是安全的）。"""
+    targets = [os.path.join(out_dir, n) for n in RENDER_TARGETS]
+    for label, src in (("--design", design_path), ("--zones-file", zpath)):
+        if not src:
+            continue
+        for t in targets:
+            if _same_file(src, t):
+                return _die("%s 与本次渲染的输出/清理目标重名（%s）：请把输入文件放在不会与产物同名的位置，避免被覆盖或删除。"
+                            % (label, os.path.basename(t)), 2)
+    return None
 
 
 def run_render(a):
@@ -1180,6 +1285,11 @@ def run_render(a):
         zones_sha = hashlib.sha256(json.dumps(zones, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
     if finish_id == "flat" and (scheme != "solid" or zpath):
         return _die("--finish flat 只支持 --finish-scheme solid 且不能带 --zones-file（旧平涂不重绘，不能分区）", 2)
+    if os.path.isdir(design_path):
+        return _die("--design 指向的是目录：%s" % design_path, 2)
+    guard = _collision_guard(out_dir, design_path, os.path.abspath(zpath) if zpath else None)
+    if guard:
+        return guard
 
     os.makedirs(out_dir, exist_ok=True)
     t0 = time.time()
@@ -1279,11 +1389,14 @@ def run_render(a):
     report = {}
     zone_maps = {}
     aux = {}
+    solid_stats = {}
     try:
         front = render_side(d, "front", W, H, S, tp, finish_id, mask_hex, rng,
-                            scheme=scheme, zones=zones, report=report, zone_maps=zone_maps, aux=aux)
+                            scheme=scheme, zones=zones, report=report, zone_maps=zone_maps, aux=aux,
+                            solid_stats=solid_stats)
         back = render_side(d, "back", W, H, S, tp, finish_id, mask_hex, rng,
-                           scheme=scheme, zones=zones, report=report, zone_maps=zone_maps, aux=aux)
+                           scheme=scheme, zones=zones, report=report, zone_maps=zone_maps, aux=aux,
+                           solid_stats=solid_stats)
     except Exception as e:
         return _die(str(e) if isinstance(e, ValueError) else "渲染失败：%s: %s" % (type(e).__name__, e), 2)
 
@@ -1312,9 +1425,12 @@ def run_render(a):
                 used_vis.append(f)
     used_alloc = [f for f in METAL_IDS if f in used_alloc]
     used_vis = [f for f in METAL_IDS if f in used_vis]
-    if not used_alloc:
-        used_alloc = [finish_id]
-        used_vis = [finish_id]
+    if not report:
+        # solid 无分区：集合完全由原始像素计数决定（不虚构「必然有一种可见」）
+        assigned_px = sum(v.get("assignedPx", 0) for v in solid_stats.values())
+        visible_px = sum(v.get("visiblePx", 0) for v in solid_stats.values())
+        used_alloc = [finish_id] if assigned_px > 0 else []
+        used_vis = [finish_id] if visible_px > 0 else []
     # 混合判定用「分配集合」（保守）：哪怕第二种工艺恰好被丝印/钻孔遮住，也不把混配说成单一
     mixed_preview = len(used_alloc) > 1
     appearance = "single" if len(used_vis) == 1 else ("mixed" if len(used_vis) > 1 else "none")
@@ -1358,6 +1474,8 @@ def run_render(a):
                 items.append((fname, data))
                 if side_name == "front":
                     outputs["zones"] = _meta_doc(fname, data, zi)
+                else:
+                    outputs["zonesBack"] = _meta_doc(fname, data, zi)
         except Exception as e:
             return _die("混合分区示意图生成失败（不提交半份结果）：%s: %s" % (type(e).__name__, e), 2)
         zone_legend = {f: ZONE_LEGEND[f] for f in METAL_IDS}
@@ -1422,8 +1540,12 @@ def run_render(a):
 
     try:
         _publish_group(out_dir, items, receipt, "finish.json")
+    except _PublishError as e:
+        if e.rolled_back:
+            return _die("发布失败（%s）。旧文件已回滚/清理了临时文件；若你看到此信息说明本次没有提交成功回执。" % e, 2)
+        return _die("发布失败且回滚失败：%s" % e, 2)
     except Exception as e:
-        return _die("写产物失败（旧结果未被本次覆盖）：%s: %s" % (type(e).__name__, e), 2)
+        return _die("发布失败（%s: %s）。目录状态不确定，请不要把本次结果当作有效产物。" % (type(e).__name__, e), 2)
 
     # 发布成功后清掉不属于本次结果的旧分区派生物（mixed → solid / flat 复用同目录时不混入旧文件）
     produced = {name for name, _data in items}
