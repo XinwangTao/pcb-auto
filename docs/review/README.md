@@ -10,11 +10,13 @@
 
 ## 轮次
 
-| 轮 | 文件 | 状态 |
+| 轮 | 文件 | 状态 / 结果 |
 |---|---|---|
-| 1 | `prompts/round-1-optimize.md` → `round-1-optimize.md` → `round-1-decision.md` | 提示词已提交（快照 `51b983c`）；等 GPT-6.1 Sol 配额（北京时间 00:00） |
-| 2 | `prompts/round-2-review.md` → `round-2-review.md` → `round-2-decision.md` | 待 Round 1 采纳后 |
-| … | … | … |
+| 1 | `prompts/round-1-optimize.md` → `round-1-optimize.md` → `round-1-decision.md` | ✅ GPT-6.1 Sol 2026-12-19T00:04+08（`jarvis-responses`，input 40182 / output 14612）；13 条发现 + 5 项优化全部采纳/部分采纳 → **v1.3.0 / 分区策略 v2.2.0**（提交 `a681f4a`） |
+| 2 | `prompts/round-2-review.md` → `round-2-review.md` → `round-2-decision.md` | ✅ GPT-6.1 Sol 2026-12-19T09:09+08（input 51655 / output 14680）；12 条发现全部采纳/部分采纳 → **v1.4.0**（提交 `a40cb24`）：发布失败回滚、输入冲突保护、board-local 方向、三态收集（v1.4 为两态，Round 3 再收紧）、零金属/全遮挡统计、水印统一布局 |
+| 3 | `prompts/round-3-review.md` → `round-3-review.md` → `round-3-decision.md` | ✅ GPT-6.1 Sol 2026-12-19T09:28+08（input 33379 / output 8443）；结论「暂不建议收敛」：2 条 P1（无效回执放宽主预览、mtime 仍可给旧图签强来源）+ 回滚诊断/Voronoi 夹具 → **v1.5.0**（提交 `eff405b`）：三态回执 + `expectedRunId`、design 前隔离旧三图、发布状态机四态、清理失败警告 |
+| 4 | `prompts/round-4-review.md` → `round-4-review.md` → `round-4-decision.md` | ✅ GPT-6.1 Sol 2026-12-19T09:41+08（input 29720 / output 7054）；确认两条 P1 已解决，新提 R1（恢复失败仍删备份）/R2（目录型回执算 missing）/R3（runId 被兼容开关绕过）+ 文档矛盾 → **v1.6.0**（提交 `af9d71b`）：恢复失败/冲突保留备份并诊断、非普通文件回执 invalid、runId 优先于兼容开关、§11.7 重写。Lead 判定**已收敛**（GPT 未再发第 5 轮确认；其 Round 3 收敛判据「两项 P1 修复 + 负例 + 边界如实入文档」在 v1.6 后满足） |
+| — | `docs/finish-rendering.md` §11 | v1.6.0 口径 + 三张最终对比图（`docs/media/`）；四轮全部走 Jarvis `gpt-6.1-sol`，**未使用降级通道** |
 
 ## 复跑
 
