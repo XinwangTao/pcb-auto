@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import math
 import os
@@ -52,7 +53,7 @@ import tempfile
 import time
 from pathlib import Path
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 RENDERER = "finish_render.py"
 DEFAULT_MASK = "#2C4E8A"
 BG_SRGB = (247, 246, 242)
@@ -140,60 +141,152 @@ except Exception:  # pragma: no cover
 METAL_IDS = ["enig", "hasl", "osp", "silver", "tin"]
 SCHEME_ALIASES = {"mixed": "auto"}
 WATERMARK_TEXT = "MIXED-FINISH PREVIEW · 混合工艺示意 · 非嘉立创标准工艺"
+WATERMARK_TEXT_ASCII = "MIXED-FINISH PREVIEW - NOT FABRICABLE ON JLC STANDARD"
 FEASIBILITY_MIXED = "not_fabricable_jlc_standard"
 POLICIES = ("hypothetical", "jlc-standard")
 
 
-def _font(size):
-    """水印字体：优先系统中文黑体，失败退回 PIL 默认字体。"""
-    for fp in (r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\simhei.ttf",
-               "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-               "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"):
+_CJK_FONT_PATHS = (
+    r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\msyhbd.ttc", r"C:\Windows\Fonts\simhei.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    "/System/Library/Fonts/PingFang.ttc",
+)
+_ASCII_FONT_PATHS = (
+    r"C:\Windows\Fonts\arial.ttf", r"C:\Windows\Fonts\segoeui.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+)
+
+
+def _load_font(size, cjk=True, paths=None):
+    """加载字体。cjk=True 只接受真中文字体（找不到返回 (None, False)，由调用方切 ASCII 文案）；
+    cjk=False 依次用 ASCII 字体文件 → Pillow 内置字体。绝不拿默认位图字体硬画中文冒充成功。"""
+    from PIL import ImageFont
+    if paths is None:
+        paths = _CJK_FONT_PATHS if cjk else _ASCII_FONT_PATHS
+    for fp in paths:
         try:
-            from PIL import ImageFont
-            return ImageFont.truetype(fp, size)
+            if os.path.isfile(fp):
+                return ImageFont.truetype(fp, int(size)), True
         except Exception:
             continue
+    if cjk:
+        return None, False
     try:
-        from PIL import ImageFont
-        return ImageFont.load_default()
+        return ImageFont.load_default(size=int(size)), True
     except Exception:
-        return None
+        try:
+            return ImageFont.load_default(), True
+        except Exception:
+            return None, False
 
 
-def _add_watermark(img, text):
-    """在图像右下角加一条半透明水印条（只用于 mixed/auto 的示意预览）。"""
-    try:
-        from PIL import ImageDraw
-        im = img.convert("RGBA")
-        W, H = im.size
-        fs = max(9, int(round(W * 0.021)))
-        layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
-        dr = ImageDraw.Draw(layer)
-        font = _font(fs)
-        box = (0, 0, int(W * 0.6), fs)
-        tw, th = int(W * 0.6), fs
-        for _ in range(8):
-            try:
-                box = dr.textbbox((0, 0), text, font=font)
-                tw, th = box[2] - box[0], box[3] - box[1]
-            except Exception:
-                tw, th = int(len(text) * fs * 0.7), fs
-            if tw <= W * 0.92 or fs <= 7:
-                break
-            fs -= 1
-            font = _font(fs)
-        pad = max(4, fs // 2)
-        x1 = W - pad
-        x0 = max(0, x1 - tw - 2 * pad)
-        y1 = H - pad
-        y0 = max(0, y1 - th - 2 * pad)
-        dr.rectangle([x0, y0, x1, y1], fill=(20, 24, 34, 165))
-        dr.text((x0 + pad, y0 + pad - box[1]), text, font=font, fill=(255, 255, 255, 235))
-        im = Image.alpha_composite(im, layer).convert("RGB")
-        return im
-    except Exception:
-        return img
+# 测试注入点：缺字体/强制失败场景下由测试替换（默认 None = 走系统字体）
+_FONT_OVERRIDE = None  # type: ignore
+
+
+def _wrap_lines(dr, text, font, max_w):
+    """把一行文字折成不超过 max_w 的多行：优先按空格折，不行就逐字符折（中文没有空格）。"""
+    def w(t):
+        b = dr.textbbox((0, 0), t, font=font)
+        return b[2] - b[0]
+    if w(text) <= max_w:
+        return [text]
+    words = text.split(" ")
+    if len(words) > 1:
+        lines, cur = [], ""
+        for word in words:
+            trial = (cur + " " + word).strip()
+            if not cur or w(trial) <= max_w:
+                cur = trial
+            else:
+                lines.append(cur)
+                cur = word
+        if cur:
+            lines.append(cur)
+        if all(w(x) <= max_w for x in lines):
+            return lines
+    lines, cur = [], ""
+    for ch in text:
+        if not cur or w(cur + ch) <= max_w:
+            cur = cur + ch
+        else:
+            lines.append(cur)
+            cur = ch
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def _add_watermark(img, cjk_text=WATERMARK_TEXT, ascii_text=WATERMARK_TEXT_ASCII):
+    """在图像底部叠加一条半透明说明条（只用于混合示意预览）。
+
+    成功返回 ``(img, annotation_meta)``；**任何失败都抛异常**（绝不返回原图冒充已标注）。
+    中文字体不可用时自动改用 ASCII 文案，并在 meta 里如实记 language="en" 与实际文本。
+    小图（如 preview_real.png）先缩字号，仍放不下就自动折成多行，不会因放不下而失败或静默跳过。
+    """
+    from PIL import ImageDraw
+    im = img.convert("RGBA")
+    W, H = im.size
+    if _FONT_OVERRIDE is not None:
+        ok_load, _paths = _FONT_OVERRIDE
+        if not ok_load:
+            raise RuntimeError("水印字体不可用（测试注入）")
+    cjk = True
+    fs = max(9, int(round(W * 0.021)))
+    font, ok = _load_font(fs, True)
+    text = cjk_text
+    if not ok or font is None:
+        cjk = False
+        text = ascii_text
+        fs = max(9, int(round(W * 0.017)))
+        font, ok = _load_font(fs, False)
+        if not ok or font is None:
+            raise RuntimeError("找不到任何可用字体（中文或 ASCII）来绘制必需的水印")
+    layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    dr = ImageDraw.Draw(layer)
+    pad = max(3, fs // 2)
+    edge = max(1, W // 100)
+    max_text_w = max(8, W - 2 * edge - 2 * pad)
+
+    def layout(fnt):
+        lines = _wrap_lines(dr, text, fnt, max_text_w)
+        boxes = [dr.textbbox((0, 0), ln, font=fnt) for ln in lines]
+        widths = [b[2] - b[0] for b in boxes]
+        heights = [b[3] - b[1] for b in boxes]
+        return lines, boxes, widths, heights
+
+    lines = boxes = widths = heights = None
+    while True:
+        lines, boxes, widths, heights = layout(font)
+        block_h = sum(heights) + max(0, len(lines) - 1) * 1
+        if (max(widths) <= max_text_w and block_h + 2 * pad <= H) or fs <= 6:
+            break
+        fs -= 1
+        font, ok = _load_font(fs, cjk)
+        if not ok or font is None:
+            raise RuntimeError("水印字体在缩小到 %d px 时不可用" % fs)
+    lines, boxes, widths, heights = layout(font)
+    gap = max(1, fs // 8)
+    block_w = max(widths)
+    block_h = sum(heights) + gap * max(0, len(lines) - 1)
+    if block_w > max_text_w or block_h + 2 * pad > H:
+        raise RuntimeError("水印文字放不进画幅 %dx%d（块 %dx%d）" % (W, H, block_w + 2 * pad, block_h + 2 * pad))
+    x1 = W - edge
+    x0 = max(0, x1 - block_w - 2 * pad)
+    y1 = H - max(1, H // 100)
+    y0 = max(0, y1 - block_h - 2 * pad)
+    dr.rectangle([x0, y0, x1, y1], fill=(20, 24, 34, 178))
+    cy = y0 + pad
+    for ln, b, wd, ht in zip(lines, boxes, widths, heights):
+        dr.text((x0 + pad, cy - b[1]), ln, font=font, fill=(255, 255, 255, 242))
+        cy += ht + gap
+    out = Image.alpha_composite(im, layer).convert("RGB")
+    meta = {"required": True, "applied": True, "text": text, "language": ("zh-CN" if cjk else "en"),
+            "placement": "bottom-overlay", "lines": len(lines), "bbox": [int(x0), int(y0), int(x1), int(y1)],
+            "fontPx": int(fs)}
+    return out, meta
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -489,8 +582,24 @@ def _metal_height(finish_id, d_mm, S, noise):
     return h_gold.astype(np.float32)
 
 
+COORD_SYSTEMS = ("design", "board-local")
+
+
+def _check_ring(ring, where):
+    if not isinstance(ring, list) or len(ring) < 3:
+        raise ValueError("%s 至少要有 3 个顶点" % where)
+    for pt in ring:
+        if not (isinstance(pt, (list, tuple)) and len(pt) == 2
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)) for v in pt)):
+            raise ValueError("%s 的顶点必须是有限的 [x, y]" % where)
+
+
 def _load_zones_file(path):
-    """读显式分区 JSON：{"zones":[{"finish":"hasl","name":"...","polygons":[[[x,y],...]]}]}。"""
+    """读显式分区 JSON：{"zones":[{"finish":"hasl","name":"...","coordinateSystem":"design|board-local","polygons":[...]}]}。
+
+    polygons 的每个元素是 [[x,y],...] 或 {"ext":[[x,y],...],"holes":[[[x,y],...]]}；
+    默认 ``coordinateSystem: "design"`` = design.json 原始坐标（mm，x 右 y 上，不平移到板框左下角）。
+    """
     with open(path, "r", encoding="utf-8-sig") as f:
         raw = json.load(f)
     if not isinstance(raw, dict) or not isinstance(raw.get("zones"), list):
@@ -502,32 +611,120 @@ def _load_zones_file(path):
         fid = str(z.get("finish", "")).lower()
         if fid not in METAL_IDS:
             raise ValueError("zones[%d].finish 必须是 %s 之一：%r" % (i, "/".join(METAL_IDS), z.get("finish")))
+        cs = str(z.get("coordinateSystem") or "design")
+        if cs not in COORD_SYSTEMS:
+            raise ValueError("zones[%d].coordinateSystem 必须是 %s 之一：%r" % (i, "/".join(COORD_SYSTEMS), cs))
         polys = z.get("polygons")
         if not isinstance(polys, list) or not polys:
             raise ValueError("zones[%d].polygons 必须是非空多边形数组" % i)
         for p in polys:
-            ext = p.get("ext") if isinstance(p, dict) else p
-            if not isinstance(ext, list) or len(ext) < 3:
-                raise ValueError("zones[%d] 的多边形至少要有 3 个顶点" % i)
-            for pt in ext:
-                if not (isinstance(pt, (list, tuple)) and len(pt) == 2):
-                    raise ValueError("zones[%d] 的顶点必须是 [x, y]" % i)
-        out.append({"finish": fid, "name": str(z.get("name") or ""), "polygons": polys})
+            if isinstance(p, dict):
+                _check_ring(p.get("ext"), "zones[%d] 的 polygon.ext" % i)
+                for h in (p.get("holes") or []):
+                    _check_ring(h, "zones[%d] 的 polygon.holes[]" % i)
+            else:
+                _check_ring(p, "zones[%d] 的多边形" % i)
+        out.append({"finish": fid, "name": str(z.get("name") or ""), "coordinateSystem": cs, "polygons": polys})
     return out
 
 
-def _explicit_report(labels, S, zones):
-    """显式分区的面积报告（不含邻接角色）。"""
+def _shift_polys(polys, dx, dy):
+    """把 board-local 坐标的顶点平移到 design 坐标（board-local 原点 = 板框左下角）。"""
+    out = []
+    for p in polys:
+        if isinstance(p, dict):
+            q = dict(p)
+            q["ext"] = [[float(x) + dx, float(y) + dy] for x, y in p["ext"]]
+            if p.get("holes"):
+                q["holes"] = [[[float(x) + dx, float(y) + dy] for x, y in h] for h in p["holes"]]
+            out.append(q)
+        else:
+            out.append([[float(x) + dx, float(y) + dy] for x, y in p])
+    return out
+
+
+def _cc_count(m):
+    """最终标签图的连通块数（需要 scipy；缺 scipy 且无 auto 时返回 None）。"""
+    ndi = getattr(_zones_mod, "_ndi", None) if _zones_mod is not None else None
+    if ndi is None:
+        return None
+    _cc, n = ndi.label(m, structure=np.ones((3, 3), dtype=int))
+    return int(n)
+
+
+def _effective_report(labels, role_map, S, auto_rep, zones, visible_mask=None):
+    """按**最终 labels** 生成单面报告（工艺面积、组件数、角色交集、可见面积）。
+
+    * ``auto_rep``：自动策略的原始报告（可能为 None = 纯显式分区）；有显式覆盖时原样存进 ``automatic``，
+      不再把它冒充最终统计。
+    * ``role_map``：自动策略的逐像素角色图（可 None）；显式覆盖后按 (最终工艺 × 角色) 交集重算。
+    * ``visible_mask``：最终画面里真正可见的金属像素（gold>0.5 且未被丝印/钻孔遮住）。
+    """
     total = int((labels >= 0).sum())
+    vis = visible_mask if visible_mask is not None else (labels >= 0)
+    roles_mod = _zones_mod if (_zones_mod is not None and hasattr(_zones_mod, "ROLE_ORDER")) else None
     rows = []
     for i, fid in enumerate(METAL_IDS):
-        cnt = int((labels == i).sum())
+        m = labels == i
+        cnt = int(m.sum())
         if cnt == 0:
             continue
-        rows.append({"finish": fid, "areaMm2": round(cnt / (S * S), 3),
-                     "share": round(cnt / max(1, total), 4)})
-    return {"policy": "explicit", "policyVersion": VERSION, "totalAreaMm2": round(total / (S * S), 3),
-            "zones": rows, "explicitZones": [{"finish": z["finish"], "name": z["name"]} for z in zones]}
+        vcnt = int((m & vis).sum())
+        row = {"finish": fid, "areaMm2": round(cnt / (S * S), 3), "share": round(cnt / max(1, total), 4),
+               "visibleAreaMm2": round(vcnt / (S * S), 3),
+               "components": _cc_count(m)}
+        roles_here = []
+        if role_map is not None and roles_mod is not None:
+            for ridx, role in enumerate(roles_mod.ROLE_ORDER):
+                rcnt = int((m & (role_map == ridx)).sum())
+                if rcnt > 0:
+                    roles_here.append({"role": role, "roleZh": roles_mod.ROLE_LABELS[role], "areaMm2": round(rcnt / (S * S), 3)})
+        row["roles"] = roles_here
+        rows.append(row)
+
+    if auto_rep is not None:
+        rep = {k: auto_rep[k] for k in ("policy", "policyVersion", "rules", "thresholds", "tieBreakOrder",
+                                        "roleSemantics", "goldComponents") if k in auto_rep}
+        rep["totalAreaMm2"] = round(total / (S * S), 3)
+        rep["zones"] = rows
+        rep["overridden"] = bool(zones)
+        # 主轮廓的最终归属：按角色图里的 main 像素统计（显式覆盖可能把它切给多种工艺）
+        mc = auto_rep.get("mainComponent")
+        if mc and zones and role_map is not None and roles_mod is not None and hasattr(roles_mod, "_ROLE_INDEX"):
+            mm = role_map == roles_mod._ROLE_INDEX["main"]
+            split = {}
+            for i, fid in enumerate(METAL_IDS):
+                c = int((mm & (labels == i)).sum())
+                if c > 0:
+                    split[fid] = round(c / (S * S), 3)
+            mc2 = dict(mc)
+            if len(split) == 1:
+                fid = next(iter(split))
+                mc2["finish"] = fid
+                mc2["areaMm2"] = split[fid]
+                mc2.pop("split", None)
+            else:
+                mc2["finish"] = None
+                mc2["split"] = split
+            rep["mainComponent"] = mc2
+        else:
+            rep["mainComponent"] = mc
+        if zones:
+            rep["explicitZones"] = [{"finish": z["finish"], "name": z["name"],
+                                     "coordinateSystem": z.get("coordinateSystem", "design")} for z in zones]
+            rep["automatic"] = {"zones": auto_rep.get("zones", []), "mainComponent": auto_rep.get("mainComponent"),
+                                "totalAreaMm2": auto_rep.get("totalAreaMm2")}
+    else:
+        rep = {"policy": "explicit", "policyVersion": VERSION, "totalAreaMm2": round(total / (S * S), 3),
+               "zones": rows, "overridden": True,
+               "explicitZones": [{"finish": z["finish"], "name": z["name"],
+                                  "coordinateSystem": z.get("coordinateSystem", "design")} for z in zones or []],
+               "roleSemantics": "纯显式分区：没有自动角色；roles 为空数组"}
+    used = [r["finish"] for r in rows]
+    vis_used = [r["finish"] for r in rows if r["visibleAreaMm2"] > 0]
+    rep["finishesUsed"] = used
+    rep["visibleFinishesUsed"] = vis_used
+    return rep
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -537,8 +734,8 @@ def render_side(d, side, W, H, S, tp, finish_id, mask_hex, rng, scheme="solid", 
                 zone_maps=None, aux=None):
     """渲染一面，返回 (H, W, 3) float32 sRGB 0..1。
 
-    scheme="solid" 且 zones 为空时与 v1.0 完全一致（整面单一工艺）；
-    scheme="auto" 用 finish_zones.py 推导每像素工艺；zones 显式分区覆盖在最上面。
+    scheme="solid" 且 zones 为空时与 v1.0 同一算法（整面单一工艺，VERSION 进种子）；
+    scheme="auto" 用 finish_zones.py 推导每块工艺；zones 显式分区覆盖在最上面（先出现的优先）。
     """
     fin = REGISTRY[finish_id]
     eff = _effective_design(d, side)
@@ -563,43 +760,46 @@ def render_side(d, side, W, H, S, tp, finish_id, mask_hex, rng, scheme="solid", 
     # ── 混合工艺标签图（-1 = 非金属；0..4 = METAL_IDS 下标）─────────────
     labels = None
     if scheme == "auto" or zones:
+        metal_mask = gold > 0.5
+        auto_rep = None
+        role_map = None
         if scheme == "auto":
             if _zones_mod is None:
                 raise ValueError("--finish-scheme auto 需要 core/render/finish_zones.py 与 scipy")
-            labels, rep = _zones_mod.assign(gold, silk, copper, pale, S, base=finish_id,
-                                            tab=eff.get("tab"), tp=tp)
+            # 邻接统计用「可见图层」（与渲染的图层优先级一致）：silk 盖 copper，copper 盖 pale
+            silk_vis = silk
+            copper_vis = copper * (1.0 - silk)
+            pale_vis = board_solid * (1.0 - copper) * (1.0 - silk)
+            try:
+                labels, auto_rep, role_map = _zones_mod.assign(
+                    gold, silk_vis, copper_vis, pale_vis, S, base=finish_id,
+                    tab=eff.get("tab"), tp=tp, return_roles=True)
+            except ValueError as e:
+                raise ValueError("混合工艺分区失败：%s" % e)
         else:
             labels = np.full((H, W), -1, dtype=np.int8)
-            labels[gold > 0.5] = METAL_IDS.index(finish_id)
+            labels[metal_mask] = METAL_IDS.index(finish_id)
         if zones:
-            for z in zones:  # 先出现的优先
-                zm = _rasterize(z["polygons"], W, H, tp) > 0.5
-                labels[zm & (gold > 0.5)] = METAL_IDS.index(z["finish"])
+            # 显式分区：先出现的优先（claimed 只记录显式认领的金属像素；第一个显式分区仍覆盖 auto）
+            try:
+                _bx = _board_bounds(d)
+            except Exception:
+                _bx = (0.0, 0.0, 0.0, 0.0)
+            claimed = np.zeros((H, W), bool)
+            for z in zones:
+                polys = z["polygons"]
+                if z.get("coordinateSystem") == "board-local":
+                    polys = _shift_polys(polys, -_bx[0], -_bx[2])
+                zm = _rasterize(polys, W, H, tp) > 0.5
+                cand = zm & metal_mask
+                apply = cand & (~claimed)
+                labels[apply] = METAL_IDS.index(z["finish"])
+                claimed |= cand
         if report is not None:
-            if scheme == "auto":
-                rep = dict(rep)
-                # 显式分区叠加后按最终 labels 重算面积，保持报告与画面一致
-                total = int((labels >= 0).sum())
-                zrows = []
-                for i, fid in enumerate(METAL_IDS):
-                    cnt = int((labels == i).sum())
-                    if cnt == 0:
-                        continue
-                    row = next((r for r in rep.get("zones", []) if r["finish"] == fid), None)
-                    if row is None:
-                        row = {"finish": fid, "roles": []}
-                    row = dict(row)
-                    row["areaMm2"] = round(cnt / (S * S), 3)
-                    row["share"] = round(cnt / max(1, total), 4)
-                    zrows.append(row)
-                rep["zones"] = zrows
-                rep["totalAreaMm2"] = round(total / (S * S), 3)
-                if zones:
-                    rep["explicitZones"] = [{"finish": z["finish"], "name": z["name"]} for z in zones]
-                report[side] = rep
-            else:
-                report[side] = _explicit_report(labels, S, zones)
-        if zone_maps is not None and labels is not None:
+            # 最终画面里真正可见的金属：开窗金属、未被白油/钻孔盖住（w_gold > 0 的位置）
+            visible_metal = (gold > 0.5) & (silk < 0.5) & (hole < 0.5)
+            report[side] = _effective_report(labels, role_map, S, auto_rep, zones, visible_metal)
+        if zone_maps is not None:
             zone_maps[side] = labels.copy()
         if aux is not None:
             aux[side] = (board_solid.copy(), hole.copy())
@@ -619,42 +819,58 @@ def render_side(d, side, W, H, S, tp, finish_id, mask_hex, rng, scheme="solid", 
     # ── 高度场（mm）──────────────────────────────────────────────────────
     copper_frac = w_copper / np.maximum(mask_cov, 1e-4)
     H_pale, H_copper = 0.020, 0.055
-    h = (w_pale * H_pale + w_copper * H_copper).astype(np.float32)
+    h_base = (w_pale * H_pale + w_copper * H_copper).astype(np.float32)
 
     # 阻焊微结构：橘皮 + 大尺度起伏
     peel = noise(0.09 * S)
     wave = noise(0.90 * S)
-    h = h + mask_cov * (peel * 0.00050 + wave * 0.0018)
+    h_base = h_base + mask_cov * (peel * 0.00050 + wave * 0.0018)
 
     # 白油：略高于阻焊，哑光白墨，带轻微颗粒
     silk_grain = noise(0.035 * S)
     h_silk = 0.020 + 0.035 * copper_frac + 0.022
-    h = h + w_silk * (h_silk + silk_grain * 0.0008)
+    h_base = (h_base + w_silk * (h_silk + silk_grain * 0.0008)).astype(np.float32)
 
-    # 金属焊盘：按工艺分区累加各自的高度场（单一工艺时就是整块 gold 一个分区）
+    def _fields(h_full):
+        """高度场 → 平滑 → 法线 → 腔体 AO。"""
+        hh = _gauss(h_full, 0.6).astype(np.float32)
+        gx = np.gradient(hh, axis=1).astype(np.float32) * S
+        gy = np.gradient(hh, axis=0).astype(np.float32) * S
+        inv = (1.0 / np.sqrt(gx * gx + gy * gy + 1.0)).astype(np.float32)
+        _nx = (-gx * inv).astype(np.float32)
+        _ny = (-gy * inv).astype(np.float32)
+        _nz = inv
+        # 轻微腔体 AO：低于周围的高度变暗
+        h_s = _gauss(hh, 2.2 * S / 14.0)
+        cav = np.clip((h_s - hh) * S * 1.6, 0.0, 1.0)
+        _ao = (1.0 - 0.32 * cav).astype(np.float32)
+        return _nx, _ny, _nz, _ao
+
+    # 金属高度。solid：整块 gold 一个工艺（与 v1.0 算法/噪声顺序一致）。
+    # 混合：统一金属边界 d_gold（不把材质标签当金属边缘），逐工艺生成「连续候选表面」；
+    #       法线/AO 各自从自己的候选表面求导，不对拼接后的材质高度阶跃求导 → 内部材质边界无假沟槽。
+    cand_height = {}
     if float(gold.max()) > 0.0:
         if labels is None:
-            parts = [(finish_id, gold > 0.5)]
+            d_mm = _dist_mm(gold > 0.5, S)
+            h_gold = _metal_height(finish_id, d_mm, S, noise)
+            h = h_base + w_gold * h_gold
         else:
-            parts = [(fid, labels == i) for i, fid in enumerate(METAL_IDS) if bool((labels == i).any())]
-        h_gold_total = np.zeros((H, W), np.float32)
-        for fid, m in parts:
-            d_mm = _dist_mm(m, S)
-            h_gold_total += m.astype(np.float32) * _metal_height(fid, d_mm, S, noise)
-        h = h + w_gold * h_gold_total
+            metal_geom = gold > 0.5
+            d_gold = _dist_mm(metal_geom, S)
+            h_gold_ref = np.zeros((H, W), np.float32)
+            for i, fid in enumerate(METAL_IDS):
+                m = labels == i
+                if not bool(m.any()):
+                    continue
+                hg = _metal_height(fid, d_gold, S, noise)
+                cand_height[i] = hg
+                h_gold_ref += m.astype(np.float32) * hg
+            h = h_base + w_gold * h_gold_ref
+    else:
+        h = h_base
 
-    h = _gauss(h, 0.6).astype(np.float32)
-    gx = np.gradient(h, axis=1).astype(np.float32) * S
-    gy = np.gradient(h, axis=0).astype(np.float32) * S
-    inv = (1.0 / np.sqrt(gx * gx + gy * gy + 1.0)).astype(np.float32)
-    nx = (-gx * inv).astype(np.float32)
-    ny = (-gy * inv).astype(np.float32)
-    nz = inv
-
-    # 轻微腔体 AO：低于周围的高度变暗
-    h_s = _gauss(h, 2.2 * S / 14.0)
-    cav = np.clip((h_s - h) * S * 1.6, 0.0, 1.0)
-    ao = (1.0 - 0.32 * cav).astype(np.float32)
+    nx, ny, nz, ao = _fields(h)
 
     # ── 阻焊基色 ─────────────────────────────────────────────────────────
     mask_rgb = np.array(_hex_to_rgb(mask_hex), np.float32) / 255.0
@@ -691,12 +907,19 @@ def render_side(d, side, W, H, S, tp, finish_id, mask_hex, rng, scheme="solid", 
     if labels is None:
         gold_col = _shade_metal(nx, ny, nz, fin, ao)
     else:
+        # 混合：每个工艺用自己候选表面的法线/AO，只对它实际分到的像素做 GGX/环境反射着色
         gold_col = np.zeros((H, W, 3), np.float32)
         for i, fid in enumerate(METAL_IDS):
+            if i not in cand_height:
+                continue
             m = labels == i
             if not bool(m.any()):
                 continue
-            gold_col += m[..., None].astype(np.float32) * _shade_metal(nx, ny, nz, REGISTRY[fid], ao)
+            hc = h_base + w_gold * cand_height[i]
+            nxc, nyc, nzc, aoc = _fields(hc)
+            shaded = _shade_metal(nxc[m][:, None], nyc[m][:, None], nzc[m][:, None],
+                                  REGISTRY[fid], aoc[m][:, None])
+            gold_col[m] = shaded[:, 0, :]
 
     board_lin = (w_pale[..., None] * mask_pale + w_copper[..., None] * mask_copper
                  + w_gold[..., None] * gold_col + w_silk[..., None] * silk_col)
@@ -847,6 +1070,62 @@ def _seed_hex(design_bytes, finish_id, mask_hex, salt):
 # ─────────────────────────────────────────────────────────────────────────────
 # 主流程
 # ─────────────────────────────────────────────────────────────────────────────
+DERIVED_FILES = ("preview_zones.png", "preview_zones_back.png", "zones.json")
+META_FIELDS = ("required", "applied", "text", "language", "placement", "lines", "bbox", "fontPx")
+
+
+def _meta_doc(name, data, img=None):
+    """产物元数据：从内存里的字节算哈希，不依赖「文件已经写成功」。"""
+    meta = {"file": name, "sha256": hashlib.sha256(data).hexdigest()}
+    if img is not None:
+        meta["width"] = int(img.size[0])
+        meta["height"] = int(img.size[1])
+    else:
+        meta["bytes"] = len(data)
+    return meta
+
+
+def _png_data(img):
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _json_bytes(obj):
+    return (json.dumps(obj, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def _publish_group(out_dir, items, commit_obj, commit_name):
+    """整组发布：先把所有产物与回执写到同目录的临时文件，全部写成功后再逐个 os.replace，回执最后提交。
+
+    这保证：任何写盘失败时不会先留下「无水印的混合图」或半份产物；回执永远最后出现。
+    注意：多个文件之间不是事务——os.replace 阶段若被强杀（断电/杀进程）仍可能新旧混杂；
+    单机正常失败（磁盘满/权限/编码/水印异常）都在临时文件阶段就中止，旧回执仍然自洽。
+    """
+    tmp_paths = []
+    try:
+        for name, data in items:
+            path = os.path.join(out_dir, name)
+            fd, tmp = tempfile.mkstemp(prefix=".finish_tmp_", suffix=os.path.splitext(name)[1], dir=out_dir)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            tmp_paths.append((tmp, path))
+        fd, ctmp = tempfile.mkstemp(prefix=".finish_tmp_", suffix=".json", dir=out_dir)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(commit_obj, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        tmp_paths.append((ctmp, os.path.join(out_dir, commit_name)))
+    except Exception:
+        for tmp, _p in tmp_paths:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        raise
+    for tmp, path in tmp_paths:
+        os.replace(tmp, path)
+
+
 def run_render(a):
     design_path = os.path.abspath(a.design)
     out_dir = os.path.abspath(a.out_dir)
@@ -883,13 +1162,14 @@ def run_render(a):
     policy = str(getattr(a, "finish_policy", None) or "hypothetical").lower()
     if policy not in POLICIES:
         return _die("未知 finish-policy: %s（可选：%s）" % (a.finish_policy, " / ".join(POLICIES)), 2)
-    if policy == "jlc-standard" and (scheme != "solid" or getattr(a, "zones_file", None)):
-        return _die("嘉立创标准打样整板只接一种表面处理（官方：金手指只在选 ENIG 时镀金，选 HASL 则为锡；"
-                    "客服答复不支持局部喷锡+镀金）。--finish-policy jlc-standard 不能配 mixed/auto/zones；"
-                    "要可下单请用 --finish-scheme solid --finish <enig|hasl|osp|silver|tin>", 2)
+    zpath = getattr(a, "zones_file", None)
+    if policy == "jlc-standard" and (scheme != "solid" or zpath):
+        return _die("本项目标准打样表面处理约束（jlc-standard）要求整板只分配一种表面处理：官方帮助写明金手指只在选 ENIG 时镀金、"
+                    "选 HASL 则为锡；官方客服答复不支持局部喷锡保护后再对金手指镀金。--finish-policy jlc-standard 不能配 "
+                    "mixed/auto/--zones-file。——该约束只检查本项目的单一表面处理策略；工厂是否开放你选的工艺 / 层数档位，"
+                    "请以下单页为准，本工具不核验。", 2)
     zones = None
     zones_sha = ""
-    zpath = getattr(a, "zones_file", None)
     if zpath:
         if not os.path.isfile(zpath):
             return _die("zones 文件不存在：%s" % zpath, 2)
@@ -898,8 +1178,8 @@ def run_render(a):
         except Exception as e:
             return _die("zones 文件不合法：%s" % e, 2)
         zones_sha = hashlib.sha256(json.dumps(zones, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
-    if finish_id == "flat" and (scheme != "solid" or zones):
-        return _die("--finish flat 只支持 --finish-scheme solid（旧平涂不重绘，不能分区）", 2)
+    if finish_id == "flat" and (scheme != "solid" or zpath):
+        return _die("--finish flat 只支持 --finish-scheme solid 且不能带 --zones-file（旧平涂不重绘，不能分区）", 2)
 
     os.makedirs(out_dir, exist_ok=True)
     t0 = time.time()
@@ -909,12 +1189,38 @@ def run_render(a):
     seed_hex = _seed_hex(design_bytes, finish_id, mask_hex, salt)
     input_sha = hashlib.sha256(design_bytes).hexdigest()
 
-    # ── flat：旧平涂，原样保留上游三张预览 ──────────────────────────────
+    # ── flat：旧平涂，原样保留上游三张预览（并校验来源清单）──────────────────
     if finish_id == "flat":
         names = ("preview_front.png", "preview_back.png", "preview_real.png")
         missing = [n for n in names if not (os.path.isfile(os.path.join(out_dir, n)) and os.path.getsize(os.path.join(out_dir, n)) > 0)]
         if missing:
             return _die("--finish flat 需要 out-dir 里已有上游平涂预览，缺：%s" % "、".join(missing), 2)
+        prov_path = os.path.join(out_dir, "upstream_previews.json")
+        legacy_source = "unverified"
+        legacy_warning = None
+        legacy_design_sha = None
+        if os.path.isfile(prov_path):
+            try:
+                prov = json.loads(Path(prov_path).read_text(encoding="utf-8-sig"))
+                exp = prov.get("previews") or {}
+                problems = []
+                if str(prov.get("designSha256") or "").lower() != input_sha:
+                    problems.append("design.json 的 sha256 与来源清单不一致")
+                for key, n in zip(("front", "back", "real"), names):
+                    ent = exp.get(key) or {}
+                    actual = _sha256_file(os.path.join(out_dir, n))
+                    if str(ent.get("sha256") or "").lower() != actual:
+                        problems.append("%s 的 sha256 与来源清单不一致" % n)
+                if problems:
+                    return _die("--finish flat 的上游平涂来源清单（upstream_previews.json）校验失败：%s。这三张图可能已被拟真渲染改写过；"
+                                "要回退旧平涂请重跑 charm（design 阶段会重新生成上游图），不要对旧目录直接 flat。" % "；".join(problems), 2)
+                legacy_source = "upstream-design-stage"
+                legacy_design_sha = str(prov.get("designSha256") or "").lower()
+            except Exception as e:
+                return _die("--finish flat 读不懂来源清单 %s：%s" % (prov_path, e), 2)
+        else:
+            legacy_warning = ("没有 upstream_previews.json 来源清单：不能证明这 3 张图是上游平涂（可能是上一次拟真渲染的结果）；"
+                              "字节原样保留，未改写。")
         receipt = {
             "finish": "flat", "requested": "flat", "renderer": RENDERER, "version": VERSION,
             "seed": seed_hex, "maskColor": mask_hex, "ppmm": ppmm, "renderPpmm": rppmm,
@@ -924,14 +1230,25 @@ def run_render(a):
                 "back": _out_meta(os.path.join(out_dir, "preview_back.png")),
                 "real": _out_meta(os.path.join(out_dir, "preview_real.png")),
             },
-            "scheme": "solid",
-            "zones": {},
-            "legacy": True,
+            "scheme": "solid", "policy": policy, "feasibility": "legacy_flat_preserved",
+            "previewRepresentation": "legacy-preview",
+            "finishPolicyConformance": "pass", "manufacturerCapability": "unverified",
+            "zones": {}, "legacy": True, "legacySource": legacy_source,
+            "legacyDesignSha256": legacy_design_sha, "legacyWarning": legacy_warning,
+            "baseFinish": "flat", "effectiveFinish": "flat", "finishesUsed": ["flat"],
+            "visibleFinishesUsed": ["flat"], "appearance": "flat", "watermark": None,
+            "annotation": {"required": False, "applied": False},
             "elapsedMs": int(round((time.time() - t0) * 1000)),
         }
         _write_json_atomic(receipt, os.path.join(out_dir, "finish.json"))
+        # 切回 flat 成功后，上一轮的分区派生物不再属于本次结果
+        for n in DERIVED_FILES:
+            try:
+                os.unlink(os.path.join(out_dir, n))
+            except OSError:
+                pass
         if not a.quiet:
-            print("[finish_render] flat: 原样保留上游平涂预览 → %s" % out_dir)
+            print("[finish_render] flat: 原样保留已有预览 → %s  legacySource=%s" % (out_dir, legacy_source))
         return 0
 
     if np is None or Image is None:
@@ -967,10 +1284,8 @@ def run_render(a):
                             scheme=scheme, zones=zones, report=report, zone_maps=zone_maps, aux=aux)
         back = render_side(d, "back", W, H, S, tp, finish_id, mask_hex, rng,
                            scheme=scheme, zones=zones, report=report, zone_maps=zone_maps, aux=aux)
-    except ValueError as e:
-        return _die(str(e), 2)
-    except Exception as e:  # pragma: no cover
-        return _die("渲染失败：%s: %s" % (type(e).__name__, e), 2)
+    except Exception as e:
+        return _die(str(e) if isinstance(e, ValueError) else "渲染失败：%s: %s" % (type(e).__name__, e), 2)
 
     hi_front = Image.fromarray(np.clip(front * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGB")
     hi_back = Image.fromarray(np.clip(back * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGB")
@@ -985,27 +1300,51 @@ def run_render(a):
     img_back = hi_back if (W, H) == (W_out, H_out) else hi_back.resize((W_out, H_out), Image.LANCZOS)
     img_real = hi_front.resize((real_w, real_h), Image.LANCZOS)
 
-    p_front = os.path.join(out_dir, "preview_front.png")
-    p_back = os.path.join(out_dir, "preview_back.png")
-    p_real = os.path.join(out_dir, "preview_real.png")
-    _save_png_atomic(img_front, p_front)
-    _save_png_atomic(img_back, p_back)
-    _save_png_atomic(img_real, p_real)
+    # ── 分配结果 / 可见结果 / 混合判定（收到回执前全部算好）──────────────────
+    used_alloc = []
+    used_vis = []
+    for side_rep in report.values():
+        for f in side_rep.get("finishesUsed", []):
+            if f not in used_alloc:
+                used_alloc.append(f)
+        for f in side_rep.get("visibleFinishesUsed", []):
+            if f not in used_vis:
+                used_vis.append(f)
+    used_alloc = [f for f in METAL_IDS if f in used_alloc]
+    used_vis = [f for f in METAL_IDS if f in used_vis]
+    if not used_alloc:
+        used_alloc = [finish_id]
+        used_vis = [finish_id]
+    # 混合判定用「分配集合」（保守）：哪怕第二种工艺恰好被丝印/钻孔遮住，也不把混配说成单一
+    mixed_preview = len(used_alloc) > 1
+    appearance = "single" if len(used_vis) == 1 else ("mixed" if len(used_vis) > 1 else "none")
 
-    # 只要最终画面里真的出现了 >1 种金属工艺，就是「混合示意」，必须打水印并标不可制造；
-    # 只用了单一工艺（哪怕走了 zones-file）仍是单工艺预览，不吓唬人。
-    _used = set()
-    for _side in (report or {}).values():
-        for _z in _side.get("zones", []):
-            _used.add(_z["finish"])
-    mixed_preview = len(_used) > 1
+    annotation = {"required": bool(mixed_preview), "applied": False}
     if mixed_preview:
-        # 混合工艺在嘉立创标准打样上不可制造：三张拟真预览都打水印，避免被当成可下单效果图
-        for im_obj, fname in ((img_front, p_front), (img_back, p_back), (img_real, p_real)):
-            _save_png_atomic(_add_watermark(im_obj, WATERMARK_TEXT), fname)
+        try:
+            wf, mf = _add_watermark(img_front, WATERMARK_TEXT, WATERMARK_TEXT_ASCII)
+            wb, mb = _add_watermark(img_back, WATERMARK_TEXT, WATERMARK_TEXT_ASCII)
+            wr, mr = _add_watermark(img_real, WATERMARK_TEXT, WATERMARK_TEXT_ASCII)
+        except Exception as e:
+            return _die("混合预览的必需水印没有画上去（不会写出无水印图、也不会提交回执）：%s" % e, 2)
+        img_front, img_back, img_real = wf, wb, wr
+        fm = {k: mf.get(k) for k in META_FIELDS}
+        annotation = {"required": True, "applied": True, "text": mf["text"], "language": mf["language"],
+                      "placement": mf["placement"],
+                      "perFile": {"preview_front.png": fm,
+                                  "preview_back.png": {k: mb.get(k) for k in META_FIELDS},
+                                  "preview_real.png": {k: mr.get(k) for k in META_FIELDS}}}
 
-    p_zones = None
-    if zone_maps:
+    # ── 所有产物先在内存里备齐；再整组写临时文件、最后提交回执 ──────────────
+    items = []
+    outputs = {}
+    for name, img in (("preview_front.png", img_front), ("preview_back.png", img_back), ("preview_real.png", img_real)):
+        data = _png_data(img)
+        items.append((name, data))
+        outputs[{"preview_front.png": "front", "preview_back.png": "back", "preview_real.png": "real"}[name]] = _meta_doc(name, data, img)
+
+    zone_legend = None
+    if report:
         try:
             for side_name, fname in (("front", "preview_zones.png"), ("back", "preview_zones_back.png")):
                 if side_name not in zone_maps:
@@ -1015,69 +1354,88 @@ def run_render(a):
                 zi = Image.fromarray(np.clip(zimg * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGB")
                 if zi.size != (W_out, H_out):
                     zi = zi.resize((W_out, H_out), Image.LANCZOS)
-                _save_png_atomic(zi, os.path.join(out_dir, fname))
+                data = _png_data(zi)
+                items.append((fname, data))
                 if side_name == "front":
-                    p_zones = os.path.join(out_dir, fname)
-        except Exception as e:  # 示意图失败不该让主渲染失败，但要如实写进回执
-            p_zones = None
+                    outputs["zones"] = _meta_doc(fname, data, zi)
+        except Exception as e:
+            return _die("混合分区示意图生成失败（不提交半份结果）：%s: %s" % (type(e).__name__, e), 2)
+        zone_legend = {f: ZONE_LEGEND[f] for f in METAL_IDS}
 
+    height_model = "continuous-candidate-per-finish" if report else "solid-single-height"
+    # materials 始终包含 base（回执的 material 字段要指向它），即便 auto 最终一块都没分给 base
+    _mat_ids = list(used_alloc) + ([finish_id] if finish_id not in used_alloc else [])
+    materials = {f: {"f0": list(REGISTRY[f]["f0"]), "roughness": REGISTRY[f]["roughness"],
+                     "metalness": REGISTRY[f]["metalness"], "thickness": REGISTRY[f]["thickness"]}
+                 for f in _mat_ids}
     receipt = {
         "finish": finish_id, "requested": finish_id, "renderer": RENDERER, "version": VERSION,
         "seed": seed_hex, "maskColor": mask_hex, "ppmm": ppmm, "renderPpmm": rppmm,
         "inputSha256": input_sha, "vendorDesignFinish": d.get("finish"),
-        "outputs": {
-            "front": _out_meta(p_front),
-            "back": _out_meta(p_back),
-            "real": _out_meta(p_real),
-        },
-        "material": {
-            "f0": list(REGISTRY[finish_id]["f0"]), "roughness": REGISTRY[finish_id]["roughness"],
-            "metalness": REGISTRY[finish_id]["metalness"], "thickness": REGISTRY[finish_id]["thickness"],
-        },
-        "scheme": scheme,
-        "policy": policy,
+        "outputs": outputs,
+        "material": materials[finish_id],
+        "materials": materials,
+        "baseFinish": finish_id,
+        "effectiveFinish": (used_alloc[0] if len(used_alloc) == 1 else None),
+        "finishesUsed": used_alloc,
+        "visibleFinishesUsed": used_vis,
+        "scheme": scheme, "policy": policy,
+        "appearance": appearance,
         "feasibility": (FEASIBILITY_MIXED if mixed_preview else "single_finish_preview"),
-        "watermark": (WATERMARK_TEXT if mixed_preview else None),
+        "previewRepresentation": ("mixed-preview" if mixed_preview else "single-finish-preview"),
+        "finishPolicyConformance": "pass",
+        "manufacturerCapability": "unverified",
+        "heightModel": height_model,
+        "watermark": (annotation["text"] if mixed_preview else None),
+        "annotation": annotation,
         "zones": report,
         "legacy": False,
-        "elapsedMs": int(round((time.time() - t0) * 1000)),
     }
-    if p_zones:
-        receipt["outputs"]["zones"] = _out_meta(p_zones)
-        receipt["zoneLegend"] = {f: ZONE_LEGEND[f] for f in METAL_IDS}
-    if report:
-        used = []
-        for side_rep in report.values():
-            for z in side_rep.get("zones", []):
-                if z["finish"] not in used:
-                    used.append(z["finish"])
-        receipt["finishesUsed"] = [f for f in METAL_IDS if f in used]
-        receipt["materials"] = {f: {"f0": list(REGISTRY[f]["f0"]), "roughness": REGISTRY[f]["roughness"],
-                                    "metalness": REGISTRY[f]["metalness"], "thickness": REGISTRY[f]["thickness"]}
-                                for f in receipt["finishesUsed"]}
-    else:
-        receipt["finishesUsed"] = [finish_id]
-    _write_json_atomic(receipt, os.path.join(out_dir, "finish.json"))
+    if zone_legend is not None:
+        receipt["zoneLegend"] = zone_legend
     if report:
         zones_doc = {
-            "schema": "finish-zones/1",
+            "schema": "finish-zones/2",
             "policy": policy,
             "feasibility": receipt["feasibility"],
             "scheme": scheme,
             "base": finish_id,
-            "finishesUsed": receipt.get("finishesUsed", []),
+            "baseFinish": finish_id,
+            "effectiveFinish": receipt["effectiveFinish"],
+            "finishesUsed": used_alloc,
+            "visibleFinishesUsed": used_vis,
+            "appearance": appearance,
             "policyId": (report.get("front") or {}).get("policy"),
             "policyVersion": (report.get("front") or {}).get("policyVersion"),
             "rules": (report.get("front") or {}).get("rules"),
             "thresholds": (report.get("front") or {}).get("thresholds"),
-            "watermark": receipt.get("watermark"),
+            "tieBreakOrder": (report.get("front") or {}).get("tieBreakOrder"),
+            "roleSemantics": (report.get("front") or {}).get("roleSemantics"),
+            "annotation": annotation,
+            "watermark": receipt["watermark"],
             "sides": report,
         }
-        _write_json_atomic(zones_doc, os.path.join(out_dir, "zones.json"))
-        receipt["outputs"]["zonesJson"] = _out_meta(os.path.join(out_dir, "zones.json"))
-        _write_json_atomic(receipt, os.path.join(out_dir, "finish.json"))
+        zdata = _json_bytes(zones_doc)
+        items.append(("zones.json", zdata))
+        outputs["zonesJson"] = _meta_doc("zones.json", zdata)
+    receipt["elapsedMs"] = int(round((time.time() - t0) * 1000))
+
+    try:
+        _publish_group(out_dir, items, receipt, "finish.json")
+    except Exception as e:
+        return _die("写产物失败（旧结果未被本次覆盖）：%s: %s" % (type(e).__name__, e), 2)
+
+    # 发布成功后清掉不属于本次结果的旧分区派生物（mixed → solid / flat 复用同目录时不混入旧文件）
+    produced = {name for name, _data in items}
+    for n in DERIVED_FILES:
+        if n not in produced:
+            try:
+                os.unlink(os.path.join(out_dir, n))
+            except OSError:
+                pass
     if not a.quiet:
-        extra = ("  scheme=%s policy=%s used=%s feasibility=%s" % (scheme, policy, ",".join(receipt.get("finishesUsed") or []), receipt["feasibility"])) if report else ""
+        extra = ("  scheme=%s policy=%s used=%s visible=%s feasibility=%s"
+                 % (scheme, policy, ",".join(used_alloc), ",".join(used_vis), receipt["feasibility"])) if report else ""
         print("[finish_render] %s → %s  front %dx%d / back %dx%d / real %dx%d  %.2fs%s"
               % (finish_id, out_dir, W_out, H_out, W_out, H_out, real_w, real_h, time.time() - t0, extra))
     return 0
@@ -1095,7 +1453,7 @@ def main(argv=None):
     ap.add_argument("--out-dir", default=None, help="产物目录（读/写 preview_*.png 与 finish.json）")
     ap.add_argument("--finish", default="enig", help="表面处理工艺：enig|hasl|osp|silver|tin|flat")
     ap.add_argument("--finish-scheme", default="solid", help="solid（默认：整板单一工艺）| auto / mixed（按 finish_zones.py 通用策略自动分区混合，mixed 是 auto 的别名）")
-    ap.add_argument("--zones-file", default=None, help="显式分区 JSON：{zones:[{finish, name?, polygons:[[[x,y],...]]}]}；先出现的优先，可与 auto 叠加")
+    ap.add_argument("--zones-file", default=None, help="显式分区 JSON：{zones:[{finish, name?, coordinateSystem?: 'design'|'board-local', polygons:[[[x,y],...]]}]}；坐标 mm、x 右 y 上，默认 design.json 原始坐标系；先出现的优先，可与 auto 叠加")
     ap.add_argument("--finish-policy", default="hypothetical", help="hypothetical（默认：允许混合示意，图带水印、回执 feasibility=not_fabricable_jlc_standard）| jlc-standard（整板单一工艺才允许，混配退 2）")
     ap.add_argument("--mask-color", default=None, help="仅渲染用阻焊色覆盖 hex（默认取 design.json mask_hex 或 #2C4E8A）")
     ap.add_argument("--seed", default=None, help="额外确定性盐（可选）")
@@ -1111,6 +1469,7 @@ def main(argv=None):
             "schemes": ["solid", "auto", "mixed"],
             "policies": list(POLICIES),
             "zonePolicy": (getattr(_zones_mod, "POLICY_ID", None) if _zones_mod is not None else None),
+            "zonePolicyVersion": (getattr(_zones_mod, "POLICY_VERSION", None) if _zones_mod is not None else None),
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0

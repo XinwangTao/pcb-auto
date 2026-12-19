@@ -210,3 +210,86 @@ test('charm --dry-run --finish hasl --mask-color #2C4E8A 的计划含 render 阶
   const gerberIdx = cmds.findIndex((c) => c.includes('pcb_charm.py') && c.includes('gerber'))
   if (gerberIdx >= 0) assert.ok(renderIdx > gerberIdx, `render 阶段应排在 gerber 之后（gerber=#${gerberIdx}, render=#${renderIdx}）`)
 })
+
+// ── v1.3.0：混合工艺示意（mixed/auto）、策略、显式分区、水印 ──────────────────
+
+test('--list-finishes 暴露 schemes(mixed) 与 policies', () => {
+  const r = runRenderer(['--list-finishes'], 120_000)
+  assert.equal(r.status, 0, `exit ${r.status}; stderr=${tail(r.stderr)}`)
+  const reg = parseJsonLoose(r.stdout)
+  assert.ok(Array.isArray(reg.schemes) && reg.schemes.includes('mixed') && reg.schemes.includes('auto') && reg.schemes.includes('solid'))
+  assert.deepEqual(reg.policies, ['hypothetical', 'jlc-standard'])
+  assert.equal(reg.zonePolicy, 'component-adjacency')
+  assert.equal(reg.zonePolicyVersion, '2.2.0')
+})
+
+test('mixed 渲染：水印/回执口径/zones.json schema 2/派生物清理', () => {
+  const out = join(TMP, 'mixed')
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  const r = runRenderer(['--design', FIXTURE, '--out-dir', out, '--finish', 'enig', '--finish-scheme', 'mixed',
+    '--ppmm', '14', '--render-ppmm', '14', '--quiet'])
+  assert.equal(r.status, 0, `exit ${r.status}; stderr=${tail(r.stderr)}`)
+  const rec = JSON.parse(readFileSync(join(out, 'finish.json'), 'utf8'))
+  assert.equal(rec.version, '1.3.0')
+  assert.equal(rec.scheme, 'auto')
+  assert.equal(rec.policy, 'hypothetical')
+  assert.equal(rec.feasibility, 'not_fabricable_jlc_standard')
+  assert.equal(rec.previewRepresentation, 'mixed-preview')
+  assert.equal(rec.finishPolicyConformance, 'pass')
+  assert.equal(rec.manufacturerCapability, 'unverified')
+  assert.equal(rec.baseFinish, 'enig')
+  assert.equal(rec.effectiveFinish, null)
+  assert.ok(rec.finishesUsed.length >= 2)
+  assert.ok(rec.annotation.required && rec.annotation.applied)
+  for (const k of ['front', 'back', 'real', 'zones']) {
+    const ent = rec.outputs[k]
+    assert.equal(String(ent.sha256).toLowerCase(), sha256(readFileSync(join(out, ent.file))), `outputs.${k} hash`)
+  }
+  const zd = JSON.parse(readFileSync(join(out, 'zones.json'), 'utf8'))
+  assert.equal(zd.schema, 'finish-zones/2')
+  assert.equal(zd.policyVersion, '2.2.0')
+  // 同目录再跑 solid：旧分区派生物不许留在那里
+  const r2 = runRenderer(['--design', FIXTURE, '--out-dir', out, '--finish', 'hasl', '--ppmm', '14', '--render-ppmm', '14', '--quiet'])
+  assert.equal(r2.status, 0, `solid exit ${r2.status}; stderr=${tail(r2.stderr)}`)
+  const rec2 = JSON.parse(readFileSync(join(out, 'finish.json'), 'utf8'))
+  assert.deepEqual(rec2.finishesUsed, ['hasl'])
+  assert.equal(rec2.watermark, null)
+  assert.equal(rec2.annotation.required, false)
+  for (const n of ['preview_zones.png', 'preview_zones_back.png', 'zones.json']) {
+    assert.ok(!existsSync(join(out, n)), `stale ${n} should be removed after solid`)
+  }
+})
+
+test('CLI：jlc-standard + mixed / flat + zones-file 在参数阶段 BAD_ARGS 退 2', () => {
+  const base = [join(ROOT, 'cli', 'pcb.mjs'), 'charm', 'test/fixtures/charm-face.png', '--dry-run']
+  const r1 = spawnSync(process.execPath, [...base, '--finish-scheme', 'mixed', '--finish-policy', 'jlc-standard'],
+    { cwd: ROOT, encoding: 'utf8', timeout: 120_000, windowsHide: true, env: { ...process.env, NO_COLOR: '1' } })
+  assert.equal(r1.status, 2, `exit ${r1.status}; stdout=${tail(r1.stdout)}`)
+  assert.match(r1.stdout + r1.stderr, /BAD_ARGS/)
+  const zf = join(TMP, 'node-zones.json')
+  mkdirSync(TMP, { recursive: true })
+  writeFileSync(zf, JSON.stringify({ zones: [{ finish: 'osp', polygons: [[[0, 0], [10, 0], [10, 10], [0, 10]]] }] }))
+  const r2 = spawnSync(process.execPath, [...base, '--finish', 'flat', '--zones-file', zf],
+    { cwd: ROOT, encoding: 'utf8', timeout: 120_000, windowsHide: true, env: { ...process.env, NO_COLOR: '1' } })
+  assert.equal(r2.status, 2, `exit ${r2.status}; stdout=${tail(r2.stdout)}`)
+  assert.match(r2.stdout + r2.stderr, /BAD_ARGS/)
+  const r3 = spawnSync(process.execPath, [...base, '--finish-scheme', 'bogus'],
+    { cwd: ROOT, encoding: 'utf8', timeout: 120_000, windowsHide: true, env: { ...process.env, NO_COLOR: '1' } })
+  assert.equal(r3.status, 2)
+})
+
+test('charm --dry-run --finish-scheme mixed 的计划把 scheme/policy 传给渲染器', () => {
+  const r = spawnSync(process.execPath, [
+    join(ROOT, 'cli', 'pcb.mjs'), 'charm', 'test/fixtures/charm-face.png',
+    '--dry-run', '--finish', 'enig', '--finish-scheme', 'mixed',
+  ], { cwd: ROOT, encoding: 'utf8', timeout: 180_000, windowsHide: true, env: { ...process.env, NO_COLOR: '1' } })
+  assert.equal(r.status, 0, `dry-run exit ${r.status}; stderr=${tail(r.stderr)}`)
+  const env = parseJsonLoose(r.stdout)
+  const plan = env.plan || (env.result && env.result.plan) || (env.data && env.data.plan)
+  const cmds = plan.commands.map(String)
+  const renderCmd = cmds.find((c) => c.includes('finish_render.py'))
+  assert.ok(renderCmd, '计划里没有 finish_render.py 阶段')
+  assert.ok(renderCmd.includes('--finish-scheme mixed'), renderCmd)
+  assert.ok(renderCmd.includes('--finish-policy hypothetical'), renderCmd)
+})

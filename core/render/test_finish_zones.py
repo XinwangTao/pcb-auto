@@ -1,11 +1,16 @@
 # -*- coding: utf-8 -*-
-"""混合表面处理（finish_zones.py v2 / finish_render.py v1.2.0）的单元与集成测试。
+"""混合表面处理（finish_zones.py v2.2 / finish_render.py v1.3.0）的单元与集成测试。
 
 运行（在 pcb-auto 根目录）：
   vendor/anime-pcb-charm/.venv/Scripts/python.exe -m unittest core/render/test_finish_zones.py -v
+
+覆盖：分区策略（角色/兜底/平票/紧凑度/宽区域占比/空输入）、混合渲染 e2e（回执口径、水印、
+确定性、先到优先、角色交集、被遮挡的第二工艺）、flat 来源清单、旧派生物清理、水印失败不发布。
 """
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -14,6 +19,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -23,12 +29,34 @@ SCRIPT = HERE / "finish_render.py"
 FIXTURE = ROOT / "test" / "fixtures" / "finish" / "design.json"
 sys.path.insert(0, str(HERE))
 import finish_zones  # noqa: E402
+import finish_render  # noqa: E402
+
+RENDER_VERSION = "1.3.0"
 
 
-def run_render(args, timeout=180):
+def run_render(args, timeout=240):
     return subprocess.run([sys.executable, str(SCRIPT)] + [str(a) for a in args],
                           cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           text=True, encoding="utf-8", errors="replace", timeout=timeout)
+
+
+def sha_of(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def rect(x0, y0, x1, y1):
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+def mini_design(gold_rect, silk_rect=None):
+    """20x10 的小板：一块实心金 + 可选盖在金上方的白油。"""
+    d = {"name": "mini", "scale": 1, "layers": 2, "size": [20, 10], "mask_hex": "#2c4e8a", "finish": "enig",
+         "gold_front_only": False, "board": [{"ext": rect(0, 0, 20, 10), "holes": []}],
+         "gold": [{"ext": gold_rect, "holes": []}],
+         "copper": [{"ext": rect(0, 0, 20, 10), "holes": []}], "pale": [],
+         "silk": ([{"ext": silk_rect, "holes": []}] if silk_rect else []),
+         "tab": None}
+    return d
 
 
 class ZonesPolicyTest(unittest.TestCase):
@@ -38,8 +66,8 @@ class ZonesPolicyTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    # ── 分区策略纯函数 ───────────────────────────────────────────────────
     def test_01_assign_roles_on_synthetic_layers(self):
-        """大圆盘→pad(HASL)；贴白油/深底/浅底的细线分别→ENIG / HASL / OSP。"""
         S = 10.0
         H = W = 120
         gold = np.zeros((H, W), np.float32)
@@ -47,23 +75,26 @@ class ZonesPolicyTest(unittest.TestCase):
         copper = np.zeros((H, W), np.float32)
         pale = np.zeros((H, W), np.float32)
         yy, xx = np.ogrid[0:H, 0:W]
-        # 大圆盘：半径 1.6mm → 内切圆直径 3.2mm ≥ 1.2mm → pad
-        gold[((xx - 20) ** 2 + (yy - 20) ** 2) <= 16 * 16] = 1.0
-        # 三条 2px 细线（0.2mm），上下贴不同图层
+        gold[((xx - 20) ** 2 + (yy - 20) ** 2) <= 16 * 16] = 1.0          # r=1.6mm 实心圆盘 → pad
         for y0, layer in ((50, silk), (70, copper), (90, pale)):
             gold[y0:y0 + 2, 10:110] = 1.0
             layer[y0 - 6:y0 + 8, 10:110] = 1.0
             layer[y0:y0 + 2, 10:110] = 0.0
-        labels, rep = finish_zones.assign(gold, silk, copper, pale, S, base="enig")
+        labels, rep, role_map = finish_zones.assign(gold, silk, copper, pale, S, base="enig", return_roles=True)
         idx = {f: i for i, f in enumerate(finish_zones.FINISH_IDS)}
         self.assertEqual(labels[20, 20], idx["hasl"], "大圆盘应为 HASL(pad)")
-        self.assertEqual(labels[50, 60], idx["enig"], "贴白油的细线应为 ENIG")
-        self.assertEqual(labels[70, 60], idx["hasl"], "贴深色阻焊的细线应为 HASL")
-        self.assertEqual(labels[90, 60], idx["osp"], "贴浅色阻焊的细线应为 OSP")
+        self.assertEqual(labels[50, 60], idx["enig"], "贴白油的细线应为 ENIG(silk)")
+        self.assertEqual(labels[70, 60], idx["hasl"], "贴深色阻焊的细线应为 HASL(copper)")
+        self.assertEqual(labels[90, 60], idx["osp"], "贴浅色阻焊的细线应为 OSP(pale)")
         self.assertEqual(rep["policy"], finish_zones.POLICY_ID)
+        self.assertEqual(rep["policyVersion"], "2.2.0")
         self.assertEqual(rep["goldComponents"], 4)
-        # 最大块是大圆盘，但它先被判成 pad（优先级高于 main），所以没有 mainComponent
-        self.assertIsNone(rep["mainComponent"])
+        self.assertIsNone(rep["mainComponent"], "最大块是大圆盘但先被判成 pad → 无 main")
+        self.assertEqual(rep["tieBreakOrder"], ["silk", "pale", "copper"])
+        self.assertIn("roleSemantics", rep)
+        # 每个像素的 role 与 finish 对应：role_map 与 labels 的覆盖一致
+        self.assertTrue(bool((labels >= 0).sum() == (gold > 0.5).sum()))
+        self.assertEqual(int(((labels >= 0) != (role_map >= 0)).sum()), 0)
         used = {z["finish"] for z in rep["zones"]}
         self.assertEqual(used, {"enig", "hasl", "osp"})
 
@@ -80,39 +111,160 @@ class ZonesPolicyTest(unittest.TestCase):
         self.assertEqual(labels[20, 30], finish_zones.FINISH_IDS.index("silver"))
         self.assertEqual(rep["rules"]["copper"], "silver")
 
-    def test_03_mixed_fixture_receipt_and_artifacts(self):
+    def test_03_lone_island_falls_back_to_base(self):
+        """无任何邻接图层的小孤岛 → base（v2.0 的 bug：永远选 silk→enig，base 失效）。"""
+        H = W = 80
+        gold = np.zeros((H, W), np.float32)
+        gold[40:42, 20:60] = 1.0      # 4mm × 0.2mm，面积 0.8mm² < main 2mm²，粗 0.2mm < pad 1.2mm
+        z = np.zeros_like(gold)
+        labels, rep = finish_zones.assign(gold, z, z, z, 10.0, base="osp")
+        self.assertEqual(labels[40, 30], finish_zones.FINISH_IDS.index("osp"), "无邻接应落 base=osp")
+        self.assertEqual(rep["zones"][0]["roles"][0]["role"], "base")
+        labels2, rep2 = finish_zones.assign(gold, z, z, z, 10.0)  # 默认 base=enig
+        self.assertEqual(labels2[40, 30], finish_zones.FINISH_IDS.index("enig"))
+        self.assertEqual(rep2["zones"][0]["roles"][0]["role"], "base")
+
+    def test_04_thick_line_and_dot_on_line_are_not_pads(self):
+        """F1：粗长线（2mm 宽）与「1.4mm 圆点连长细线」都不算 pad；真圆盘/矩形焊盘才算。"""
+        H, W = 300, 400
+        S = 10.0
+        z = np.zeros((H, W), np.float32)
+        # 粗长线 20px×250px = 2mm×25mm：thick=2mm ≥1.2，但 fill=4A/(πt²)≈15.9>3
+        g1 = np.zeros((H, W), np.float32)
+        g1[100:120, 50:300] = 1.0
+        labels, rep = finish_zones.assign(g1, z, z, z, S)
+        self.assertEqual(rep["zones"][0]["roles"][0]["role"], "main", "粗长线应是 main 而不是 pad")
+        self.assertIsNotNone(rep["mainComponent"])
+        # 圆点（r=0.7mm，直径 1.4mm）连一条长细线：thick 足够但宽区域占比很小
+        g2 = np.zeros((H, W), np.float32)
+        yy, xx = np.ogrid[0:H, 0:W]
+        g2[((xx - 60) ** 2 + (yy - 150) ** 2) <= 8 * 8] = 1.0
+        g2[149:151, 60:350] = 1.0
+        labels, rep = finish_zones.assign(g2, z, z, z, S)
+        self.assertEqual(rep["zones"][0]["roles"][0]["role"], "main", "圆点连长细线不应整条判成 pad")
+        # 对照：真正的 2.4mm 圆盘仍是 pad
+        g3 = np.zeros((H, W), np.float32)
+        g3[((xx - 100) ** 2 + (yy - 100) ** 2) <= 12 * 12] = 1.0
+        labels, rep = finish_zones.assign(g3, z, z, z, S)
+        self.assertEqual(rep["zones"][0]["roles"][0]["role"], "pad")
+
+    def test_05_empty_gold_report_schema_consistent(self):
+        H = W = 40
+        z = np.zeros((H, W), np.float32)
+        labels, rep, role_map = finish_zones.assign(z, z, z, z, 10.0, return_roles=True)
+        self.assertEqual(int(labels.max()), -1)
+        self.assertEqual(rep["goldComponents"], 0)
+        self.assertIsNone(rep["mainComponent"])
+        self.assertEqual(rep["zones"], [])
+        self.assertEqual(rep["totalAreaMm2"], 0.0)
+        for k in ("policy", "policyVersion", "rules", "thresholds", "tieBreakOrder", "roleSemantics"):
+            self.assertIn(k, rep, "空金区报告也应有键 %s" % k)
+
+    def test_06_tie_break_and_visible_priority(self):
+        """silk 与 copper 平票 → 固定顺序 silk 优先；silk 盖住 copper 时只数可见的 silk。"""
+        H, W = 100, 120
+        S = 10.0
+        g = np.zeros((H, W), np.float32)
+        g[40:42, 10:50] = 1.0       # 0.2mm × 4mm = 0.8mm² < main 2mm²，既不是 pad 也不是 main
+        c = np.zeros_like(g)
+        s = np.zeros_like(g)
+        c[30:40, 10:50] = 1.0       # 线上方 10px copper
+        s[30:40, 10:50] = 1.0       # 同样 10px 被 silk 完全盖住 → 可见 copper=0、silk=10 → silk
+        labels, rep = finish_zones.assign(g, s, c, np.zeros_like(g), S)
+        self.assertEqual(labels[40, 30], finish_zones.FINISH_IDS.index("enig"))
+        self.assertEqual(rep["zones"][0]["roles"][0]["role"], "silk")
+        # 没有可见层叠时，silk/copper 各一半（各 5px）→ 平票走 TIE_BREAK 的 silk
+        s2 = np.zeros_like(g); c2 = np.zeros_like(g)
+        s2[42:45, 10:50] = 1.0; c2[37:40, 10:50] = 1.0   # 线上方 3px 丝印、下方 3px 铜 → 环内各 3px 平票
+        labels, rep = finish_zones.assign(g, s2, c2, np.zeros_like(g), S)
+        self.assertEqual(rep["zones"][0]["roles"][0]["role"], "silk")
+
+    def test_07_invalid_thresholds_raise_value_error(self):
+        g = np.ones((20, 20), np.float32)
+        z = np.zeros_like(g)
+        for kw in ({"S": 0}, {"S": -1}, {"S": float("nan")}, {"pad_min_mm": float("inf")},
+                   {"ring_mm": -1}, {"wide_share_min": 2}):
+            args = {"S": 10.0}
+            args.update(kw)
+            with self.assertRaises(ValueError, msg=str(kw)):
+                finish_zones.assign(g, z, z, z, **args)
+
+    # ── 渲染器集成 ───────────────────────────────────────────────────────
+    def _mixed(self, out, design=FIXTURE, extra=()):
+        out.mkdir(parents=True, exist_ok=True)
+        return run_render(["--design", design, "--out-dir", out, "--finish", "enig",
+                           "--finish-scheme", "mixed", "--ppmm", "14", "--render-ppmm", "14", "--quiet"] + list(extra))
+
+    def test_08_mixed_fixture_receipt_and_artifacts(self):
         out = self.tmp / "mixed"
-        out.mkdir()
-        r = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "enig",
-                        "--finish-scheme", "mixed", "--ppmm", "14", "--render-ppmm", "14", "--quiet"])
+        r = self._mixed(out)
         self.assertEqual(r.returncode, 0, r.stderr)
         rec = json.loads((out / "finish.json").read_text(encoding="utf-8"))
-        self.assertEqual(rec["version"], "1.2.0")
+        self.assertEqual(rec["version"], RENDER_VERSION)
         self.assertEqual(rec["scheme"], "auto", "mixed 是 auto 的别名")
         self.assertEqual(rec["policy"], "hypothetical")
+        self.assertEqual(rec["finishPolicyConformance"], "pass")
+        self.assertEqual(rec["manufacturerCapability"], "unverified")
+        self.assertEqual(rec["baseFinish"], "enig")
         self.assertEqual(rec["feasibility"], "not_fabricable_jlc_standard")
-        self.assertTrue(rec["watermark"])
+        self.assertEqual(rec["previewRepresentation"], "mixed-preview")
+        self.assertEqual(rec["appearance"], "mixed")
+        self.assertEqual(rec["heightModel"], "continuous-candidate-per-finish")
         self.assertGreaterEqual(len(rec["finishesUsed"]), 2)
         self.assertIn("hasl", rec["finishesUsed"])
+        self.assertTrue(set(rec["visibleFinishesUsed"]).issubset(set(rec["finishesUsed"])))
+        self.assertEqual(rec["effectiveFinish"], None, "多种工艺时 effectiveFinish 必须为 null")
+        ann = rec["annotation"]
+        self.assertTrue(ann["required"] and ann["applied"])
+        for key in ("front", "back", "real", "zones"):
+            ent = rec["outputs"][key]
+            self.assertEqual(ent["sha256"], sha_of(out / ent["file"]), key)
+        self.assertEqual(rec["outputs"]["zonesJson"]["file"], "zones.json")
+        self.assertEqual(rec["outputs"]["zonesJson"]["bytes"], (out / "zones.json").stat().st_size)
         for name in ("preview_front.png", "preview_back.png", "preview_real.png",
                      "preview_zones.png", "preview_zones_back.png", "zones.json", "finish.json"):
             self.assertTrue((out / name).is_file(), name)
-        for key in ("front", "back", "real", "zones"):
-            ent = rec["outputs"][key]
-            import hashlib
-            actual = hashlib.sha256((out / ent["file"]).read_bytes()).hexdigest()
-            self.assertEqual(ent["sha256"], actual, key)
-        self.assertEqual(rec["outputs"]["zonesJson"]["file"], "zones.json")
+        for pe in ("preview_front.png", "preview_back.png", "preview_real.png"):
+            pf = ann["perFile"][pe]
+            self.assertTrue(pf["applied"])
+            self.assertEqual(pf["lines"], 1 if pe != "preview_real.png" else pf["lines"])
+            from PIL import Image
+            with Image.open(out / pe) as im:
+                x0, y0, x1, y1 = pf["bbox"]
+                self.assertTrue(0 <= x0 < x1 <= im.size[0] and 0 <= y0 < y1 <= im.size[1], pe)
+                # 标注区确实是深色底条（不是只写了字段）：中心行平均亮度明显低于 128
+                g = im.convert("L").crop((x0 + 2, y0 + 2, x1 - 2, y1 - 2))
+                arr = np.asarray(g, dtype=np.float32)
+                self.assertLess(float(arr.mean()), 128.0, "%s 的标注区不像有深色底条" % pe)
         zd = json.loads((out / "zones.json").read_text(encoding="utf-8"))
-        self.assertEqual(zd["schema"], "finish-zones/1")
+        self.assertEqual(zd["schema"], "finish-zones/2")
         self.assertEqual(zd["policy"], "hypothetical")
-        self.assertEqual(zd["feasibility"], "not_fabricable_jlc_standard")
         self.assertEqual(zd["finishesUsed"], rec["finishesUsed"])
+        self.assertEqual(zd["visibleFinishesUsed"], rec["visibleFinishesUsed"])
+        self.assertEqual(zd["policyVersion"], "2.2.0")
         self.assertIn("front", zd["sides"])
-        self.assertTrue(zd["sides"]["front"]["zones"])
+        front = rec["zones"]["front"]
+        tot = sum(z["areaMm2"] for z in front["zones"])
+        self.assertAlmostEqual(tot, front["totalAreaMm2"], places=2)
+        for zz in front["zones"]:
+            self.assertLessEqual(zz["visibleAreaMm2"], zz["areaMm2"])
+            if zz["roles"]:
+                self.assertAlmostEqual(sum(x["areaMm2"] for x in zz["roles"]), zz["areaMm2"], places=2,
+                                       msg="%s 的 roles 面积之和应等于工艺面积" % zz["finish"])
+            self.assertIsInstance(zz["components"], int)
         self.assertIn("zoneLegend", rec)
 
-    def test_04_jlc_standard_rejects_mixed_exit_2(self):
+    def test_09_mixed_deterministic(self):
+        a, b = self.tmp / "a", self.tmp / "b"
+        self.assertEqual(self._mixed(a).returncode, 0)
+        self.assertEqual(self._mixed(b).returncode, 0)
+        ra = json.loads((a / "finish.json").read_text(encoding="utf-8"))
+        rb = json.loads((b / "finish.json").read_text(encoding="utf-8"))
+        self.assertEqual(ra["seed"], rb["seed"])
+        for k in ("front", "back", "real", "zones", "zonesJson"):
+            self.assertEqual(ra["outputs"][k]["sha256"], rb["outputs"][k]["sha256"], k)
+
+    def test_10_jlc_standard_rejects_mixed_exit_2(self):
         out = self.tmp / "reject"
         out.mkdir()
         r = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "enig",
@@ -120,10 +272,17 @@ class ZonesPolicyTest(unittest.TestCase):
                         "--ppmm", "7", "--render-ppmm", "7", "--quiet"])
         self.assertEqual(r.returncode, 2, "jlc-standard 配混合应退 2")
         self.assertIn("jlc-standard", r.stderr)
+        self.assertIn("下单页为准", r.stderr, "提示应说明本工具不核验工厂能力")
         self.assertFalse((out / "finish.json").exists(), "拒绝时不应留下回执")
         self.assertFalse((out / "preview_front.png").exists())
+        # jlc-standard + solid + zones-file 也拒绝
+        zf = self.tmp / "z.json"
+        zf.write_text(json.dumps({"zones": [{"finish": "osp", "polygons": [rect(0, 0, 40, 30)]}]}), encoding="utf-8")
+        r2 = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "enig", "--zones-file", zf,
+                         "--finish-policy", "jlc-standard", "--ppmm", "7", "--render-ppmm", "7", "--quiet"])
+        self.assertEqual(r2.returncode, 2)
 
-    def test_05_jlc_standard_allows_solid(self):
+    def test_11_jlc_standard_allows_solid(self):
         out = self.tmp / "solid"
         out.mkdir()
         r = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "enig",
@@ -133,21 +292,24 @@ class ZonesPolicyTest(unittest.TestCase):
         rec = json.loads((out / "finish.json").read_text(encoding="utf-8"))
         self.assertEqual(rec["policy"], "jlc-standard")
         self.assertEqual(rec["feasibility"], "single_finish_preview")
+        self.assertEqual(rec["previewRepresentation"], "single-finish-preview")
+        self.assertEqual(rec["finishPolicyConformance"], "pass")
+        self.assertEqual(rec["manufacturerCapability"], "unverified")
         self.assertIsNone(rec["watermark"])
+        self.assertEqual(rec["annotation"], {"required": False, "applied": False})
         self.assertEqual(rec["finishesUsed"], ["enig"])
+        self.assertEqual(rec["visibleFinishesUsed"], ["enig"])
+        self.assertEqual(rec["effectiveFinish"], "enig")
+        self.assertEqual(rec["baseFinish"], "enig")
+        self.assertEqual(rec["appearance"], "single")
         self.assertFalse((out / "zones.json").exists())
         self.assertFalse((out / "preview_zones.png").exists())
 
-    def test_06_explicit_zones_file_overrides_all_gold(self):
-        d = json.loads(FIXTURE.read_text(encoding="utf-8"))
-        xs, ys = [], []
-        for p in d["board"]:
-            for x, y in p["ext"]:
-                xs.append(x); ys.append(y)
-        poly = [[min(xs) - 1, min(ys) - 1], [max(xs) + 1, min(ys) - 1],
-                [max(xs) + 1, max(ys) + 1], [min(xs) - 1, max(ys) + 1]]
+    def test_12_solid_with_explicit_zones_overriding_all(self):
+        """solid + zones 全改成 OSP：base=enig，effectiveFinish=osp，appearance=single，不打水印。"""
         zf = self.tmp / "zones.json"
-        zf.write_text(json.dumps({"zones": [{"finish": "osp", "name": "all-gold", "polygons": [poly]}]}), encoding="utf-8")
+        zf.write_text(json.dumps({"zones": [{"finish": "osp", "name": "all-gold",
+                                             "polygons": [rect(-1, -1, 41, 31)]}]}), encoding="utf-8")
         out = self.tmp / "explicit"
         out.mkdir()
         r = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "enig",
@@ -155,15 +317,139 @@ class ZonesPolicyTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         rec = json.loads((out / "finish.json").read_text(encoding="utf-8"))
         self.assertEqual(rec["finishesUsed"], ["osp"], "显式分区覆盖了所有开窗金属")
-        self.assertEqual(rec["zones"]["front"]["policy"], "explicit")
-        # 所有金属都改成 OSP 后画面只有一种工艺 → 仍是单工艺预览（不水印、不标不可制造）
-        self.assertEqual(rec["feasibility"], "single_finish_preview")
+        self.assertEqual(rec["visibleFinishesUsed"], ["osp"])
+        self.assertEqual(rec["baseFinish"], "enig")
+        self.assertEqual(rec["effectiveFinish"], "osp")
+        self.assertEqual(rec["appearance"], "single")
         self.assertIsNone(rec["watermark"])
+        self.assertFalse(rec["annotation"]["required"])
+        self.assertEqual(rec["feasibility"], "single_finish_preview")
+        self.assertEqual(rec["zones"]["front"]["policy"], "explicit")
         self.assertTrue((out / "preview_zones.png").is_file())
+        self.assertEqual(rec["outputs"]["zonesJson"]["file"], "zones.json")
 
-    def test_07_bad_policy_and_bad_zones_exit_2(self):
-        out = self.tmp / "bad"
+    def test_13_explicit_first_zone_wins(self):
+        """两个重叠显式分区：先出现的 HASL 优先，后出现的 OSP 只吃没被认领的金属。"""
+        zf = self.tmp / "overlap.json"
+        zf.write_text(json.dumps({"zones": [
+            {"finish": "hasl", "name": "first", "polygons": [rect(-1, -1, 41, 31)]},
+            {"finish": "osp", "name": "second", "polygons": [rect(-1, -1, 41, 31)]},
+        ]}), encoding="utf-8")
+        out = self.tmp / "firstwins"
         out.mkdir()
+        r = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "enig", "--zones-file", zf,
+                        "--ppmm", "14", "--render-ppmm", "14", "--quiet"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rec = json.loads((out / "finish.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["finishesUsed"], ["hasl"], "先出现的分区应覆盖后出现的重叠分区")
+        self.assertEqual(rec["zones"]["front"]["explicitZones"][0]["name"], "first")
+
+    def test_14_auto_plus_explicit_effective_report_and_hidden_finish(self):
+        """自动 + 显式叠加：报告按最终标签重算；第二工艺完全被丝印遮住时仍按保守口径算混合。"""
+        # 20x10 小板：整块 18x8 金，其中中部 6x8 被白油盖住 → 可见金为两侧
+        d = mini_design(rect(1, 1, 19, 9), silk_rect=rect(7, 1, 13, 9))
+        dfile = self.tmp / "mini.json"
+        dfile.write_text(json.dumps(d), encoding="utf-8")
+        # 显式把「被白油盖住的中部」分给 OSP；其余保留自动决策（宽金属 → HASL）
+        zf = self.tmp / "hidden.json"
+        zf.write_text(json.dumps({"zones": [{"finish": "osp", "name": "under-silk", "polygons": [rect(7.5, 1.5, 12.5, 8.5)]}]}), encoding="utf-8")
+        out = self.tmp / "hidden"
+        out.mkdir()
+        r = run_render(["--design", dfile, "--out-dir", out, "--finish", "enig", "--finish-scheme", "auto",
+                        "--zones-file", zf, "--ppmm", "14", "--render-ppmm", "14", "--quiet"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rec = json.loads((out / "finish.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(rec["finishesUsed"]), {"hasl", "osp"}, "分配集合包含被丝印遮住的 OSP")
+        self.assertEqual(rec["visibleFinishesUsed"], ["hasl"], "可见集合不含被遮住的 OSP")
+        self.assertEqual(rec["appearance"], "single")
+        self.assertTrue(rec["annotation"]["required"] and rec["annotation"]["applied"],
+                        "被遮住的第二工艺也按保守口径打水印")
+        self.assertEqual(rec["feasibility"], "not_fabricable_jlc_standard")
+        self.assertEqual(rec["previewRepresentation"], "mixed-preview")
+        front = rec["zones"]["front"]
+        self.assertEqual(front["policy"], finish_zones.POLICY_ID)
+        self.assertTrue(front["overridden"])
+        self.assertIn("automatic", front, "覆盖前的自动决策应原样保留在 automatic 里")
+        self.assertEqual({z["finish"] for z in front["automatic"]["zones"]}, {"hasl"})
+        osp = next(z for z in front["zones"] if z["finish"] == "osp")
+        self.assertGreater(osp["areaMm2"], 0)
+        self.assertEqual(osp["visibleAreaMm2"], 0, "被全遮住的 OSP 可见面积应为 0")
+        # 角色是「自动角色图 × 最终工艺标签」的交集：白油下的金在自动阶段是 pad，后来被显式改成 OSP，
+        # 所以 OSP 带 pad 角色（面积 = 交集面积），而不是「显式区域没有角色」。
+        self.assertTrue(osp["roles"], "OSP 覆盖的是自动阶段的 pad 区域 → 交集角色应为 pad")
+        self.assertEqual(osp["roles"][0]["role"], "pad")
+        self.assertAlmostEqual(sum(x["areaMm2"] for x in osp["roles"]), osp["areaMm2"], places=2)
+        hasl = next(z for z in front["zones"] if z["finish"] == "hasl")
+        self.assertGreater(hasl["visibleAreaMm2"], 0)
+        # 角色交集重算：有角色的工艺其 roles 面积和 == 面积
+        for zz in front["zones"]:
+            if zz["roles"]:
+                self.assertAlmostEqual(sum(x["areaMm2"] for x in zz["roles"]), zz["areaMm2"], places=2)
+
+    def test_15_mixed_then_solid_cleans_stale_derived(self):
+        out = self.tmp / "reuse"
+        self.assertEqual(self._mixed(out).returncode, 0)
+        for n in ("preview_zones.png", "preview_zones_back.png", "zones.json"):
+            self.assertTrue((out / n).is_file(), n)
+        r = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "hasl",
+                        "--ppmm", "14", "--render-ppmm", "14", "--quiet"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rec = json.loads((out / "finish.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["finishesUsed"], ["hasl"])
+        self.assertNotIn("zones", rec["outputs"])
+        for n in ("preview_zones.png", "preview_zones_back.png", "zones.json"):
+            self.assertFalse((out / n).exists(), "切回 solid 后旧派生物 %s 应被清掉" % n)
+
+    def test_16_flat_requires_trusted_provenance(self):
+        names = ("preview_front.png", "preview_back.png", "preview_real.png")
+
+        def prep(d, with_manifest=True, tamper=False):
+            d.mkdir()
+            shutil.copyfile(FIXTURE, d / "design.json")
+            for n in names:
+                shutil.copyfile(FIXTURE, d / n)  # 内容无所谓：清单里的哈希与实际文件一致即可
+            if with_manifest:
+                prev = {k: {"file": n, "sha256": sha_of(d / n)} for k, n in zip(("front", "back", "real"), names)}
+                if tamper:
+                    prev["front"]["sha256"] = "0" * 64
+                (d / "upstream_previews.json").write_text(json.dumps({
+                    "schema": "charm-upstream-previews/1", "designSha256": sha_of(d / "design.json"),
+                    "previews": prev}), encoding="utf-8")
+
+        good = self.tmp / "flat-good"
+        prep(good, True)
+        before = {n: (good / n).read_bytes() for n in names}
+        r = run_render(["--design", good / "design.json", "--out-dir", good, "--finish", "flat", "--quiet"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for n in names:
+            self.assertEqual((good / n).read_bytes(), before[n], "flat 不该改写图像字节")
+        rec = json.loads((good / "finish.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["legacySource"], "upstream-design-stage")
+        self.assertIsNone(rec["legacyWarning"])
+        self.assertEqual(rec["legacyDesignSha256"], sha_of(good / "design.json"))
+        self.assertTrue(rec["legacy"])
+
+        bad = self.tmp / "flat-tampered"
+        prep(bad, True, tamper=True)
+        r = run_render(["--design", bad / "design.json", "--out-dir", bad, "--finish", "flat", "--quiet"])
+        self.assertEqual(r.returncode, 2, "清单哈希不符（例如拟真渲染改写过后）应拒绝 flat")
+        self.assertIn("校验失败", r.stderr)
+        self.assertFalse((bad / "finish.json").exists())
+
+        nom = self.tmp / "flat-unverified"
+        prep(nom, False)
+        r = run_render(["--design", nom / "design.json", "--out-dir", nom, "--finish", "flat", "--quiet"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rec = json.loads((nom / "finish.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["legacySource"], "unverified")
+        self.assertTrue(rec["legacyWarning"])
+
+    def test_17_flat_with_mixed_exit_2_and_bad_inputs(self):
+        out = self.tmp / "flat"
+        out.mkdir()
+        r = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "flat",
+                        "--finish-scheme", "mixed", "--ppmm", "7", "--render-ppmm", "7", "--quiet"])
+        self.assertEqual(r.returncode, 2)
         r = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "enig",
                         "--finish-policy", "bogus", "--ppmm", "7", "--render-ppmm", "7", "--quiet"])
         self.assertEqual(r.returncode, 2)
@@ -173,13 +459,133 @@ class ZonesPolicyTest(unittest.TestCase):
                         "--zones-file", zf, "--ppmm", "7", "--render-ppmm", "7", "--quiet"])
         self.assertEqual(r.returncode, 2)
         self.assertIn("zones", r.stderr)
+        # 坏坐标 / 坏 coordinateSystem / 空 zones
+        for payload in ({"zones": [{"finish": "osp", "polygons": []}]},
+                        {"zones": [{"finish": "osp", "coordinateSystem": "magic", "polygons": [rect(0, 0, 1, 1)]}]},
+                        {"zones": [{"finish": "osp", "polygons": [[[0, 0], [1, "x"], [1, 1]]]}]}):
+            zf.write_text(json.dumps(payload), encoding="utf-8")
+            r = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "enig",
+                            "--zones-file", zf, "--ppmm", "7", "--render-ppmm", "7", "--quiet"])
+            self.assertEqual(r.returncode, 2, payload)
 
-    def test_08_flat_with_mixed_exit_2(self):
-        out = self.tmp / "flat"
+    def test_18_board_local_coordinate_system_and_holes(self):
+        """coordinateSystem=board-local：原点平移到板框左下角；带 holes 的多边形洞内不覆盖。"""
+        zf = self.tmp / "local.json"
+        # 全部覆盖（board-local 0..40, 0..30）
+        zf.write_text(json.dumps({"zones": [{"finish": "tin", "coordinateSystem": "board-local",
+                                             "polygons": [{"ext": rect(-1, -1, 41, 31), "holes": []}]}]}), encoding="utf-8")
+        out = self.tmp / "local"
         out.mkdir()
-        r = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "flat",
-                        "--finish-scheme", "mixed", "--ppmm", "7", "--render-ppmm", "7", "--quiet"])
-        self.assertEqual(r.returncode, 2)
+        r = run_render(["--design", FIXTURE, "--out-dir", out, "--finish", "enig", "--zones-file", zf,
+                        "--ppmm", "14", "--render-ppmm", "14", "--quiet"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rec = json.loads((out / "finish.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["finishesUsed"], ["tin"])
+        self.assertEqual(rec["zones"]["front"]["explicitZones"][0]["coordinateSystem"], "board-local")
+
+    def test_19_watermark_failure_never_publishes_unmarked(self):
+        """字体不可用且 ASCII 也失败：混合渲染退 2、不写任何图、不提交回执、不残留临时文件。"""
+        out = self.tmp / "nofont"
+        out.mkdir()
+        ns = argparse.Namespace(design=str(FIXTURE), out_dir=str(out), finish="enig", finish_scheme="mixed",
+                                finish_policy="hypothetical", zones_file=None, mask_color=None, seed=None,
+                                ppmm=14.0, render_ppmm=14.0, quiet=True)
+        old = finish_render._FONT_OVERRIDE
+        finish_render._FONT_OVERRIDE = (False, None)
+        try:
+            rc = finish_render.run_render(ns)
+        finally:
+            finish_render._FONT_OVERRIDE = old
+        self.assertEqual(rc, 2)
+        self.assertEqual(list(out.iterdir()), [], "失败时不应发布任何产物或临时文件")
+
+    def test_20_watermark_ascii_fallback_and_bbox(self):
+        from PIL import Image
+        img = Image.new("RGB", (616, 476), (200, 200, 200))
+        out, meta = finish_render._add_watermark(img)
+        self.assertTrue(meta["applied"])
+        self.assertEqual(meta["required"], True)
+        self.assertEqual(meta["language"], "zh-CN")
+        self.assertIn("MIXED-FINISH PREVIEW", meta["text"])
+        x0, y0, x1, y1 = meta["bbox"]
+        self.assertTrue(0 <= x0 < x1 <= 616 and 0 <= y0 < y1 <= 476)
+        self.assertNotEqual(out.tobytes(), img.tobytes(), "水印应真的改了像素")
+        # 小图（如 preview_real 211x281）自动折行
+        small = Image.new("RGB", (151, 117), (247, 246, 242))
+        out_s, meta_s = finish_render._add_watermark(small)
+        self.assertTrue(meta_s["applied"])
+        self.assertGreaterEqual(meta_s["lines"], 1)
+        # 中文不可用 → ASCII 文案 + language=en
+        real_load = finish_render._load_font
+        def fake_load(size, cjk=True, paths=None):
+            if cjk:
+                return None, False
+            return real_load(size, False, paths)
+        with mock.patch.object(finish_render, "_load_font", side_effect=fake_load):
+            out_a, meta_a = finish_render._add_watermark(img)
+        self.assertEqual(meta_a["language"], "en")
+        self.assertIn("NOT FABRICABLE ON JLC STANDARD", meta_a["text"])
+        self.assertNotEqual(out_a.tobytes(), img.tobytes())
+
+    def test_21_material_boundary_has_no_geometric_groove(self):
+        """连续金属被显式分区切成 ENIG|HASL：材质标签不得制造几何沟槽（逐工艺连续候选表面）。
+
+        做法：把 _metal_height 换成「每种工艺一个常数高度」（ENIG=0，HASL=0.25mm），
+        在 20x10mm 的连续金属条上左半 ENIG、右半 HASL 调 render_side。
+        每侧候选表面都是常数 → 法线应处处 (0,0,1)；若实现仍按材质标签各自求 EDT 再拼接求导，
+        内部边界会出现 0.25mm 的阶跃 → 法线倾斜。用 _shade_metal 的包装捕获 nz。
+        """
+        from PIL import Image as _Image  # noqa: F401  (确认 Pillow 可用)
+        d = mini_design(rect(1, 1, 19, 9), silk_rect=None)
+        S = 10.0
+        W, H = 240, 140
+        def tp(x, y):
+            return ((x - 0.0 + 2.0) * S, (10.0 - y + 2.0) * S)
+        zones = [{"finish": "hasl", "name": "right-half", "coordinateSystem": "design",
+                  "polygons": [rect(10.0, 0.0, 20.0, 10.0)]}]
+        seen = []
+        zmap = {}
+
+        def fake_height(finish_id, d_mm, S_, noise):
+            return np.full(d_mm.shape, 0.25 if finish_id == "hasl" else 0.0, dtype=np.float32)
+
+        real_shade = finish_render._shade_metal
+        def spy_shade(nx, ny, nz, fin, ao):
+            seen.append((fin["id"], nz.reshape(-1).copy(), np.abs(nx).reshape(-1).copy(), np.abs(ny).reshape(-1).copy()))
+            return real_shade(nx, ny, nz, fin, ao)
+
+        with mock.patch.object(finish_render, "_metal_height", side_effect=fake_height), \
+             mock.patch.object(finish_render, "_shade_metal", side_effect=spy_shade):
+            out = finish_render.render_side(d, "front", W, H, S, tp, "enig", "#2c4e8a",
+                                            np.random.default_rng(1), scheme="solid", zones=zones, report={},
+                                            zone_maps=zmap)
+        labels = zmap["front"]
+        # 只看远离真实金属外缘的内部区域（金块 px：列 30..210，行 30..110；取 cols 50..190, rows 50..90）
+        interior = np.zeros((H, W), bool)
+        interior[50:90, 50:190] = True
+        self.assertTrue(bool((labels[interior] >= 0).all()), "内部区域应全在金属内")
+        self.assertEqual({x[0] for x in seen}, {"enig", "hasl"}, "两种工艺都应被着色")
+        for fid, nzflat, nxflat, nyflat in seen:
+            fi = finish_render.METAL_IDS.index(fid)
+            full_nz = np.full((H, W), np.nan, np.float32)
+            full_nx = np.full((H, W), np.nan, np.float32)
+            full_ny = np.full((H, W), np.nan, np.float32)
+            full_nz[labels == fi] = nzflat
+            full_nx[labels == fi] = nxflat
+            full_ny[labels == fi] = nyflat
+            nzmin = float(np.nanmin(full_nz[interior]))
+            nxmax = float(np.nanmax(full_nx[interior]))
+            nymax = float(np.nanmax(full_ny[interior]))
+            self.assertGreater(nzmin, 0.999, "工艺 %s 的法线在内部材质边界被阶跃污染：nz_min=%.4f" % (fid, nzmin))
+            self.assertLess(nxmax, 0.01, "工艺 %s 出现非零 x 法线 %.4f" % (fid, nxmax))
+            self.assertLess(nymax, 0.01, "工艺 %s 出现非零 y 法线 %.4f" % (fid, nymax))
+        self.assertEqual(out.shape, (H, W, 3))
+        self.assertTrue(np.isfinite(out).all())
+        # 对照：把两种常数高度直接拼成一张高度图再求导（旧做法）会在边界产生明显坡度
+        concat = np.zeros((H, W), np.float32)
+        concat[:, 120:] = 0.25
+        gx = np.gradient(finish_render._gauss(concat, 0.6), axis=1)
+        self.assertGreater(float(np.abs(gx).max()), 1e-5, "对照应显示拼接求导的阶跃坡度")
 
 
 if __name__ == "__main__":

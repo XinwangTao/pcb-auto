@@ -680,7 +680,7 @@ const TABS = ['auto', 'left', 'right', 'none']
 const FINISHES = ['enig', 'hasl', 'osp', 'silver', 'tin', 'flat']
 /** 混合表面处理的分配方式：solid = 整板单一工艺（默认，与 v1.1 前行为相同）；auto = 按几何自动分区。 */
 const FINISH_SCHEMES = ['solid', 'auto', 'mixed']
-/** 表面处理策略：hypothetical（默认，允许混合示意；图带水印）；jlc-standard（整板只允许一种工艺）。 */
+/** 表面处理策略：hypothetical（默认，允许混合示意；图带水印）；jlc-standard（本项目的单一表面处理约束；过策略 ≠ 工厂确认可下单）。 */
 const FINISH_POLICIES = ['hypothetical', 'jlc-standard']
 /** 本仓库自己的拟真渲染器（MIT；不属于上游 GPL 技能目录，不修改 vendor）。 */
 const RENDER_SCRIPT = join(REPO, 'core', 'render', 'finish_render.py')
@@ -871,9 +871,16 @@ function parseCharmArgs(args, root) {
   if (finishPolicy === 'jlc-standard' && (finishScheme !== 'solid' || zonesFile)) {
     return {
       error: invocationError('BAD_ARGS',
-        '嘉立创标准打样整板只接一种表面处理（官方：金手指只在选 ENIG 时镀金，选 HASL 则为锡；客服答复不支持局部喷锡+镀金）。'
-        + '--finish-policy jlc-standard 不能配 mixed/auto/zones-file；要可下单请用 --finish-scheme solid --finish <enig|hasl|osp|silver|tin>',
+        '本项目 jlc-standard 表面处理约束（依据嘉立创标准打样的公开说明：官方帮助写明金手指只在选 ENIG 时镀金、选 HASL 则为锡；官方问答回复不支持局部喷锡保护后再镀金）'
+        + '要求整板只分配一种表面处理：--finish-policy jlc-standard 不能配 mixed/auto/--zones-file。'
+        + '这是本项目的策略检查，工厂是否开放你选的工艺/层数档位以下单页为准；本工具不核验工厂能力。',
         { arg: 'finish-policy', value: finishPolicy, 'finish-scheme': finishScheme }),
+    }
+  }
+  if (finish === 'flat' && zonesFile) {
+    return {
+      error: invocationError('BAD_ARGS', '--finish flat 不能配 --zones-file（旧平涂不重绘，不能分区）',
+        { arg: 'zones-file', value: raw['zones-file'], finish }),
     }
   }
   // 仅渲染用的阻焊色覆盖（不改 Gerber）；缺省跟随 --mask / design.json 的 mask_hex。
@@ -1350,6 +1357,23 @@ function collectOutputs(outDir) {
     const f = join(outDir, name)
     return isFile(f) ? f : null
   }
+  // 渲染派生产物（分区图 / zones.json）以本轮提交的 finish.json.outputs 为准：
+  // 目录里残留的旧文件不算本次产物；哈希对不上也不收。
+  let fin = null
+  try { fin = JSON.parse(readFileSync(join(outDir, 'finish.json'), 'utf8')) } catch { fin = null }
+  const derived = (name, key) => {
+    const f = p(name)
+    if (!f || !fin || !fin.outputs || !fin.outputs[key]) return null
+    const ent = fin.outputs[key]
+    if (ent.file && ent.file !== name) return null
+    if (ent.sha256) {
+      try {
+        const actual = createHash('sha256').update(readFileSync(f)).digest('hex')
+        if (actual !== String(ent.sha256).toLowerCase()) return null
+      } catch { return null }
+    }
+    return f
+  }
   return {
     // 预清洗产物：关掉 preprocess 时它不存在 ⇒ null（不是空串，见上面的注释）。
     preprocessedImage: p('preprocessed.png'),
@@ -1357,9 +1381,10 @@ function collectOutputs(outDir) {
     previewFront: p('preview_front.png'),
     previewBack: p('preview_back.png'),
     previewReal: p('preview_real.png'),
-    previewZones: p('preview_zones.png'),
+    previewZones: derived('preview_zones.png', 'zones'),
     finish: p('finish.json'),
-    zonesJson: p('zones.json'),
+    zonesJson: derived('zones.json', 'zonesJson'),
+    upstreamPreviews: p('upstream_previews.json'),
     report: p('report.txt'),
     edaPayload: p('eda_payload.json'),
     gerberZip: p('Gerber.zip'),
@@ -1654,6 +1679,29 @@ export async function charmOp(args = {}, opt = {}) {
     }
     // 读数只在前一步成功、产物已验之后才取：失败路径的理由在 stderr，不在这些旁注里。
     if (name === 'preprocess') preprocessReading = parsePreprocessReadout(r.out)
+    if (name === 'design') {
+      /*
+       * 上游平涂三图此刻刚由 design 阶段写出，还没有被 render 的拟真渲染覆盖。
+       * 记下「当时的 design.json + 三张平涂图」的 sha256（upstream_previews.json），
+       * 之后 `--finish flat` 只认清单里哈希一致的三张图，免得把上一轮拟真渲染的图当平涂保留下单。
+       * 写失败不致命（flat 会退化成 legacySource=unverified + 警告），但这里能写就写。
+       */
+      try {
+        const shaOf = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
+        const previews = {}
+        for (const [key, fn] of [['front', 'preview_front.png'], ['back', 'preview_back.png'], ['real', 'preview_real.png']]) {
+          const fp = join(conf.outDir, fn)
+          if (!isFile(fp)) throw new Error(`design 阶段缺 ${fn}`)
+          previews[key] = { file: fn, sha256: shaOf(fp) }
+        }
+        writeFileSync(join(conf.outDir, 'upstream_previews.json'), JSON.stringify({
+          schema: 'charm-upstream-previews/1',
+          designSha256: shaOf(join(conf.outDir, 'design.json')),
+          previews,
+          writtenAt: new Date().toISOString(),
+        }, null, 2) + '\n')
+      } catch { /* flat 会报 legacySource=unverified；不阻断主流程 */ }
+    }
   }
 
   // 产物适配

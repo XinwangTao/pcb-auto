@@ -1,41 +1,46 @@
-# 嘉立创（JLCPCB）能否在同一块板上混用多种表面处理？
+# 嘉立创（JLCPCB）能否在同一块板上混用多种表面处理？——查证记录
 
-> 查证日期：2026-12-18（Asia/Shanghai）。来源全部为嘉立创 / JLCPCB 官方页面或官方账号回复；检索页与第三方厂商文章只作旁证。
-> 结论先写：**嘉立创标准打样（含免费档）一块板只能选一种表面处理，整板统一施工；不支持「这块沉金、那块喷锡、另一块 OSP」的分区混做。** 阻焊油墨同样是整板一个颜色。所谓「局部不同」只有一种合法形态：开窗处露出整板统一选的金属，未开窗处被阻焊覆盖——这不是混工艺，而是同一工艺 + 图形开窗。
+> 查证日期：2026-12-18（Asia/Shanghai）。证据来自嘉立创 / JLCPCB 官方页面；**本次查证只读到网页文字，没有保存截图**，页面以后可能改版。
+> 重要边界：本文只回答「嘉立创标准打样下，表面处理是不是整板选一种」这一件事。**它不核验**：某个工艺在你的层数 / 厚度 / 颜色 / 加急档位是否开放、价格多少、是否可下单。本仓库的 `fabcheck` 也只做 Gerber/DFM 检查，不核验工厂能力；三者不要混为一谈。
 
-## 1. 官方证据
+## 1. 结论（限本文证据范围）
 
-| # | 来源（官方） | 关键原文 | 说明 |
+- **嘉立创标准打样的表面处理是在整单上选一种，整板统一施工。** 我们没有找到任何嘉立创官方页面/官方回复说可以在同一块板上按区域分配 ENIG / HASL / OSP。官方帮助与官方问答给出的行为与「整板单一工艺」一致。
+- 具体到用户设想的「金手指镀金、其余喷锡 / OSP」：官方帮助写明金手指只有选 ENIG 才是金，选 HASL 会被锡覆盖；官方问答里工作人员直接回复做不了「先喷锡、金手指保护后再镀金」。生产侧的说法是「N 款合拼作业」，外露铜要么喷锡、要么沉金。
+- 因此，在本仓库里：**整板单一 finish 是「符合本项目所依据的标准打样约束」的预览形态；混合 finish 只能当示意**。`--finish-policy jlc-standard` 这个开关检查的是「本项目的单一表面处理约束」，不是「工厂已确认这个工艺可下单」。
+
+## 2. 官方来源与原文
+
+| # | 来源 | 原文 / 要点 | 证据强度 |
 |---|---|---|---|
-| E1 | [嘉立创 PCB、FPC 及 SMT 工艺加工能力总览](https://www.jlc.com/portal/vtechnology.html) | 表面处理列为整板工艺参数：有铅喷锡 / 无铅喷锡 / 沉金 / OSP（另有沉银、沉锡等按工厂/层数开放） | 能力表按「整板订单」给工艺范围；下单页表面处理是**单选**（选一个 finish） |
-| E2 | [JLCPCB Gold Fingers（官方帮助，更新于 2026-11-10）](https://jlcpcb.com/help/article/jlcpcb-gold-fingers) | “Basically, only when ENIG is chosen, the fingers for your PCB will be with gold, if you choose HASL surface treatment, then it will be covered with tin.” | 金手指是不是金，取决于**整板**选的表面处理：选 ENIG 才镀金，选 HASL 就整板（含金手指）覆锡。不存在「金手指单独镀金、其余喷锡」的下单选项 |
-| E3 | [嘉立创官方问答：金手指的板子，除了金手指镀金，其他焊盘可以选择不镀金吗？](https://m.jlc.com/portal/q1i31312.html)（2021-09-07） | 用户设想「先喷锡，金手指高温红胶带保护，喷完锡，金手指做镀金处理」；**官方工作人员回复：「嘉立创满足不了以上您说的工艺」**。另一条官方回复：「嘉立创工艺满足不了裸铜工艺，采用的是 N 款合拼作业加工，表面不上阻焊油，外露出来的铜皮，导线或焊盘要么喷锡，要么沉金。对了，目前不做镀金工艺，做沉金工艺。」 | 直接否定「局部喷锡 + 金手指镀金」；并说明生产是**多款合拼作业**：同一拼版上的板子共享同一道表面处理，所以外露铜要么整板喷锡、要么整板沉金。这是「整板单一工艺」的工艺根因 |
-| E4 | [嘉立创公告：PCB 免费打样规则调整，OSP 全面替换有铅/无铅喷锡](https://www.jlc.com/portal/q33i62511.html)（2026-08-07） | 免费打样统一改为 OSP；6 层及以上主推 OSP，沉金为加价项 | 免费档的工艺是**整档整板**统一；想换工艺只能整单改选（如改沉金），不能局部改 |
+| E1 | [JLCPCB Help · Gold Fingers](https://jlcpcb.com/help/article/jlcpcb-gold-fingers)（帮助页，更新于 2026-11-10） | “Basically, only when ENIG is chosen, the fingers for your PCB will be with gold, if you choose HASL surface treatment, then it will be covered with tin.”（英文为页面正文摘录） | **直接原文**：金手指是否为金取决于整板选的表面处理；没有「金手指单独镀金、其余覆锡」的选项 |
+| E2 | [嘉立创官方问答 · 金手指的板子，除了金手指镀金，其他焊盘可以选择不镀金吗？](https://m.jlc.com/portal/q1i31312.html)（2021-09-07） | 用户设想「先喷锡，金手指高温红胶带保护，喷完锡，金手指做镀金处理」；工作人员回复：**「嘉立创满足不了以上您说的工艺」**。同页官方回复另称：嘉立创采用「N 款合拼作业」，不上阻焊油时外露的铜皮/导线/焊盘「要么喷锡，要么沉金」；「目前不做镀金工艺，做沉金工艺」。 | **直接原文（2021 年口径）**：否定局部喷锡 + 金手指镀金，并给出合拼作业的原因。时效性需注意 |
+| E3 | [嘉立创公告 · PCB 免费打样规则调整（q33i62511）](https://www.jlc.com/portal/q33i62511.html)（2026-08-07） | 页面为活动规则公告；标题与要点涉及「免费打样 OSP 全面替换有铅/无铅喷锡」。 | **要点转述**（非逐字）：说明免费档的表面处理是整档统一切换；具体条款以页面为准 |
+| E4 | [嘉立创公告 · 6 层板 OSP 上线（q7i61353）](https://www.jlc.com/portal/q7i61353.html)（2026-05-29） | 要点：6 层板开放 OSP；更高层数的喷锡支持范围以公告为准。 | **要点转述**（非逐字） |
+| E5 | [嘉立创 · 工艺流程 / 工艺能力总览](https://www.jlc.com/portal/vtechnology.html) | 页面按流程介绍工艺能力；本次读取未发现「同一块板分区域选不同表面处理」的选项或说明。 | **辅助**：动态页面，仅用于「未见支持」的反证检索，不作为逐字依据 |
 
-> 说明：E1 / E4 是整页公告，页面导航较长，本文只引用与表面处理相关的部分；E2 的英文原文为官方帮助页正文；E3 的官方回复来自嘉立创官网问答页的「精选留言」中带「官方工作人员」标识的回复。检索页、第三方厂商博客（如 fastturnpcbs 的选择性表面处理介绍）**不属于**嘉立创官方口径，仅用于说明「行业里确有选择性混做这种工艺，但不是嘉立创标准打样的能力」。
+旁证（不是嘉立创官方口径，只说明「选择性表面处理」在其他厂商/工艺里确实存在）：如 fastturnpcbs 等第三方博客介绍 selective / mixed surface finish（局部沉金 + 其余留白/喷锡）。这**不改变**嘉立创标准打样下整单一种工艺的结论，也说明如果你真要成品「金线 + 银线」，可能要走其他厂商或特殊工艺咨询，而不是在嘉立创标准打样下单页里选。
 
-## 2. 逐项回答「能不能混」
+## 3. 逐项核对
 
-| 组合（同一块板上） | 嘉立创标准打样 | 依据 |
+| 同一块板上的组合 | 依据嘉立创官方页面 / 回复 | 依据 |
 |---|---|---|
-| 部分区域沉金 ENIG + 部分区域喷锡 HASL | **不能** | E2：选 HASL 时连金手指都覆锡；E3：官方明说局部保护再镀金做不了 |
-| 沉金 + OSP（分区） | **不能** | E1：表面处理是整板单选；E3：外露铜要么喷锡要么沉金，整板统一 |
-| 喷锡 + OSP（分区） | **不能** | 同上；E4：免费档整档切到 OSP |
-| 金手指镀硬金 + 其余沉金 | **标准打样不能**（官方问答明确目前不做镀金/镀硬金工艺，做沉金；金手指在 ENIG 下也是沉金） | E3、E2 |
-| 同一工艺内开窗/不开窗（阻焊覆盖 vs 金属露出） | **能** | 这是图形，不是换工艺：整板仍是同一种表面处理 |
-| 同一块板不同阻焊颜色 | **不能**（整板一个阻焊色；多色丝印/多色阻焊属于定制工艺） | E1 能力表为整板参数；本仓库 charm 的 `--mask` 也是整板一个色 |
-| 沉金 + 金手指斜边（enabled ENIG + gold fingers） | **能**（同一 ENIG 工艺内的附加结构） | E2：金手指镀金仅在 ENIG 时成立 |
+| 部分 ENIG + 部分 HASL | 官方无此选项；金手指随整板工艺走；官方回复做不了局部保护后单独镀金 | E1、E2 |
+| ENIG + OSP 分区 / HASL + OSP 分区 | 未见任何官方支持说明；表面处理按整单选一种；外露铜要么喷锡要么沉金 | E1、E2、E3（要点） |
+| 金手指镀硬金 + 其余沉金 | 2021 年官方回复称目前不做镀金、做沉金；金手指在 ENIG 下也是沉金 | E2（时效性注意） |
+| 整板一种表面处理 + 图形开窗（有的地方露金属、有的地方被阻焊盖住） | **这是图形，不是混工艺**：整板仍是同一种表面处理 | E1 的行为与该模型一致 |
+| 同一块板两种阻焊颜色 / 两种丝印颜色 | 不在本次查证范围；标准打样下单页按整板一个阻焊色，本仓库 `--mask` 也是整板一色 | 未作为证据引用，仅说明本仓库行为 |
 
-## 3. 对 pcb-auto 渲染的含义
+## 4. 对 pcb-auto 的含义（不要把「策略通过」读成「可下单」）
 
-1. **真实可下单的 charm 只有「整板单一 finish」**：`--finish-scheme solid --finish enig|hasl|osp|silver|tin`。`finish_render.py v1.2.0` 把这条写进 `--finish-policy jlc-standard`：配 `mixed` / `auto` / `--zones-file` 直接退 2（`BAD_ARGS`），不会生成一张看起来可下单的假图。
-2. **混合工艺只作为「假如能混」的示意**：`--finish-scheme mixed`（`auto` 的别名）按 `core/render/finish_zones.py` 的通用策略给开窗金属分区上不同工艺。它默认走 `--finish-policy hypothetical`：三张拟真预览右下角打水印 `MIXED-FINISH PREVIEW · 混合工艺示意 · 非嘉立创标准工艺`，`finish.json` 写 `feasibility: "not_fabricable_jlc_standard"`，并多写 `zones.json` / `preview_zones.png` 说明每个区域用了什么。
-3. **想要「局部金属色不同」的合法近似**：只有同一种 finish + 图形开窗。例如整板 ENIG，只在想要金线的地方开窗；其余区域要么被阻焊盖住（不露出金属），要么也是同一层金。想要「金线 + 银白线」的真实成品，只能做两块板或用丝印白油近似（丝印是白色油墨，不是金属，但视觉上可接近银白）。
-4. **改工艺是整单的事**：同一个 `design.json` 不改任何几何，只换 `--finish` 就得到整板另一种表面处理的预览；五选一（enig / hasl / osp / silver / tin），其中嘉立创标准打样常规开放的是喷锡 / 沉金 / OSP（E1、E4），沉银 / 沉锡渲染器支持但下单前需确认工厂是否开放（本仓库 `fabcheck` 只判 DFM，不代表该工艺可下单）。
+1. `--finish-scheme solid --finish enig|hasl|osp|silver|tin`：整板单一表面处理的拟真预览。`--finish-policy jlc-standard` 是**本项目的单一表面处理约束检查**：它只接受 solid 且不带 `--zones-file`；混合 / 显式分区直接退 2 / `BAD_ARGS`。回执写 `finishPolicyConformance: "pass"`、`manufacturerCapability: "unverified"`——**工厂是否开放该工艺、该层数档位，请以下单页为准**；`fabcheck` 退 0 也只代表 Gerber/DFM 通过。
+2. `--finish-scheme mixed`（`auto` 的别名）或 `--finish-scheme solid --zones-file ...`：只要最终**分配**给金属的工艺集合多于一种，就是「混合示意」：三张拟真预览加说明条（中文字体可用时中文，否则 ASCII 文案，回执 `annotation` 记录实际文字/语言/位置），`finish.json` 写 `feasibility: "not_fabricable_jlc_standard"`、`previewRepresentation: "mixed-preview"`，并输出 `preview_zones.png` / `zones.json` 说明每个区域用了什么。
+3. 想要「金线 + 银白线」的观感而不做混合：整板 ENIG 时，银白可以用丝印白油近似（白油是油墨不是金属）；或者整板 HASL，金手指/金线用亮金色丝印近似——两者都不是金属镀层。**本仓库没有证据表明可以在嘉立创标准打样的一块板上同时得到两种金属表面处理。**
+4. 本仓库的渲染器支持五种工艺 + flat 用于对比观感；`silver` / `tin` 是否在嘉立创某档位开放，本次**没有查证**，不要根据 `--list-finishes` 的存在推断可下单。
 
-## 4. 复现 / 复核入口
+## 5. 复现 / 复核入口
 
-- `python core/render/finish_render.py --list-finishes` → 看到 `schemes: ["solid","auto","mixed"]` 与 `policies: ["hypothetical","jlc-standard"]`。
-- `python core/render/finish_render.py --design D.json --out-dir OUT --finish enig --finish-scheme mixed --finish-policy jlc-standard` → 期望退 2 并打印原因。
-- `node cli/pcb.mjs charm img.png --out OUT --finish-scheme mixed --finish-policy jlc-standard` → 期望 `BAD_ARGS`（exit 2）。
-- 官方链接若后续改版失效，以 E2 / E3 的原文与日期为准；本次查证未保存截图（页面为动态渲染，文字已逐条摘录在上表）。
+- `python core/render/finish_render.py --list-finishes` → `schemes: ["solid","auto","mixed"]`、`policies: ["hypothetical","jlc-standard"]`、`zonePolicy`、`zonePolicyVersion`。
+- `python core/render/finish_render.py --design D.json --out-dir OUT --finish enig --finish-scheme mixed --finish-policy jlc-standard` → 期望退 2；stderr 说明这是本项目的约束、工厂能力以下单页为准。
+- `node cli/pcb.mjs charm img.png --out OUT --finish-scheme mixed --finish-policy jlc-standard --dry-run` → 期望 `BAD_ARGS`（exit 2）。
+- 回执字段见 [docs/finish-rendering.md §11](../finish-rendering.md)。

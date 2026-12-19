@@ -2224,18 +2224,19 @@ export const OPS = {
       },
       'finish-scheme': {
         type: 'string',
-        description: '表面处理的分配方式：solid（默认，整板开窗金属用同一种工艺）| auto / mixed（同一块板上按几何自动混用：'
-          + '主轮廓与贴白油细线→沉金，挂环/大焊盘/贴深色阻焊的线→喷锡，贴浅色阻焊的线→OSP；可用 --zones-file 显式覆盖）。'
-          + '注意：这是预览与分区设计，嘉立创标准打样一块板只接一种表面处理，所以 mixed/auto 的预览会打水印、回执标 feasibility=not_fabricable_jlc_standard',
+        description: '表面处理的分配方式：solid（默认，基准/整板单一工艺，可被 --zones-file 覆盖）| auto / mixed（同一块板上按几何自动混用：'
+          + '宽金属区域/挂环/贴深色阻焊的线→喷锡，主轮廓与贴白油细线→沉金，贴浅色阻焊的线→OSP；可用 --zones-file 显式覆盖）。'
+          + '注意：这是观感示意，不是可下单能力——嘉立创标准打样按整单选一种表面处理，所以只要最终分配了多种金属工艺，预览就会打说明条、回执标 feasibility=not_fabricable_jlc_standard',
       },
       'finish-policy': {
         type: 'string',
-        description: '表面处理策略：hypothetical（默认；允许 mixed/auto 混合示意，图带水印）| jlc-standard'
-          + '（整板只接一种表面处理；配 mixed/auto/zones-file 直接 BAD_ARGS）。嘉立创官方：金手指只在选 ENIG 时镀金，选 HASL 则为锡',
+        description: '表面处理策略：hypothetical（默认；允许 mixed/auto 混合示意，图带说明条）| jlc-standard'
+          + '（本项目的单一表面处理约束：只接受 solid 且无 zones-file，否则 BAD_ARGS；过策略 ≠ 工厂确认该工艺可下单，manufacturerCapability 恒为 unverified）。依据：官方帮助写明金手指只在选 ENIG 时镀金、选 HASL 则为锡',
       },
       'zones-file': {
         type: 'string',
-        description: '显式分区 JSON：{zones:[{finish:"hasl", name:"...", polygons:[[[x,y],...]]}]}（坐标 mm，原点=design.json 的左下角）；'
+        description: '显式分区 JSON：{zones:[{finish:"hasl", name:"...", coordinateSystem?:"design"|"board-local", polygons:[[[x,y],...]]}]}；'
+          + '坐标 mm、x 向右 y 向上，默认 design.json 原始坐标系（不平移到板框左下角；board-local 才以板框左下角为原点）；polygons 元素可为 [[x,y],...] 或 {ext,holes}；'
           + '先出现的优先，只作用于开窗金属层；可与 --finish-scheme auto/mixed 叠加',
       },
       'mask-color': {
