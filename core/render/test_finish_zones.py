@@ -31,7 +31,7 @@ sys.path.insert(0, str(HERE))
 import finish_zones  # noqa: E402
 import finish_render  # noqa: E402
 
-RENDER_VERSION = "1.5.0"
+RENDER_VERSION = "1.6.0"
 
 
 def run_render(args, timeout=240):
@@ -270,6 +270,9 @@ class ZonesPolicyTest(unittest.TestCase):
                                        msg="%s 的 roles 面积之和应等于工艺面积" % zz["finish"])
             self.assertIsInstance(zz["components"], int)
         self.assertIn("zoneLegend", rec)
+        self.assertIn("componentStats", front, "没有显式覆盖时逐块诊断在顶层")
+        self.assertGreaterEqual(len(front["componentStats"]), 1)
+        self.assertNotIn("automatic", front)
 
     def test_09_mixed_deterministic(self):
         a, b = self.tmp / "a", self.tmp / "b"
@@ -342,6 +345,7 @@ class ZonesPolicyTest(unittest.TestCase):
         self.assertFalse(rec["annotation"]["required"])
         self.assertEqual(rec["feasibility"], "single_finish_preview")
         self.assertEqual(rec["zones"]["front"]["policy"], "explicit")
+        self.assertEqual(rec["zones"]["front"]["policyVersion"], RENDER_VERSION, "纯显式报告的 policyVersion 应等于渲染器版本（v1.6 起为 1.6.0，不再写死 1.3.0）")
         self.assertTrue((out / "preview_zones.png").is_file())
         self.assertEqual(rec["outputs"]["zonesJson"]["file"], "zones.json")
 
@@ -387,6 +391,10 @@ class ZonesPolicyTest(unittest.TestCase):
         self.assertEqual(front["policy"], finish_zones.POLICY_ID)
         self.assertTrue(front["overridden"])
         self.assertIn("automatic", front, "覆盖前的自动决策应原样保留在 automatic 里")
+        # componentStats 是自动阶段的逐块诊断：有覆盖时不在顶层（避免冒充最终归属），只在 automatic 里
+        self.assertNotIn("componentStats", front, "有显式覆盖时顶层不应再有 componentStats")
+        self.assertTrue(front["automatic"].get("componentStats"), "automatic 里应保留覆盖前的逐块诊断")
+        self.assertGreaterEqual(len(front["automatic"]["componentStats"]), 1)
         self.assertEqual({z["finish"] for z in front["automatic"]["zones"]}, {"hasl"})
         osp = next(z for z in front["zones"] if z["finish"] == "osp")
         self.assertGreater(osp["areaMm2"], 0)
@@ -901,8 +909,9 @@ class ZonesPolicyTest(unittest.TestCase):
         self.assertEqual((oe / "finish.json").read_bytes(), b"oldF")
         self.assertEqual(sorted(x.name for x in oe.iterdir()), ["a.png", "b.png", "finish.json"])
 
-    def test_28_single_candidate_reuses_fields_and_equals_solid(self):
-        """F==1（solid + zones 全覆成同一种工艺）与无 zones 的 solid 用同一 rng 种子：高度场/法线/着色应完全一致。"""
+    def test_28_single_candidate_matches_solid(self):
+        """F==1（solid + zones 全覆成同一种工艺）与无 zones 的 solid 用同一 rng 种子：输出在 atol=1e-6 内数值等价。
+        注意：这只证明数值等价，不证明「_fields 只算了一次」（重复计算同样会过）；复用优化本身是代码审查项。"""
         d = mini_design(rect(1, 1, 19, 9))
         S = 10.0
         W, H = 240, 140

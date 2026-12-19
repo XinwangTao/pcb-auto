@@ -19,7 +19,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -231,7 +231,7 @@ test('mixed 渲染：水印/回执口径/zones.json schema 2/派生物清理', (
     '--ppmm', '14', '--render-ppmm', '14', '--quiet'])
   assert.equal(r.status, 0, `exit ${r.status}; stderr=${tail(r.stderr)}`)
   const rec = JSON.parse(readFileSync(join(out, 'finish.json'), 'utf8'))
-  assert.equal(rec.version, '1.5.0')
+  assert.equal(rec.version, '1.6.0')
   assert.equal(rec.scheme, 'auto')
   assert.equal(rec.policy, 'hypothetical')
   assert.equal(rec.feasibility, 'not_fabricable_jlc_standard')
@@ -295,7 +295,7 @@ test('charm --dry-run --finish-scheme mixed 的计划把 scheme/policy 传给渲
 })
 
 // ── v1.5.0：charm.collectOutputs 三态校验 + runId；design 前隔离旧平涂三图 ──
-import { collectOutputs, readFinishReceipt, isolateUpstreamPreviews, recordUpstreamManifest, restoreUpstreamPreviews } from '../core/charm.mjs'
+import { collectOutputs, readFinishReceipt, isolateUpstreamPreviews, recordUpstreamManifest, restoreUpstreamPreviews, describeRestore } from '../core/charm.mjs'
 
 function collectFixture(out) {
   rmSync(out, { recursive: true, force: true })
@@ -319,7 +319,7 @@ function collectFixture(out) {
     zonesJson: { file: 'zones.json', sha256: hZjson },
   })
   const writeRec = (outputs, extra = {}) => writeFileSync(join(out, 'finish.json'), JSON.stringify({
-    inputSha256: designSha, version: '1.5.0', outputs, runId: 'run-token-123', ...extra,
+    inputSha256: designSha, version: '1.6.0', outputs, runId: 'run-token-123', ...extra,
   }))
   return { out, designSha, hFront, hBack, hReal, hZones, hZonesBack, hZjson, baseOutputs, writeRec }
 }
@@ -467,4 +467,85 @@ test('上游平涂来源：design 前隔离旧三图；只重写 front 的 desig
   const dm3 = recordUpstreamManifest(out3, null, Date.now())
   assert.equal(dm3.ok, false, 'mtime 早于阶段开始 → 拒绝')
   assert.match(dm3.warning, /修改时间早于/)
+})
+
+test('Round 4 负例：finish.json 为目录 → invalid；expectedRunId 优先于 allowWithoutReceipt', () => {
+  const out = join(TMP, 'collect-r2r3')
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  writeFileSync(join(out, 'design.json'), readFileSync(FIXTURE))
+  for (const n of ['preview_front.png', 'preview_back.png', 'preview_real.png']) writeFileSync(join(out, n), Buffer.from('x'))
+  // R2: finish.json 是目录
+  mkdirSync(join(out, 'finish.json'))
+  assert.equal(readFinishReceipt(out).state, 'invalid', '目录型 finish.json 不能算 missing')
+  for (const allow of [false, true]) {
+    const o = collectOutputs(out, { allowWithoutReceipt: allow })
+    for (const k of ['previewFront', 'previewBack', 'previewReal', 'previewZones', 'previewZonesBack', 'zonesJson']) {
+      assert.equal(o[k], null, `finish.json 为目录（allowWithoutReceipt=${allow}）时 ${k} 必须为 null`)
+    }
+  }
+  // 换回正常文件，但无回执：expectedRunId + allowWithoutReceipt → 仍然全部 null（运行身份要求优先）
+  rmSync(join(out, 'finish.json'), { recursive: true, force: true })
+  assert.equal(readFinishReceipt(out).state, 'missing')
+  const o2 = collectOutputs(out, { expectedRunId: 'this-run', allowWithoutReceipt: true })
+  for (const k of ['previewFront', 'previewBack', 'previewReal', 'previewZones', 'previewZonesBack', 'zonesJson']) {
+    assert.equal(o2[k], null, `expectedRunId + allowWithoutReceipt（无回执）时 ${k} 必须为 null`)
+  }
+  // 对照：不给 expectedRunId 时才允许显式兼容
+  const o3 = collectOutputs(out, { allowWithoutReceipt: true })
+  assert.ok(o3.previewFront && o3.previewBack && o3.previewReal)
+  assert.equal(o3.previewZones, null)
+  // 空串 expectedRunId 视同未给出
+  const o4 = collectOutputs(out, { expectedRunId: '', allowWithoutReceipt: true })
+  assert.ok(o4.previewFront)
+})
+
+test('Round 4 负例：恢复失败/根目录冲突时保留旧备份并可定位，不删除最后一份旧字节', () => {
+  const out = join(TMP, 'restore-r1')
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  const png = (tag) => Buffer.concat([Buffer.from('PNG-OLD-'), Buffer.from(tag)])
+  for (const [tag, name] of [['F', 'preview_front.png'], ['B', 'preview_back.png'], ['R', 'preview_real.png']]) writeFileSync(join(out, name), png(tag))
+  writeFileSync(join(out, 'upstream_previews.json'), '{}')
+  const backup = isolateUpstreamPreviews(out)
+  assert.equal(backup.moved.length, 3)
+  // 场景 1：design 失败且根目录没有任何新图，但恢复 back 的 rename 抛错 → back 的旧字节必须仍在备份里，备份目录保留
+  const backupBack = backup.moved.find((m) => m.name === 'preview_back.png').to
+  // 场景 2：根目录已有本轮部分写出的新 front（冲突）
+  writeFileSync(join(out, 'preview_front.png'), Buffer.from('NEW-FRONT'))
+  const realRename = renameSync
+  const rr = restoreUpstreamPreviews(out, backup, {
+    rename: (from, to) => {
+      if (String(to).endsWith('preview_back.png')) { const e = new Error('injected rename failure'); e.name = 'EPERM'; throw e }
+      return realRename(from, to)
+    },
+  })
+  assert.deepEqual(rr.restored, ['preview_real.png'], '只有无冲突且能移回的 real 被恢复')
+  assert.equal(rr.failed.length, 1, 'back 恢复失败被记录')
+  assert.equal(rr.failed[0].name, 'preview_back.png')
+  assert.equal(rr.failed[0].backup, backupBack)
+  assert.equal(readFileSync(backupBack).toString(), 'PNG-OLD-B', '恢复失败项的旧字节仍保留在备份路径')
+  assert.equal(rr.conflicts.length, 1, 'front 冲突被记录')
+  assert.equal(rr.conflicts[0].name, 'preview_front.png')
+  assert.equal(rr.conflicts[0].backup, backup.moved.find((m) => m.name === 'preview_front.png').to)
+  assert.equal(readFileSync(rr.conflicts[0].backup).toString(), 'PNG-OLD-F', '冲突时旧 front 保留在备份里，不覆盖根目录新 front')
+  assert.equal(readFileSync(join(out, 'preview_front.png')).toString(), 'NEW-FRONT')
+  assert.equal(readFileSync(join(out, 'preview_real.png')).toString(), 'PNG-OLD-R', '成功恢复的 real 回到根目录')
+  assert.ok(rr.backupDir && existsSync(rr.backupDir), '存在失败/冲突时备份目录必须保留')
+  const note = describeRestore(rr)
+  assert.match(note, /preview_back\.png 恢复失败/)
+  assert.match(note, /旧字节保留在/)
+  assert.match(note, /preview_front\.png 冲突/)
+  assert.ok(note.includes(rr.backupDir))
+  // 没有失败/冲突时：备份目录被移除、诊断为空
+  const out2 = join(TMP, 'restore-r1-clean')
+  rmSync(out2, { recursive: true, force: true }); mkdirSync(out2, { recursive: true })
+  writeFileSync(join(out2, 'preview_front.png'), png('F2'))
+  const b2 = isolateUpstreamPreviews(out2)
+  const r2 = restoreUpstreamPreviews(out2, b2)
+  assert.deepEqual(r2.restored, ['preview_front.png'])
+  assert.equal(r2.failed.length + r2.conflicts.length, 0)
+  assert.equal(r2.backupDir, null)
+  assert.ok(!existsSync(b2.dir), '全部恢复成功后备份目录应被移除')
+  assert.equal(describeRestore(r2), '')
 })

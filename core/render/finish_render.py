@@ -53,7 +53,7 @@ import tempfile
 import time
 from pathlib import Path
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 RENDERER = "finish_render.py"
 DEFAULT_MASK = "#2C4E8A"
 BG_SRGB = (247, 246, 242)

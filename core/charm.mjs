@@ -1369,7 +1369,11 @@ const SHA256_HEX_RE = /^[0-9a-f]{64}$/i
  */
 export function readFinishReceipt(outDir) {
   const fp = join(outDir, 'finish.json')
-  if (!isFile(fp)) return { state: 'missing' }
+  // 只有「路径根本不存在」才是 missing；存在但不是普通文件（目录等）是 invalid，不能借兼容开关放行
+  let exists = false
+  try { exists = existsSync(fp) } catch { exists = true }
+  if (!exists) return { state: 'missing' }
+  if (!isFile(fp)) return { state: 'invalid', reason: 'finish.json 存在但不是普通文件（目录/不可读）' }
   let fin
   try {
     fin = JSON.parse(readFileSync(fp, 'utf8'))
@@ -1395,7 +1399,8 @@ export function readFinishReceipt(outDir) {
  *  - 回执 invalid（坏 JSON/结构不对/设计哈希不符/缺 design）：主预览与派生产物**全部 null**（校验失败不放宽信任）。
  *  - 回执 missing：默认也全部 null；仅当调用方显式传 `allowWithoutReceipt: true`（兼容旧 out-dir / 只跑上游的
  *    调用方）时，主预览退回「存在即可」的 p(name)，派生产物仍为 null。
- *  - `expectedRunId`：给出时要求回执 `runId` 与之相等，否则视为 invalid（用于证明「本轮运行写的」）。
+ *  - `expectedRunId`：给出非空值时要求回执 `runId` 与之相等，否则视为 invalid（用于证明「本轮运行写的」）；
+ *    该要求优先于 `allowWithoutReceipt`：没有回执就没有运行身份凭据，兼容开关不能绕过它。
  *  - 其余文件（design/preprocess/report/eda/gerber 等）不由渲染回执管辖，仍按存在性给出。
  */
 export function collectOutputs(outDir, opts = {}) {
@@ -1406,8 +1411,12 @@ export function collectOutputs(outDir, opts = {}) {
   }
   const res = readFinishReceipt(outDir)
   let fin = res.state === 'valid' ? res.receipt : null
-  if (fin && expectedRunId !== null && expectedRunId !== undefined) {
-    if (String(fin.runId || '') !== String(expectedRunId)) { fin = null; res.state = 'invalid'; res.reason = '回执 runId 与本轮 token 不一致（不是本轮写的）' }
+  const requireRunId = expectedRunId !== null && expectedRunId !== undefined && String(expectedRunId) !== ''
+  if (requireRunId) {
+    // 运行身份要求优先：给出非空 expectedRunId 时，回执缺失/非法/runId 不符一律视为 invalid，
+    // allowWithoutReceipt 不能覆盖它（没有回执就没有运行身份凭据）。
+    if (res.state === 'missing') { res.state = 'invalid'; res.reason = '调用方要求本轮 runId，但没有 finish.json' }
+    if (fin && String(fin.runId || '') !== String(expectedRunId)) { fin = null; res.state = 'invalid'; res.reason = '回执 runId 与本轮 token 不一致（不是本轮写的）' }
   }
   const verified = (name, key) => {
     const f = p(name)
@@ -1470,15 +1479,48 @@ export function isolateUpstreamPreviews(outDir) {
   return rec
 }
 
-/** 把备份里根目录已不存在的文件移回去（design 失败/缺产物时恢复旧状态）；随后删空备份目录。 */
-export function restoreUpstreamPreviews(outDir, rec) {
-  if (!rec) return
+/**
+ * design 失败/缺产物时尝试把备份里的旧图移回根目录。**不保证完整恢复旧状态**：
+ *  - 成功移回的项：备份里的副本被 rename 走（备份目录里不再有它）。
+ *  - 恢复失败项（renameSync 抛错）：旧字节仍留在备份目录里，**保留备份不删**，返回 {name, backup, error}。
+ *  - 冲突项（根目录已有同名新文件，例如 design 部分写出 front 后失败）：不覆盖新文件，**保留备份里的旧图**，返回 {name, backup, reason}。
+ *  - 只有「全部移回成功、没有失败/冲突」时才删掉空备份目录。
+ * 返回 { restored: [name], failed: [{name, backup, error}], conflicts: [{name, backup, reason}], backupDir }。
+ * 旧来源清单（upstream_previews.json）保持撤销，不随文件恢复（可能与混合目录不符）。
+ */
+export function restoreUpstreamPreviews(outDir, rec, deps = {}) {
+  // deps 仅供测试注入 rename 失败（默认用真实 fs）
+  const rename = deps.rename || renameSync
+  const exists = deps.exists || existsSync
+  const rmdir = deps.rmdir || rmdirSync
+  const out = { restored: [], failed: [], conflicts: [], backupDir: rec && rec.dir ? rec.dir : null }
+  if (!rec) return out
   for (const m of rec.moved) {
+    if (exists(m.from)) {
+      out.conflicts.push({ name: m.name, backup: m.to, reason: '根目录已有同名新文件（design 部分写出后失败）；保留旧备份，不覆盖新文件' })
+      continue
+    }
     try {
-      if (!existsSync(m.from) && existsSync(m.to)) renameSync(m.to, m.from)
-    } catch { /* 恢复失败：保留备份目录里的副本，不删它 */ }
+      if (exists(m.to)) { rename(m.to, m.from); out.restored.push(m.name) }
+    } catch (e) {
+      out.failed.push({ name: m.name, backup: m.to, error: `${e.name || 'Error'}: ${e.message}` })
+    }
   }
-  discardUpstreamBackup(rec)
+  // 仅当没有失败/冲突且备份目录已空时才移除目录；否则保留备份路径供人工恢复
+  if (!out.failed.length && !out.conflicts.length) {
+    try { rmdir(rec.dir) } catch { /* 非空或已不存在 */ }
+    out.backupDir = exists(rec.dir) ? rec.dir : null
+  }
+  return out
+}
+
+/** 把恢复结果写成一行人类可读的诊断（stderr 用）。无失败/冲突时返回空串。 */
+export function describeRestore(res) {
+  if (!res || (!res.failed.length && !res.conflicts.length)) return ''
+  const parts = []
+  for (const f of res.failed) parts.push(`${f.name} 恢复失败（${f.error}；旧字节保留在 ${f.backup}）`)
+  for (const c of res.conflicts) parts.push(`${c.name} 冲突（${c.reason}；旧字节保留在 ${c.backup}）`)
+  return `旧平涂预览未能全部恢复到根目录：${parts.join('；')}。备份目录保留在 ${res.backupDir}，需要旧图时请手动取回。`
 }
 
 /** 丢弃备份（design 成功后旧平涂三图已过时）；只删备份目录里登记过的文件，成功才删空目录。 */
@@ -1820,14 +1862,23 @@ export async function charmOp(args = {}, opt = {}) {
       designBackup = isolateUpstreamPreviews(conf.outDir)
     }
     const { rec, r } = await execStage(ctx, spec)
+    const failedEarly = (env) => {
+      // design 失败/缺产物：尝试移回旧平涂三图；失败或冲突时保留备份并明确警告（不保证完整恢复旧状态）
+      if (!designBackup) return env
+      const rr = restoreUpstreamPreviews(conf.outDir, designBackup)
+      const note = describeRestore(rr)
+      if (note) {
+        try { process.stderr.write(`[charm] 警告：${note}\n`) } catch { /* ignore */ }
+        return { ...env, upstreamRestore: { restored: rr.restored, failed: rr.failed, conflicts: rr.conflicts, backupDir: rr.backupDir, warning: note } }
+      }
+      return env
+    }
     if (rec.exitCode !== 0) {
-      if (designBackup) restoreUpstreamPreviews(conf.outDir, designBackup)
-      return { ...stageEnvelope(ctx, rec, r, charmDir), dir: conf.outDir }
+      return { ...failedEarly({ ...stageEnvelope(ctx, rec, r, charmDir), dir: conf.outDir }) }
     }
     const check = checkStageOutputs(name, conf.outDir)
     if (check.missing.length) {
-      if (designBackup) restoreUpstreamPreviews(conf.outDir, designBackup)
-      return missingOutputsEnvelope(ctx, name, conf.outDir, check)
+      return failedEarly(missingOutputsEnvelope(ctx, name, conf.outDir, check))
     }
     // 读数只在前一步成功、产物已验之后才取：失败路径的理由在 stderr，不在这些旁注里。
     if (name === 'preprocess') preprocessReading = parsePreprocessReadout(r.out)

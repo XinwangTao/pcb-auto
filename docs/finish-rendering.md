@@ -92,7 +92,7 @@ node cli/pcb.mjs describe charm                                    # 参数真�
 | 字段 | 含义 |
 |---|---|
 | `finish` | 请求的基准/兜底工艺 id（= `baseFinish`；`flat` 时为 `"flat"`）。v1.3 起混合时**不是**画面实际工艺，实际集合看 `finishesUsed` / `visibleFinishesUsed` / `effectiveFinish`（§11.1） |
-| `renderer` / `version` | 渲染器标识与版本（`finish_render.py` / v1.5.0） |
+| `renderer` / `version` | 渲染器标识与版本（`finish_render.py` / v1.6.0） |
 | `seed` | 确定性种子（sha256 hex，算法见 §6） |
 | `maskColor` | 本次渲染用的阻焊色（规范化 `#rrggbb`） |
 | `ppmm` / `renderPpmm` | 预览像素密度（默认 14）/ 内部渲染密度（默认 28，即 2× 超采样） |
@@ -100,14 +100,14 @@ node cli/pcb.mjs describe charm                                    # 参数真�
 | `outputs.front` / `.back` / `.real` | `{file, sha256, width, height}`，逐文件与磁盘实测一致 |
 | `vendorDesignFinish` | 上游 `design.json` 里记的 `finish`（`enig` / `osp`；见 §7） |
 | `scheme` / `policy` / `feasibility` | v1.3.0：`solid`（初始单工艺，可被 zones 覆盖）或 `auto`（自动分区）；策略 `hypothetical` / `jlc-standard`；`feasibility` 混合示意为 `not_fabricable_jlc_standard`、单工艺为 `single_finish_preview`、flat 为 `legacy_flat_preserved` |
-| `finishesUsed` / `visibleFinishesUsed` / `appearance` / `effectiveFinish` | v1.5.0：最终**分配**的工艺集合（含被丝印/钻孔遮住的部分；solid 也按真实像素计数，零金属时为 `[]`）/ **可见**工艺集合（整数像素计数决定，不受面积舍入影响）/ 按可见集合的 `single`/`mixed`/`none` / `finishesUsed` 仅一种时为该工艺否则 `null` |
-| `baseFinish` / `previewRepresentation` / `finishPolicyConformance` / `manufacturerCapability` / `heightModel` | v1.5.0：基准工艺 / `single-finish-preview` 或 `mixed-preview`（flat 为 `legacy-preview`）/ 是否满足本项目所选策略（非工厂认证）/ 恒 `unverified` / `solid-single-height` 或 `continuous-candidate-per-finish` |
-| `annotation` / `watermark` | v1.5.0：水印是否必需、是否真的画上、实际文字/语言/位置/行数/bbox/字号（`perFile` 逐图）；`watermark` 为实际文字或 `null`；混合示意按 `finishesUsed`（分配集合）保守必需 |
+| `finishesUsed` / `visibleFinishesUsed` / `appearance` / `effectiveFinish` | v1.6.0：最终**分配**的工艺集合（含被丝印/钻孔遮住的部分；solid 也按真实像素计数，零金属时为 `[]`）/ **可见**工艺集合（整数像素计数决定，不受面积舍入影响）/ 按可见集合的 `single`/`mixed`/`none` / `finishesUsed` 仅一种时为该工艺否则 `null` |
+| `baseFinish` / `previewRepresentation` / `finishPolicyConformance` / `manufacturerCapability` / `heightModel` | v1.6.0：基准工艺 / `single-finish-preview` 或 `mixed-preview`（flat 为 `legacy-preview`）/ 是否满足本项目所选策略（非工厂认证）/ 恒 `unverified` / `solid-single-height` 或 `continuous-candidate-per-finish` |
+| `annotation` / `watermark` | v1.6.0：水印是否必需、是否真的画上、实际文字/语言/位置/行数/bbox/字号（`perFile` 逐图）；`watermark` 为实际文字或 `null`；混合示意按 `finishesUsed`（分配集合）保守必需 |
 | `materials` / `zoneLegend` | 用到的工艺（含 base）的材质参数 / 分区示意图配色 |
-| `zones.front` / `zones.back` | v1.5.0：每面的分区报告（`policy` / `policyVersion` / `rules` / `thresholds` / `tieBreakOrder` / `roleSemantics` / `zones[].finish,areaMm2,visibleAreaMm2,share,components,roles` / `componentStats[].index,areaMm2,role,finish,thickMm,fill,wideShare` / `overridden` / `automatic` / `explicitZones` / `mainComponent`；见 §11.4） |
+| `zones.front` / `zones.back` | v1.6.0：每面的分区报告（`policy` / `policyVersion` / `rules` / `thresholds` / `tieBreakOrder` / `roleSemantics` / `zones[].finish,areaMm2,visibleAreaMm2,share,components,roles` / `componentStats[].index,areaMm2,role,finish,thickMm,fill,wideShare` / `overridden` / `automatic` / `explicitZones` / `mainComponent`；见 §11.4） |
 | `outputs.zones` / `outputs.zonesBack` / `outputs.zonesJson` | 本次确实生成分区图（前/背）/ `zones.json`（schema `finish-zones/2`）时才出现的元数据（sha256 / 尺寸或字节数）；`charm.mjs:collectOutputs` 按回执条目严格校验（条目为对象、file 匹配、sha256 为 64 位 hex 且等于磁盘字节、回执 `inputSha256` 等于同目录 `design.json`、`runId` 等于本轮 token）；回执 invalid/missing 时主预览与派生产物全部 null（见 §11.4 收集契约） |
-| `runId` | v1.5.0：调用方（charm）生成的本轮随机 token（`--run-id`），只用于核对「这份回执是不是本轮写的」；不进种子、不影响画面；独立调用渲染器时为 `null` |
-| `legacySource` / `legacyDesignSha256` / `legacyWarning` | v1.5.0 仅 `flat`：来源清单校验结果（`upstream-design-stage` / `unverified`）；是否与清单一致；无清单时的警告 |
+| `runId` | v1.6.0：调用方（charm）生成的本轮随机 token（`--run-id`），只用于核对「这份回执是不是本轮写的」；不进种子、不影响画面；独立调用渲染器时为 `null` |
+| `legacySource` / `legacyDesignSha256` / `legacyWarning` | v1.6.0 仅 `flat`：来源清单校验结果（`upstream-design-stage` / `unverified`）；是否与清单一致；无清单时的警告 |
 
 `charm.json` 同步扩两处：`args.finish` / `args['mask-color']` 记录请求值；顶层 `finish` 对象带上 `requested`
 （用户选的工艺）与 `finish.json` 的回执字段。`STAGE_OUTPUTS.render` 校验三张预览 + `finish.json` 四个文件齐全。
@@ -195,7 +195,7 @@ echo EXIT:$?        # 期望 0
 - **代码回滚**：`git revert <对应提交>`，或把上表改动文件恢复到改动前版本。仓库里可能同时存在与本次无关的
   未提交改动（`README.md`、`core/ops.mjs` 等文件上都有），回滚时只针对本次相关文件，别整文件覆盖别人的改动。
 
-## 11. 混合表面处理（v1.5.0，仅示意）
+## 11. 混合表面处理（v1.6.0，仅示意）
 
 > 先读查证记录：[docs/research/jlc-finish-mixing.md](research/jlc-finish-mixing.md)。
 > **本文只支持「嘉立创标准打样按整单选一种表面处理，整板统一施工」这一结论**（官方帮助：金手指只在选 ENIG 时镀金、选 HASL 则被锡覆盖；官方问答：工作人员回复做不了局部喷锡保护后再镀金）。所以：
@@ -269,20 +269,20 @@ python core/render/finish_render.py --design D.json --out-dir OUT --finish enig 
 - 两面独立计算；背面挂环仍用同一块板的通孔坐标（不镜像）。
 - 想改分工：改 `finish_zones.py` 的 `DEFAULT_RULES` 或用 `--zones-file` 显式覆盖；**没有**要求「每种工艺都必须出现」，一张图只分到 2 种是正常结果。
 
-### 11.4 产物与回执（v1.3.0）
+### 11.4 产物与回执（v1.6.0）
 
 | 文件 | 说明 |
 |---|---|
 | `preview_front.png` / `preview_back.png` / `preview_real.png` | 拟真预览；混合示意时**三张都**在画面上叠加说明条（`annotation.perFile` 记录实际文字、语言、行数、bbox、字号）。中文字体可用 → `MIXED-FINISH PREVIEW · 混合工艺示意 · 非嘉立创标准工艺`（`zh-CN`）；不可用 → ASCII `MIXED-FINISH PREVIEW - NOT FABRICABLE ON JLC STANDARD`（`en`）。小图自动缩字号/折行 |
 | `preview_zones.png` / `preview_zones_back.png` | 分区示意图：金=ENIG、银白=HASL、铜橙=OSP、浅银=沉银、蓝灰=沉锡（`zoneLegend` 给出 RGB），不是拟真图 |
 | `zones.json` | `schema: "finish-zones/2"`；`policy` / `feasibility` / `scheme` / `baseFinish` / `effectiveFinish` / `finishesUsed` / `visibleFinishesUsed` / `appearance` / `policyId` / `policyVersion` / `rules` / `thresholds` / `tieBreakOrder` / `roleSemantics` / `annotation` / `sides`（每面含 `componentStats`） |
-| `finish.json` | 渲染回执（见 §5 与 §11.1）；`outputs.zones`（前分区图）、`outputs.zonesBack`（背分区图）、`outputs.zonesJson`（`{file, sha256, bytes}`）只在本次确实生成它们时出现。`charm.mjs:collectOutputs` 对这些键**逐项严格校验**：必须是对象、`file` 等于约定文件名、`sha256` 为 64 位 hex 且与磁盘字节一致，并且 `finish.json.inputSha256` 等于同目录 `design.json` 的 sha256；主预览 `front/back/real` 同样按回执哈希校验（缺回执/坏 JSON 时主预览退回存在性检查） |
-| `upstream_previews.json`（charm 写） | design 阶段刚结束时记下上游平涂三图的 sha256 与 `designSha256`，并带 `method:"design-stage-isolated"`；`flat` 只认与清单一致的三图。**强来源的前提**：charm 在 design 开始前把旧三图 + 旧清单移进隐藏备份目录 `.upstream_old_<pid>_<ts>/`（design 失败/缺产物时移回；成功后丢弃备份），所以根目录里存在的三图只可能是本轮 design 写出的；mtime 只作 sanity。独立调用 Python 渲染器没有清单 → `legacySource:"unverified"` |
+| `finish.json` | 渲染回执（见 §5 与 §11.1）；`outputs.zones`（前分区图）、`outputs.zonesBack`（背分区图）、`outputs.zonesJson`（`{file, sha256, bytes}`）只在本次确实生成它们时出现。`charm.mjs:collectOutputs` 对这些键**逐项严格校验**：必须是对象、`file` 等于约定文件名、`sha256` 为 64 位 hex 且与磁盘字节一致，并且 `finish.json.inputSha256` 等于同目录 `design.json` 的 sha256；主预览 `front/back/real` 同样按回执哈希校验（valid 时逐项校验；invalid 时主预览与派生产物全部 null；missing 仅显式 `allowWithoutReceipt` 才放主预览，见 §11.4 收集契约） |
+| `upstream_previews.json`（charm 写） | design 阶段刚结束时记下上游平涂三图的 sha256 与 `designSha256`，并带 `method:"design-stage-isolated"`；`flat` 只认与清单一致的三图。**强来源的前提**：charm 在 design 开始前把旧三图 + 旧清单移进隐藏备份目录 `.upstream_old_<pid>_<ts>/`，所以根目录里存在的三图只可能是本轮 design 写出的。design 失败/缺产物时**尝试移回**（见 §11.7「来源证明的边界」：不保证完整恢复旧状态）；成功后丢弃备份。mtime 只作 sanity。独立调用 Python 渲染器没有清单 → `legacySource:"unverified"` |
 
 每面 `zones.front/back` 的内容：
 
 - 自动或自动+显式：`policy: "component-adjacency"`、`policyVersion: "2.2.0"`、`rules`、`thresholds`、`tieBreakOrder`、`roleSemantics`、`goldComponents`、`totalAreaMm2`、`zones[].{finish, areaMm2, share, visibleAreaMm2, components, roles[{role, roleZh, areaMm2}]}`、`componentStats`、`finishesUsed`、`visibleFinishesUsed`；`mainComponent` 在显式覆盖后按最终标签重算（被切成多种工艺时 `finish: null` 并给 `split`）。有显式覆盖时 `overridden: true`、`explicitZones` 列出名称/坐标系，并把覆盖前的自动决策原样保存在 `automatic`（不再冒充最终统计）。
-- 纯显式（`scheme=solid` + `--zones-file`）：`policy: "explicit"`、`policyVersion: "1.3.0"`、`zones[].roles` 为空数组、`overridden: true`、`explicitZones`、`roleSemantics` 说明「纯显式分区没有自动角色」。
+- 纯显式（`scheme=solid` + `--zones-file`）：`policy: "explicit"`、`policyVersion: "<渲染器版本>"`（v1.6.0 起为 `"1.6.0"`；历史上是 `"1.3.0"`）、`zones[].roles` 为空数组、`overridden: true`、`explicitZones`、`roleSemantics` 说明「纯显式分区没有自动角色」。
 - `components` 是最终标签图里该工艺的 8 连通块数（按最终画面重算，不沿用覆盖前的数字）。
 
 **水印失败不发布**：`_add_watermark` 失败会抛异常；渲染器退 2，不写任何图、不提交回执。整组产物（三张图 + 分区图 + `zones.json` + `finish.json`）先在内存备齐，再全部写到同目录临时文件（**mkstemp 后立刻登记**，写中途失败也能清理），最后逐个 `os.replace`，**回执最后提交**。
@@ -331,31 +331,31 @@ python core/render/finish_render.py --design D.json --out-dir OUT --finish enig 
 ### 11.6 确定性
 
 - `seed = sha256(design.json 字节 + "|" + finish + "|" + VERSION + "|" + maskHex [+ "|" + salt])`；混合或带 zones 时 `salt = "<--seed 或空>|<scheme>|<zones 规范化 sha256>"`。噪声全由该种子驱动的 `numpy.random.default_rng` 产生。
-- 同机、同环境、同版本、同输入与参数：两次运行**所有产物**（含 `zones.json`、`zones.png`）逐字节一致（有测试锁）。`VERSION` 进种子，所以改版本号会改变 solid 的噪声种子（与 v1.0/v1.2 非逐字节相同，但算法一致）；跨 numpy/Pillow 版本不作字节保证。
+- 同机、同环境、同版本、同输入与参数：两次运行的**图像与分区内容**（`preview_front/back/real.png`、`preview_zones*.png`、`zones.json` 的 sides/annotation/watermark）在测试锁定的字段上一致。`finish.json` 整体**不保证逐字节相同**：`elapsedMs` 每次不同，`runId` 每次由 charm 生成新 UUID（独立调用渲染器时 `runId` 恒为 `null`）。`zones.json` 顶层 `annotation.watermark` 等字段不含 `elapsedMs/runId`。`VERSION` 进种子，所以改版本号会改变 solid 的噪声种子（与 v1.0/v1.2 非逐字节相同，但算法一致）；跨 numpy/Pillow 版本不作字节保证。
 - `elapsedMs` 不进确定性对比。
 
 ### 11.7 局限与边界（诚实清单）
 
-- **发布/回滚边界**：正常 OSError（目标被占用/权限）会触发回滚并恢复旧字节（有注入测试：第 2 个替换失败、回执替换失败）；回滚本身失败时错误信息明确说目录可能混杂；强杀/断电仍可能新旧混杂。
+- **发布不是强杀/断电安全的整组事务**：正常 OSError（目标被占用/权限）会按状态机回滚并恢复旧字节（有注入测试：空目录替换第 2 个失败、旧结果回执替换失败、回滚再失败），回滚失败时错误信息明确说目录可能混杂；`os.replace` 序列被强杀/断电时仍可能新旧混杂（未实现不可变运行目录 + 指针切换）。回滚只恢复字节，不恢复权限/mtime/硬链接身份。旧派生物清理失败会 stderr 警告但新结果仍有效（best-effort）。
 - **混合图不可据此下单**：`feasibility: not_fabricable_jlc_standard` 是保守标记；不要拿 `--finish-scheme mixed` 的图配 `fabcheck orderable=true` 当成可制造证据（Gerber 没变，仍是整板单一工艺的几何）。
 - **`jlc-standard` 过 = 本项目的策略约束过**，不是工厂认证；银/锡等工艺开放情况未核验。
-- **整组发布**：正常失败（含替换阶段的 OSError）会回滚到旧字节（有状态机测试）；但 `os.replace` 序列被强杀/断电时可能新旧混杂（未实现不可变运行目录 + 指针切换）；回滚只恢复字节，不恢复权限/mtime/硬链接身份。
-- **来源证明的边界**：强来源（`legacySource:"upstream-design-stage"`）依赖 charm 在 design 前把旧三图移进隐藏备份目录；design 失败/缺产物会移回，但进程若在 design 中途被杀，旧三图会留在 `.upstream_old_*` 隐藏目录里（根目录缺图 → flat 会退 2，不会误用）。mtime 检查是 −2s 容差的 sanity，不是安全边界。
-- **collectOutputs 的语义**：带 `expectedRunId` 才是「本轮运行」；不带时只证明「与当前 design 字节自洽」。主预览在 `missing` 且显式 `allowWithoutReceipt` 时才退回存在性检查。
+- **来源证明的边界**：强来源（`legacySource:"upstream-design-stage"`）依赖 charm 在 design 前把旧三图移进隐藏备份目录 `.upstream_old_<pid>_<ts>/` 并**无并发写入**的受控编排（测试里只重写 front 的 design 拿不到清单）。design 失败/缺产物时 `restoreUpstreamPreviews` **尝试**移回旧图，但不保证完整恢复旧状态：① 恢复某张图的 `rename` 再失败 → 该图旧字节保留在备份目录、不删，stderr 与失败信封的 `upstreamRestore`（`failed[]` 含 `backup` 路径与错误）给出定位；② 根目录已有同名新图（design 部分写出后失败）→ 不覆盖新文件，旧字节保留在备份目录并在 `upstreamRestore.conflicts[]` 报告。备份目录在存在失败/冲突时保留，需手动取回；只有全部恢复成功才删空目录。旧来源清单保持撤销，不随文件恢复。进程若在 design 中途被杀，旧三图留在 `.upstream_old_*` 里（根目录缺图 → flat 退 2 或清单缺文件 → 不会误用）。mtime 检查是 −2s 容差的 sanity，不是安全边界。**独立调用 Python 渲染器的 flat 没有强来源证明**（无清单 → `unverified`）；旧版无 `method` 字段的清单仍按原哈希校验（向后兼容）。
+- **collectOutputs 的语义**：带非空 `expectedRunId` 才是「本轮运行」——它优先于 `allowWithoutReceipt`：给出 `expectedRunId` 时回执缺失/非法/runId 不符一律视为 invalid，兼容开关不能绕过；不带 `expectedRunId` 时只证明「与当前 design 字节自洽」。`readFinishReceipt` 只有路径不存在才是 `missing`；`finish.json` 存在但不是普通文件（目录/不可读）归 `invalid`，`invalid` 时任何开关都不放行主预览。`missing` 仅在显式 `allowWithoutReceipt:true` 且未要求 runId 时放主预览（派生产物仍 null）。
+- **分区与显示是视觉启发式**：`pad` 只认紧凑宽金属（见 §11.3）；跨栅格尺度近阈值角色可能翻转；**未完成**全面性能矩阵（1/3/5 工艺 × 稀疏/高覆盖 × 两档分辨率的分段计时与峰值内存）、**未自动证明**字体渲染可读性（只验证水印确实改像素、bbox 在画幅内、文本与语言元数据真实），只做了一次 `F==1` fields 复用与逐像素着色；上述均为已知局限，不构成性能或可读性承诺。
 - **componentStats** 是自动阶段诊断：有显式覆盖时只在 `automatic.componentStats`，不要拿它当最终归属。
 - **水印是叠加在画面底部说明条**（占底部约 2mm 边距 / 小图会折行），不是另加页脚画布；极端宽高比或极小画幅（缩到 6px 仍放不下）会让混合渲染明确失败（退 2），不会静默出无水印图。
 - **分区是视觉启发式**：`pad` 只认「紧凑宽金属」（圆盘/近方形紧凑块）；长矩形、环形、C/L/十字形、细长带孔焊盘可能不命中而落 main 或按邻接分工。跨栅格尺度下近阈值块可能翻转。centerline 等密集粗网格线稿里，`main` 可能是整张网 → 整板几乎全 ENIG（v2.2 实测：舞狮女孩 centerline 模式 ENIG 877.3mm² 含 main 873.5、HASL 23.3 贴深底细线、OSP 12.4 贴浅底细线；v2.0 曾因只看厚度把 98% 判成 HASL pad）。它不是「智能理解语义」，是规则可解释的启发式。
 - **`preview_zones.png` 是色块示意**，按最终标签着色（不表现丝印遮挡）；拟真图才带水印。
 - **交叉平台**：CJK 字体路径只列了 Windows / 常见 Linux / macOS 的若干位置；找不到时自动 ASCII 文案并记 `language: "en"`。
 
-### 11.8 验证（2026-12-19 本机实测，v1.5.0 复跑）
+### 11.8 验证（2026-12-19 本机实测，v1.6.0 复跑）
 
 ```bash
-# 单元 + 集成（29 项）：分区策略、回执口径、水印/失败不发布、发布状态机、输入冲突、显式覆盖、flat 来源、清理、holes/board-local、单候选等价
+# 单元 + 集成（29 项）：分区策略、回执口径、水印/失败不发布、发布状态机、输入冲突、显式覆盖、flat 来源、清理、holes/board-local、单候选等价、componentStats 位置
 vendor/anime-pcb-charm/.venv/Scripts/python.exe -m unittest core/render/test_finish_zones.py -v
 # 旧渲染器单测（11 项，确定性/ΔE/flat/非法参数）仍须全过
 vendor/anime-pcb-charm/.venv/Scripts/python.exe -m unittest core/render/test_finish_render.py
-node --test test/finish-render.test.mjs          # 10 项（含 mixed/CLI 参数/collectOutputs 三态/runId/来源隔离）
+node --test test/finish-render.test.mjs          # 12 项（含 mixed/CLI 参数/collectOutputs 三态/runId/来源隔离/目录型回执/恢复失败保留备份）
 node scripts/check-finish-gates.js               # 原闸门 17/17
 node test/charm-gate.mjs && node test/cli-contract.mjs   # 21/21、25/25
 ```
@@ -365,7 +365,7 @@ node test/charm-gate.mjs && node test/cli-contract.mjs   # 21/21、25/25
 - **舞狮女孩 55mm / 2 层 / mask `#2C4E8A` / `--line-mode boundary --gold-dense 0.75 --preprocess=false`**，v1.5.0 `--finish enig --finish-scheme mixed`：总开窗金属 **443.575 mm²**（495 块），`finishesUsed=[enig,hasl,osp]`、`visibleFinishesUsed=[enig,hasl,osp]`；ENIG **104.536 mm²**（`main` 98.096 + `silk` 6.44，36 块；可见 103.972）、HASL **300.158 mm²**（`ring` 2.101 + `copper` 298.057，381 块；可见 299.328）、OSP **38.881 mm²**（`pale`，78 块）；`heightModel=continuous-candidate-per-finish`；`elapsedMs` 见 `out/charm-lion-girl-mixed/finish.json`（发布前处理耗时；单次实测有波动，不构成性能承诺）。`mainComponent.index=2`。
 - **同一设计 centerline 线稿**（`--line-mode centerline --gold-dense 0.65`，其余同上）v1.3.0：ENIG **877.286 mm²**（`main` 873.546 + `silk` 3.74，17 块）、HASL **23.344 mm²**（`copper`，82 块）、OSP **12.36 mm²**（`pale`，67 块）；elapsed **28.6 s**。对比 v2.0 曾报 HASL 896.819mm²（`pad` 873.546）——参数/策略改了，见 §11.9。
 - **夹具** `test/fixtures/finish/design.json`（合成几何；v1.3.0 测值，`ppmm=14, renderPpmm=14`）：总开窗 178.735mm²（8 块），`finishesUsed=[hasl,osp]`；HASL **151.974 mm²**（`ring` 4.959 + `pad` 147.015，4 块；可见 151.704）、OSP **26.760 mm²**（`pale`，4 块）；`mainComponent: null`（最大块先被判成 pad）；elapsed **1.2 s**。`annotation.perFile.preview_real.png`：`lines: 2, fontPx: 9, language: zh-CN`（小图自动折行）。v1.4：舞狮女孩 front `bbox [324,1069,831,1106] fontPx 18 lines 1`；`real` 为 `2 行 fontPx 9`。
-- e2e（**v1.5.0** 复跑，2026-12-19）：舞狮女孩 mixed exit 0、8 阶段全 0、`fabcheck.orderable=true`、`version=1.5.0`、回执 `runId` 非空、`warnings=[]`、`outputs` 含 `previewZones/previewZonesBack/zonesJson/upstreamPreviews`、`elapsedMs=31577`；分区数字与 v1.4 相同（见上）。夹具脸 mixed exit 0、8 阶段全 0、`finishesUsed=[enig,hasl,osp]`、`elapsedMs=19315`、`warnings=[]`。夹具脸 flat exit 0、`legacySource=upstream-design-stage`、`outputs` 无 zones 系列、`warnings=[]`。三条的 `upstream_previews.json` 均为 `method=design-stage-isolated`、`previews={front,back,real}`，`out/` 下无 `.upstream_*` 残留。
+- e2e（**v1.6.0** 复跑，2026-12-19）：舞狮女孩 mixed exit 0、8 阶段全 0、`fabcheck.orderable=true`、`version=1.6.0`、回执 `runId` 非空、`warnings=[]`、`outputs` 含 `previewZones/previewZonesBack/zonesJson/upstreamPreviews`、`elapsedMs=31447`；分区数字与 v1.4/v1.5 相同（见上）。夹具脸 mixed exit 0、8 阶段全 0、`finishesUsed=[enig,hasl,osp]`、`elapsedMs=19315`、`warnings=[]`。舞狮女孩整板 ENIG（`--finish enig`，无 scheme）exit 0、8 阶段全 0、`orderable=true`、`finishesUsed=visibleFinishesUsed=[enig]`、`effectiveFinish=enig`、`elapsedMs=25646`、`outputs` 无 zones 系列。夹具脸 flat exit 0、`legacySource=upstream-design-stage`、`outputs` 无 zones 系列、`warnings=[]`。四条 e2e 的 `upstream_previews.json` 均为 `method=design-stage-isolated`、`previews={front,back,real}`，`out/` 下无 `.upstream_*` 残留。
 - 旧的 11 项单测与闸门 17/17 在 v1.5.0 下仍全过（ΔE 等读数见闸门日志；`version` 参与种子，所以 PNG 字节与 v1.2/v1.0 不同，属预期）。
 
 ### 11.9 变更文件与回滚（v1.1 → v1.5）
@@ -380,6 +380,6 @@ node test/charm-gate.mjs && node test/cli-contract.mjs   # 21/21、25/25
 | `docs/review/*` | GPT-6.1 Sol × Lead 的迭代记录与决定 |
 | 测试 | `core/render/test_finish_render.py`（11）、`core/render/test_finish_zones.py`（29）、`test/finish-render.test.mjs`（10）、`scripts/check-finish-gates.js` |
 
-v1.5.0 复跑：`test_finish_zones.py` 29/29 OK（35.8s）、`test_finish_render.py` 11/11 OK（35.1s）、`node --test test/finish-render.test.mjs` 10/10 pass、`check-finish-gates.js` exit 0、`charm-gate.mjs` 21/21、`cli-contract.mjs` 25/25。
+v1.6.0 复跑：`test_finish_zones.py` 29/29 OK（33.9s）、`test_finish_render.py` 11/11 OK（35.4s）、`node --test test/finish-render.test.mjs` 12/12 pass、`check-finish-gates.js` exit 0、`charm-gate.mjs` 21/21、`cli-contract.mjs` 25/25。
 
 回滚：回到整板单工艺用 `--finish <enig|hasl|osp|silver|tin> --finish-scheme solid`（默认即是）；`--finish flat` 回到上游平涂（需来源清单）。代码回滚按上表文件逐轮回退；v1.3 的混合算法变更只在 `finish_render.py`，`finish_zones.py` v2.2 可独立替换为旧版（但回执/测试契约按版本对应）。
