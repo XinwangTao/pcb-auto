@@ -19,7 +19,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -231,7 +231,7 @@ test('mixed 渲染：水印/回执口径/zones.json schema 2/派生物清理', (
     '--ppmm', '14', '--render-ppmm', '14', '--quiet'])
   assert.equal(r.status, 0, `exit ${r.status}; stderr=${tail(r.stderr)}`)
   const rec = JSON.parse(readFileSync(join(out, 'finish.json'), 'utf8'))
-  assert.equal(rec.version, '1.4.0')
+  assert.equal(rec.version, '1.5.0')
   assert.equal(rec.scheme, 'auto')
   assert.equal(rec.policy, 'hypothetical')
   assert.equal(rec.feasibility, 'not_fabricable_jlc_standard')
@@ -294,11 +294,10 @@ test('charm --dry-run --finish-scheme mixed 的计划把 scheme/policy 传给渲
   assert.ok(renderCmd.includes('--finish-policy hypothetical'), renderCmd)
 })
 
-// ── v1.4.0：charm.collectOutputs 严格校验（只收本轮回执列出、文件名/摘要合法且哈希一致的产物） ──
-import { collectOutputs } from '../core/charm.mjs'
+// ── v1.5.0：charm.collectOutputs 三态校验 + runId；design 前隔离旧平涂三图 ──
+import { collectOutputs, readFinishReceipt, isolateUpstreamPreviews, recordUpstreamManifest, restoreUpstreamPreviews } from '../core/charm.mjs'
 
-test('collectOutputs：缺摘要/错文件名/坏 JSON/设计哈希不符/旧回执都不会收集派生产物', () => {
-  const out = join(TMP, 'collect')
+function collectFixture(out) {
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
   const designBytes = readFileSync(FIXTURE)
@@ -320,51 +319,152 @@ test('collectOutputs：缺摘要/错文件名/坏 JSON/设计哈希不符/旧回
     zonesJson: { file: 'zones.json', sha256: hZjson },
   })
   const writeRec = (outputs, extra = {}) => writeFileSync(join(out, 'finish.json'), JSON.stringify({
-    inputSha256: designSha, version: '1.4.0', outputs, ...extra,
+    inputSha256: designSha, version: '1.5.0', outputs, runId: 'run-token-123', ...extra,
   }))
+  return { out, designSha, hFront, hBack, hReal, hZones, hZonesBack, hZjson, baseOutputs, writeRec }
+}
+
+test('collectOutputs：valid 时逐项哈希校验，缺条目/错文件名/坏摘要/哈希不符/runId 不符都拒收', () => {
+  const f = collectFixture(join(TMP, 'collect'))
+  const { out, baseOutputs, writeRec } = f
   // 1) 完整合法回执：全部收集
   writeRec(baseOutputs())
-  let o = collectOutputs(out)
-  assert.ok(o.previewFront && o.previewBack && o.previewReal, 'main previews collected when hashes match')
+  assert.equal(readFinishReceipt(out).state, 'valid')
+  let o = collectOutputs(out, { expectedRunId: 'run-token-123' })
+  assert.ok(o.previewFront && o.previewBack && o.previewReal)
   assert.equal(o.previewZones, join(out, 'preview_zones.png'))
   assert.equal(o.previewZonesBack, join(out, 'preview_zones_back.png'))
   assert.equal(o.zonesJson, join(out, 'zones.json'))
-  // 2) 空对象条目（缺 file/sha256）：拒收（旧实现会放行）
+  // 2) 空对象条目 / 缺失条目：拒收
   const o2 = baseOutputs(); o2.zones = {}; o2.zonesJson = {}; delete o2.zonesBack
   writeRec(o2)
-  o = collectOutputs(out)
+  o = collectOutputs(out, { expectedRunId: 'run-token-123' })
   assert.equal(o.previewZones, null, '{} 条目必须拒收')
   assert.equal(o.zonesJson, null)
   assert.equal(o.previewZonesBack, null, '缺失的条目必须拒收')
-  // 3) 错文件名 / 非 64 hex 摘要 / 摘要不匹配
-  const o3 = baseOutputs(); o3.zones = { file: 'other.png', sha256: hZones }; o3.zonesJson = { file: 'zones.json', sha256: 'abc' }
+  // 3) 错文件名 / 非 64 hex / 哈希不符
+  const o3 = baseOutputs(); o3.zones = { file: 'other.png', sha256: f.hZones }; o3.zonesJson = { file: 'zones.json', sha256: 'abc' }
   writeRec(o3)
-  o = collectOutputs(out)
-  assert.equal(o.previewZones, null, 'file 名不一致必须拒收')
-  assert.equal(o.zonesJson, null, '非 64 位 hex 摘要必须拒收')
-  const o4 = baseOutputs(); o4.zonesBack.sha256 = '0'.repeat(64)
+  o = collectOutputs(out, { expectedRunId: 'run-token-123' })
+  assert.equal(o.previewZones, null)
+  assert.equal(o.zonesJson, null)
+  const o4 = baseOutputs(); o4.zonesBack.sha256 = '0'.repeat(64); o4.front.sha256 = 'f'.repeat(64)
   writeRec(o4)
+  o = collectOutputs(out, { expectedRunId: 'run-token-123' })
+  assert.equal(o.previewZonesBack, null, '派生物哈希不符拒收')
+  assert.equal(o.previewFront, null, '主预览哈希不符也拒收')
+  // 4) runId 不符 / 缺失：全部主预览与派生产物拒收
+  writeRec(baseOutputs())
+  o = collectOutputs(out, { expectedRunId: 'another-run' })
+  assert.equal(o.previewFront, null); assert.equal(o.previewBack, null); assert.equal(o.previewReal, null)
+  assert.equal(o.previewZones, null); assert.equal(o.zonesJson, null)
+  const o5 = baseOutputs(); writeRec(o5, { runId: null })
+  o = collectOutputs(out, { expectedRunId: 'run-token-123' })
+  assert.equal(o.previewFront, null, '缺 runId 不能通过本轮身份核对')
+  // 不带 expectedRunId 时 runId 不参与（窄契约）
   o = collectOutputs(out)
-  assert.equal(o.previewZonesBack, null, '哈希不符必须拒收')
-  // 4) 主预览同样按回执哈希校验
-  const o5 = baseOutputs(); o5.front.sha256 = 'f'.repeat(64)
-  writeRec(o5)
-  o = collectOutputs(out)
-  assert.equal(o.previewFront, null, '主预览哈希不符也必须拒收')
-  // 5) 设计哈希不符（旧回执被复用到新 design）：派生产物全部拒收
-  writeRec(baseOutputs(), { inputSha256: 'e'.repeat(64) })
-  o = collectOutputs(out)
-  assert.equal(o.previewZones, null)
-  assert.equal(o.zonesJson, null)
-  // 6) 坏 JSON：派生产物 null（主预览退回存在性）
+  assert.ok(o.previewFront)
+})
+
+test('collectOutputs：invalid（坏 JSON / 结构错 / 设计哈希不符 / 缺 design）与 missing 都不放宽主预览', () => {
+  const f = collectFixture(join(TMP, 'collect-invalid'))
+  const { out, baseOutputs, writeRec } = f
+  const expectAllNull = (o, why) => {
+    for (const k of ['previewFront', 'previewBack', 'previewReal', 'previewZones', 'previewZonesBack', 'zonesJson']) {
+      assert.equal(o[k], null, `${why}：${k} 必须为 null`)
+    }
+  }
+  // 坏 JSON
   writeFileSync(join(out, 'finish.json'), '{ not json')
-  o = collectOutputs(out)
-  assert.equal(o.previewZones, null)
-  assert.equal(o.zonesJson, null)
-  assert.ok(o.previewFront, 'no receipt → main previews fall back to existence')
-  // 7) 回执缺失
+  assert.equal(readFinishReceipt(out).state, 'invalid')
+  expectAllNull(collectOutputs(out, { allowWithoutReceipt: true }), '坏 JSON（即使允许无回执兼容）')
+  // 结构错
+  writeFileSync(join(out, 'finish.json'), JSON.stringify({ inputSha256: f.designSha, outputs: [] }))
+  assert.equal(readFinishReceipt(out).state, 'invalid')
+  expectAllNull(collectOutputs(out), 'outputs 不是对象')
+  // 设计哈希不符
+  writeRec(baseOutputs(), { inputSha256: 'e'.repeat(64) })
+  assert.equal(readFinishReceipt(out).state, 'invalid')
+  expectAllNull(collectOutputs(out), '设计哈希不符')
+  // 缺 design.json
+  writeRec(baseOutputs())
+  rmSync(join(out, 'design.json'))
+  assert.equal(readFinishReceipt(out).state, 'invalid')
+  expectAllNull(collectOutputs(out), '缺 design.json')
+  // 缺回执（missing）：默认拒收；只有显式 allowWithoutReceipt 才放主预览（且派生产物仍 null）
+  writeFileSync(join(out, 'design.json'), readFileSync(FIXTURE))
   rmSync(join(out, 'finish.json'))
-  o = collectOutputs(out)
-  assert.equal(o.previewZones, null)
-  assert.equal(o.zonesJson, null)
+  assert.equal(readFinishReceipt(out).state, 'missing')
+  expectAllNull(collectOutputs(out), 'missing 默认不放行')
+  const legacy = collectOutputs(out, { allowWithoutReceipt: true })
+  assert.ok(legacy.previewFront && legacy.previewBack && legacy.previewReal, '显式兼容模式主预览按存在性')
+  assert.equal(legacy.previewZones, null)
+  assert.equal(legacy.zonesJson, null)
+})
+
+test('上游平涂来源：design 前隔离旧三图；只重写 front 的 design 拿不到强来源证明', () => {
+  const out = join(TMP, 'provenance-neg')
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  writeFileSync(join(out, 'design.json'), readFileSync(FIXTURE))
+  const png = (tag) => Buffer.concat([Buffer.from('PNG-FAKE-'), Buffer.from(tag)])
+  for (const [tag, name] of [['oldF', 'preview_front.png'], ['oldB', 'preview_back.png'], ['oldR', 'preview_real.png']]) {
+    writeFileSync(join(out, name), png(tag))
+  }
+  writeFileSync(join(out, 'upstream_previews.json'), JSON.stringify({ schema: 'charm-upstream-previews/1', stale: true }))
+  const started = Date.now()
+  // 模拟 design 前隔离
+  const backup = isolateUpstreamPreviews(out)
+  assert.equal(backup.failed.length, 0)
+  assert.deepEqual(backup.moved.map((m) => m.name).sort(), ['preview_back.png', 'preview_front.png', 'preview_real.png'])
+  for (const name of ['preview_front.png', 'preview_back.png', 'preview_real.png', 'upstream_previews.json']) {
+    assert.ok(!existsSync(join(out, name)), `${name} 应已被移走/删除`)
+  }
+  // 模拟上游 design 只重写了 front（back/real 没写；即便旧图 mtime 很新也不该被拿来背书）
+  writeFileSync(join(out, 'preview_front.png'), png('newF'))
+  const dm = recordUpstreamManifest(out, backup, started)
+  assert.equal(dm.ok, false, 'back/real 缺失 → 不应签发来源清单')
+  assert.match(dm.warning, /缺 preview_back\.png/)
+  assert.ok(!existsSync(join(out, 'upstream_previews.json')), '失败时不能留下旧清单')
+  assert.ok(!existsSync(join(out, 'preview_back.png')), '失败后根目录不应出现被误用的旧 back')
+  assert.ok(existsSync(join(out, 'preview_front.png')))
+
+  // 失败回滚路径：design 阶段失败时旧三图应被移回
+  const backup2 = isolateUpstreamPreviews(out)
+  assert.ok(!existsSync(join(out, 'preview_front.png')))
+  restoreUpstreamPreviews(out, backup2)
+  assert.equal(readFileSync(join(out, 'preview_front.png')).toString(), 'PNG-FAKE-newF', '已存在的根目录新图不被旧图覆盖')
+  // 旧 back 在第一次 recordUpstreamManifest 的 finally 里已随备份丢弃；这里只验证 restore 对存在文件的保护
+
+  // 正常路径：design 重写三图 → 清单写出，备份目录被清掉
+  const out2 = join(TMP, 'provenance-pos')
+  rmSync(out2, { recursive: true, force: true })
+  mkdirSync(out2, { recursive: true })
+  writeFileSync(join(out2, 'design.json'), readFileSync(FIXTURE))
+  for (const name of ['preview_front.png', 'preview_back.png', 'preview_real.png']) writeFileSync(join(out2, name), png('old-' + name))
+  const started2 = Date.now()
+  const backup3 = isolateUpstreamPreviews(out2)
+  for (const name of ['preview_front.png', 'preview_back.png', 'preview_real.png']) writeFileSync(join(out2, name), png('new-' + name))
+  const dm2 = recordUpstreamManifest(out2, backup3, started2)
+  assert.equal(dm2.ok, true, '三图都由本轮（隔离后）写出 → 签清单')
+  const man = JSON.parse(readFileSync(join(out2, 'upstream_previews.json'), 'utf8'))
+  assert.equal(man.method, 'design-stage-isolated')
+  assert.equal(man.designSha256, sha256(readFileSync(join(out2, 'design.json'))))
+  for (const [key, name] of [['front', 'preview_front.png'], ['back', 'preview_back.png'], ['real', 'preview_real.png']]) {
+    assert.equal(man.previews[key].file, name)
+    assert.equal(man.previews[key].sha256, sha256(readFileSync(join(out2, name))))
+  }
+  const leftovers = readdirSync(out2).filter((n) => n.startsWith('.upstream_'))
+  assert.deepEqual(leftovers, [], '备份目录与临时清单都应清理干净')
+  // 若残留旧图 mtime 早于 designStarted（离群），也拒绝背书
+  const out3 = join(TMP, 'provenance-oldmtime')
+  rmSync(out3, { recursive: true, force: true })
+  mkdirSync(out3, { recursive: true })
+  writeFileSync(join(out3, 'design.json'), readFileSync(FIXTURE))
+  for (const name of ['preview_front.png', 'preview_back.png', 'preview_real.png']) writeFileSync(join(out3, name), png('x'))
+  const old = new Date(Date.now() - 3600_000)
+  for (const name of ['preview_front.png', 'preview_back.png', 'preview_real.png']) utimesSync(join(out3, name), old, old)
+  const dm3 = recordUpstreamManifest(out3, null, Date.now())
+  assert.equal(dm3.ok, false, 'mtime 早于阶段开始 → 拒绝')
+  assert.match(dm3.warning, /修改时间早于/)
 })

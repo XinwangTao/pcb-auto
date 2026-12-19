@@ -31,7 +31,7 @@ sys.path.insert(0, str(HERE))
 import finish_zones  # noqa: E402
 import finish_render  # noqa: E402
 
-RENDER_VERSION = "1.4.0"
+RENDER_VERSION = "1.5.0"
 
 
 def run_render(args, timeout=240):
@@ -226,6 +226,7 @@ class ZonesPolicyTest(unittest.TestCase):
         self.assertEqual(rec["previewRepresentation"], "mixed-preview")
         self.assertEqual(rec["appearance"], "mixed")
         self.assertEqual(rec["heightModel"], "continuous-candidate-per-finish")
+        self.assertIsNone(rec.get("runId"), "未传 --run-id 时回执 runId 为 null（不进种子）")
         self.assertGreaterEqual(len(rec["finishesUsed"]), 2)
         self.assertIn("hasl", rec["finishesUsed"])
         self.assertTrue(set(rec["visibleFinishesUsed"]).issubset(set(rec["finishesUsed"])))
@@ -785,23 +786,164 @@ class ZonesPolicyTest(unittest.TestCase):
         self.assertEqual(rep["finishesUsed"], ["enig", "osp"])
 
     def test_26_voronoi_ring_semantics(self):
-        """邻接环用「最近金属块」归属：两条细线之间的 1px 丝印只计给更近的右线；左线落 base。"""
+        """邻接环用「最近金属块」归属（非等距）：左线 cols 10..11，右线 cols 14..15，中间丝印 col 13。
+        丝印到右线 1px、到左线 2px → 只计给更近的右线：右线=silk→ENIG；左线无邻接→base=OSP。"""
         H = W = 100
         g = np.zeros((H, W), np.float32)
         s = np.zeros((H, W), np.float32)
-        g[10:30, 10:12] = 1.0
-        g[10:30, 13:15] = 1.0
-        s[10:30, 12:13] = 1.0
-        labels, rep = finish_zones.assign(g, s, np.zeros_like(g), np.zeros_like(g), 10.0)
+        g[10:30, 10:12] = 1.0      # 左线：2px 宽
+        g[10:30, 14:16] = 1.0      # 右线：2px 宽，离丝印更近
+        s[10:30, 13:14] = 1.0      # 丝印：1px，到左线 2px，到右线 1px
+        labels, rep = finish_zones.assign(g, s, np.zeros_like(g), np.zeros_like(g), 10.0, base="osp")
         stats = {c["index"]: c for c in rep["componentStats"]}
-        roles = sorted(c["role"] for c in stats.values())
-        self.assertEqual(roles, ["base", "silk"], "丝印只计给更近的右线；左线无可计邻接层 → base")
-        self.assertEqual(labels[20, 10], finish_zones.FINISH_IDS.index("enig"))
-        self.assertEqual(labels[20, 14], finish_zones.FINISH_IDS.index("enig"))
-        # 固定阈值字段也进了 componentStats，便于诊断
+        # ndi.label 行优先：index 1 = 先遇到的左线（top-left），index 2 = 右线
+        self.assertEqual(stats[1]["role"], "base", "左线离丝印更远（2px）→ 没有丝印计入 → base")
+        self.assertEqual(stats[1]["finish"], "osp")
+        self.assertEqual(stats[2]["role"], "silk", "右线离丝印更近（1px）→ silk")
+        self.assertEqual(stats[2]["finish"], "enig")
+        self.assertEqual(labels[20, 10], finish_zones.FINISH_IDS.index("osp"), "左线最终工艺 = base=osp")
+        self.assertEqual(labels[20, 11], finish_zones.FINISH_IDS.index("osp"))
+        self.assertEqual(labels[20, 14], finish_zones.FINISH_IDS.index("enig"), "右线最终工艺 = silk→enig")
+        self.assertEqual(labels[20, 15], finish_zones.FINISH_IDS.index("enig"))
+        used = {z["finish"] for z in rep["zones"]}
+        self.assertEqual(used, {"enig", "osp"})
         for c in stats.values():
             for k in ("thickMm", "fill", "wideShare"):
                 self.assertIn(k, c)
+
+    # ── Round 3 采纳项：发布状态机 / 单候选等价 / 清理失败警告 ──
+    def test_27_publish_state_machine_matrix(self):
+        """直接给 _publish_group 做故障矩阵：状态、失败目标名、字节/存在性、临时文件清理。"""
+        from finish_render import _publish_group, _PublishError
+        real_replace = os.replace
+
+        def run_ok():
+            pass
+        # (a) 空目录，替换第 2 个目标失败 → rolled_back；先前新建的目标被删除；报错目标是 b.png 不是 a.png
+        oa = self.tmp / "pubA"; oa.mkdir()
+        def flakyB(src, dst):
+            if os.path.basename(dst) == "b.png":
+                raise PermissionError("injected b")
+            return real_replace(src, dst)
+        with mock.patch.object(finish_render.os, "replace", side_effect=flakyB):
+            with self.assertRaises(_PublishError) as cm:
+                _publish_group(str(oa), [("a.png", b"A"), ("b.png", b"B")], {"ok": True}, "finish.json")
+        self.assertEqual(cm.exception.state, "rolled_back")
+        self.assertTrue(cm.exception.rolled_back)
+        self.assertIn("b.png", str(cm.exception))
+        self.assertNotIn("a.png 失败", str(cm.exception))
+        self.assertEqual(sorted(x.name for x in oa.iterdir()), [], "空目录回滚后不应留下任何文件")
+
+        # (b) 旧结果存在，回执（最后一项）替换失败 → rolled_back；全部旧字节恢复；报错目标 finish.json
+        ob = self.tmp / "pubB"; ob.mkdir()
+        (ob / "a.png").write_bytes(b"oldA"); (ob / "b.png").write_bytes(b"oldB"); (ob / "finish.json").write_bytes(b"oldF")
+        def flakyC(src, dst):
+            if os.path.basename(dst) == "finish.json" and os.path.basename(src).startswith(".finish_tmp_"):
+                raise PermissionError("injected receipt")
+            return real_replace(src, dst)
+        with mock.patch.object(finish_render.os, "replace", side_effect=flakyC):
+            with self.assertRaises(_PublishError) as cm:
+                _publish_group(str(ob), [("a.png", b"newA"), ("b.png", b"newB")], {"ok": True}, "finish.json")
+        self.assertEqual(cm.exception.state, "rolled_back")
+        self.assertIn("finish.json", str(cm.exception))
+        self.assertEqual((ob / "a.png").read_bytes(), b"oldA")
+        self.assertEqual((ob / "b.png").read_bytes(), b"oldB")
+        self.assertEqual((ob / "finish.json").read_bytes(), b"oldF")
+        self.assertEqual(sorted(x.name for x in ob.iterdir()), ["a.png", "b.png", "finish.json"])
+
+        # (c) 快照读取失败（目标 b.png 是目录）→ snapshot_failed；未做任何替换、未创建临时文件
+        oc = self.tmp / "pubC"; oc.mkdir()
+        (oc / "b.png").mkdir()
+        with mock.patch.object(finish_render.os, "replace", side_effect=real_replace) as sp:
+            with self.assertRaises(_PublishError) as cm:
+                _publish_group(str(oc), [("a.png", b"A"), ("b.png", b"B")], {"ok": True}, "finish.json")
+        self.assertEqual(cm.exception.state, "snapshot_failed")
+        self.assertEqual(sp.call_count, 0, "快照失败时不应发生任何 os.replace")
+        self.assertEqual([x.name for x in oc.iterdir()], ["b.png"], "只保留原有目录，不新建 a.png/finish.json/临时文件")
+
+        # (d) 替换 b.png 失败、回滚 a.png 也失败 → rollback_failed；报错目标 b.png 且列出回滚失败项 a.png；目录可能混杂
+        od = self.tmp / "pubD"; od.mkdir()
+        (od / "a.png").write_bytes(b"oldA"); (od / "b.png").write_bytes(b"oldB"); (od / "finish.json").write_bytes(b"oldF")
+        counts = {"a": 0}
+        def flakyD(src, dst):
+            base = os.path.basename(dst)
+            if base == "b.png":
+                raise PermissionError("injected b")
+            if base == "a.png":
+                counts["a"] += 1
+                if counts["a"] >= 2:  # 第 1 次是正常发布，第 2 次是回滚
+                    raise PermissionError("injected rollback a")
+            return real_replace(src, dst)
+        with mock.patch.object(finish_render.os, "replace", side_effect=flakyD):
+            with self.assertRaises(_PublishError) as cm:
+                _publish_group(str(od), [("a.png", b"newA"), ("b.png", b"newB")], {"ok": True}, "finish.json")
+        self.assertEqual(cm.exception.state, "rollback_failed")
+        self.assertFalse(cm.exception.rolled_back)
+        msg = str(cm.exception)
+        self.assertIn("替换 b.png 失败", msg)
+        self.assertIn("回滚失败", msg)
+        self.assertIn("a.png", msg)
+        self.assertIn("可能新旧混杂", msg)
+        self.assertEqual((od / "a.png").read_bytes(), b"newA", "回滚失败的 a.png 停在新内容（所以必须报可能混杂）")
+        self.assertEqual((od / "b.png").read_bytes(), b"oldB")
+        self.assertEqual((od / "finish.json").read_bytes(), b"oldF")
+        self.assertEqual(sorted(x.name for x in od.iterdir()), ["a.png", "b.png", "finish.json"], "临时文件已清理")
+
+        # (e) 写临时文件失败（回执对象不可 JSON 序列化）→ tmp_failed；未做任何替换；旧字节不变、无临时文件
+        oe = self.tmp / "pubE"; oe.mkdir()
+        (oe / "a.png").write_bytes(b"oldA"); (oe / "b.png").write_bytes(b"oldB"); (oe / "finish.json").write_bytes(b"oldF")
+        with mock.patch.object(finish_render.os, "replace", side_effect=real_replace) as sp:
+            with self.assertRaises(_PublishError) as cm:
+                _publish_group(str(oe), [("a.png", b"newA"), ("b.png", b"newB")], {"bad": object()}, "finish.json")
+        self.assertEqual(cm.exception.state, "tmp_failed")
+        self.assertEqual(sp.call_count, 0)
+        self.assertEqual((oe / "a.png").read_bytes(), b"oldA")
+        self.assertEqual((oe / "finish.json").read_bytes(), b"oldF")
+        self.assertEqual(sorted(x.name for x in oe.iterdir()), ["a.png", "b.png", "finish.json"])
+
+    def test_28_single_candidate_reuses_fields_and_equals_solid(self):
+        """F==1（solid + zones 全覆成同一种工艺）与无 zones 的 solid 用同一 rng 种子：高度场/法线/着色应完全一致。"""
+        d = mini_design(rect(1, 1, 19, 9))
+        S = 10.0
+        W, H = 240, 140
+        def tp(x, y):
+            return ((x + 2.0) * S, (10.0 - y + 2.0) * S)
+        r_solid = finish_render.render_side(d, "front", W, H, S, tp, "tin", "#2c4e8a",
+                                            np.random.default_rng(7), scheme="solid", report={})
+        zones = [{"finish": "tin", "name": "all", "coordinateSystem": "design",
+                  "polygons": [rect(-1, -1, 21, 11)]}]
+        r_one = finish_render.render_side(d, "front", W, H, S, tp, "tin", "#2c4e8a",
+                                          np.random.default_rng(7), scheme="solid", zones=zones, report={})
+        np.testing.assert_allclose(r_one, r_solid, rtol=0, atol=1e-6,
+                                   err_msg="单候选混合路径应复用/等价于 solid 的高度场与着色")
+
+    def test_29_cleanup_failure_is_warned_not_silent(self):
+        """mixed → solid 时旧 zones.json 删除失败：新结果仍提交（rc 0），但 stderr 明确警告，旧文件仍在，回执不引用它。"""
+        import contextlib, io as _io
+        out = self.tmp / "cleanwarn"
+        self.assertEqual(self._mixed(out).returncode, 0)
+        ns = argparse.Namespace(design=str(FIXTURE), out_dir=str(out), finish="hasl", finish_scheme="solid",
+                                finish_policy="hypothetical", zones_file=None, mask_color=None, seed=None,
+                                ppmm=14.0, render_ppmm=14.0, quiet=True)
+        real_unlink = os.unlink
+        def flaky_unlink(p, *a, **k):
+            if os.path.basename(str(p)) == "zones.json":
+                raise PermissionError("injected unlink failure")
+            return real_unlink(p, *a, **k)
+        err = _io.StringIO()
+        with mock.patch.object(finish_render.os, "unlink", side_effect=flaky_unlink):
+            with contextlib.redirect_stderr(err):
+                rc = finish_render.run_render(ns)
+        self.assertEqual(rc, 0, "新结果已提交，清理旧派生物属于 best-effort")
+        text = err.getvalue()
+        self.assertIn("清理失败", text)
+        self.assertIn("zones.json", text)
+        self.assertIn("finish.json 是唯一有效凭据", text)
+        rec = json.loads((out / "finish.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["finishesUsed"], ["hasl"])
+        self.assertNotIn("zonesJson", rec["outputs"])
+        self.assertTrue((out / "zones.json").exists(), "注入的 unlink 失败使旧 zones.json 仍在（目录卫生问题）")
+        self.assertFalse((out / "preview_zones.png").exists(), "其他旧派生物仍被清掉")
 
 
 if __name__ == "__main__":

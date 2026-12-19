@@ -246,7 +246,9 @@ def assign(gold, silk, copper, pale, S, base="enig", tab=None, tp=None, rules=No
         "goldComponents": int(n),
         "mainComponent": ({"index": int(main[0]), "areaMm2": round(main[1], 3), "finish": main[4]} if main else None),
         "zones": zones,
-        # 逐块原始指标（未舍入值见 thickMm/fill/wideShare 的展示精度）：用于诊断「为什么这块是这个角色」
+        # 逐块展示指标（thickMm/fill/wideShare 保留 3 位小数，仅作诊断；角色判定用的是未舍入的原始值）。
+        # 注意：这是**自动分配阶段**的决策（受显式覆盖前的自动标签/角色决定）；被 --zones-file 改写后的最终归属见
+        # _effective_report 按最终标签重算的 zones；覆盖时本字段只保留在报告的 automatic 里。
         "componentStats": comp_diag,
     })
     return (labels, report, role_map) if return_roles else (labels, report)

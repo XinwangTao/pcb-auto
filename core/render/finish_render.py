@@ -53,7 +53,7 @@ import tempfile
 import time
 from pathlib import Path
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 RENDERER = "finish_render.py"
 DEFAULT_MASK = "#2C4E8A"
 BG_SRGB = (247, 246, 242)
@@ -699,6 +699,9 @@ def _effective_report(labels, role_map, S, auto_rep, zones, visible_mask=None):
         rep["totalAreaMm2"] = round(total / (S * S), 3)
         rep["zones"] = rows
         rep["overridden"] = bool(zones)
+        # componentStats 是自动阶段的逐块诊断：未被显式覆盖时留在顶层；有覆盖时只放进 automatic（不再代表最终归属）
+        if not zones and "componentStats" in auto_rep:
+            rep["componentStats"] = auto_rep["componentStats"]
         # 主轮廓的最终归属：按角色图里的 main 像素统计（显式覆盖可能把它切给多种工艺）
         mc = auto_rep.get("mainComponent")
         if mc and zones and role_map is not None and roles_mod is not None and hasattr(roles_mod, "_ROLE_INDEX"):
@@ -724,7 +727,8 @@ def _effective_report(labels, role_map, S, auto_rep, zones, visible_mask=None):
             rep["explicitZones"] = [{"finish": z["finish"], "name": z["name"],
                                      "coordinateSystem": z.get("coordinateSystem", "design")} for z in zones]
             rep["automatic"] = {"zones": auto_rep.get("zones", []), "mainComponent": auto_rep.get("mainComponent"),
-                                "totalAreaMm2": auto_rep.get("totalAreaMm2")}
+                                "totalAreaMm2": auto_rep.get("totalAreaMm2"),
+                                "componentStats": auto_rep.get("componentStats", [])}
     else:
         rep = {"policy": "explicit", "policyVersion": VERSION, "totalAreaMm2": round(total / (S * S), 3),
                "zones": rows, "overridden": True,
@@ -1115,27 +1119,31 @@ def _json_bytes(obj):
 
 
 class _PublishError(Exception):
-    """发布阶段失败：rolled_back=True 表示已把旧文件全部恢复；False 表示回滚也失败了（目录可能处于混杂状态）。"""
+    """发布阶段失败，区分四种状态：
+    state="snapshot_failed"  —— 读旧文件快照就失败了；未做任何替换，目标原有文件未被本函数改动。
+    state="tmp_failed"       —— 写临时文件失败；未做任何替换，已尝试清理临时文件。
+    state="rolled_back"      —— 替换中失败，已把已替换的目标按旧字节恢复（旧时不存在则删除），临时文件已清理。
+    state="rollback_failed"  —— 替换中失败且回滚也有失败项：目录可能新旧混杂，不能当成有效一组。
+    ``rolled_back`` 是旧属性（= state in ("snapshot_failed","tmp_failed","rolled_back")，即「没有留下本次新提交」）。
+    """
 
-    def __init__(self, msg, rolled_back, detail=""):
+    def __init__(self, msg, state):
         super().__init__(msg)
-        self.rolled_back = rolled_back
-        self.detail = detail
+        self.state = state
+        self.rolled_back = state in ("snapshot_failed", "tmp_failed", "rolled_back")
 
 
 def _publish_group(out_dir, items, commit_obj, commit_name):
     """整组发布：产物与回执先全部写到同目录临时文件，再逐个 os.replace，回执最后提交。
 
-    替换失败时**回滚**：发布前把每个目标文件的旧字节读进内存（不存在记 None）；替换中途失败就把已替换的文件
-    按旧字节恢复（旧时不存在的删除），并清理所有残留临时文件。回滚成功抛 _PublishError(rolled_back=True)，
-    回滚本身失败抛 rolled_back=False（调用方必须明确告知目录可能混杂，不能声称旧结果完好）。
-    仍不覆盖「替换阶段被强杀/断电」——那不会进入 except；文档 §11.7 写明该边界。
+    替换失败时**回滚旧字节**：发布前把每个目标文件的旧字节读进内存（不存在记 None）；替换中途失败就把已替换的
+    文件按旧字节恢复（旧时不存在的删除），并清理所有残留临时文件。只恢复**字节**，不恢复权限/mtime/硬链接身份。
+    ``os.replace`` 阶段被强杀/断电不会进入 except —— 文档 §11.7 写明该边界。
     """
     targets = [(os.path.join(out_dir, name), data) for name, data in items]
     cpath = os.path.join(out_dir, commit_name)
-    targets.append((cpath, None))  # 回执最后提交；内容单独序列化
+    targets.append((cpath, None))
 
-    # 旧文件快照（用于回滚）
     originals = {}
     for path, _d in targets:
         try:
@@ -1144,7 +1152,8 @@ def _publish_group(out_dir, items, commit_obj, commit_name):
         except FileNotFoundError:
             originals[path] = None
         except OSError as e:
-            raise _PublishError("读不到旧文件 %s，无法保证失败可回滚：%s" % (os.path.basename(path), e), True)
+            raise _PublishError("读不到旧文件 %s 的快照：%s。未做任何替换，目标原有文件未被本次改动。" % (os.path.basename(path), e),
+                                "snapshot_failed")
 
     tmp_paths = []  # (tmp, target)
     def cleanup_tmps():
@@ -1157,7 +1166,7 @@ def _publish_group(out_dir, items, commit_obj, commit_name):
     try:
         for path, data in targets[:-1]:
             fd, tmp = tempfile.mkstemp(prefix=".finish_tmp_", suffix=os.path.splitext(path)[1], dir=out_dir)
-            tmp_paths.append((tmp, path))  # 创建后立刻登记：写入中途失败也能被清理
+            tmp_paths.append((tmp, path))  # 创建后立刻登记
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
         fd, ctmp = tempfile.mkstemp(prefix=".finish_tmp_", suffix=".json", dir=out_dir)
@@ -1167,7 +1176,7 @@ def _publish_group(out_dir, items, commit_obj, commit_name):
             f.write("\n")
     except Exception as e:
         cleanup_tmps()
-        raise _PublishError("写临时文件失败：%s: %s" % (type(e).__name__, e), True)
+        raise _PublishError("写临时文件失败（%s: %s）。未做任何替换，已清理临时文件。" % (type(e).__name__, e), "tmp_failed")
 
     replaced = []
     try:
@@ -1175,20 +1184,21 @@ def _publish_group(out_dir, items, commit_obj, commit_name):
             os.replace(tmp, path)
             replaced.append(path)
     except Exception as e:
-        # 回滚已替换的目标
+        failed_target = os.path.basename(path)  # 先存下来：回滚循环会改写 path
+        failed_detail = "%s: %s" % (type(e).__name__, e)
         rollback_fail = []
-        for path in reversed(replaced):
+        for rb_target in reversed(replaced):  # 不再复用 path
             try:
-                old = originals.get(path)
+                old = originals.get(rb_target)
                 if old is None:
-                    if os.path.exists(path):
-                        os.unlink(path)
+                    if os.path.exists(rb_target):
+                        os.unlink(rb_target)
                 else:
-                    fd2, rtmp = tempfile.mkstemp(prefix=".finish_rb_", suffix=os.path.splitext(path)[1], dir=out_dir)
+                    fd2, rtmp = tempfile.mkstemp(prefix=".finish_rb_", suffix=os.path.splitext(rb_target)[1], dir=out_dir)
                     try:
                         with os.fdopen(fd2, "wb") as f:
                             f.write(old)
-                        os.replace(rtmp, path)
+                        os.replace(rtmp, rb_target)
                     except Exception:
                         try:
                             os.unlink(rtmp)
@@ -1196,12 +1206,13 @@ def _publish_group(out_dir, items, commit_obj, commit_name):
                             pass
                         raise
             except Exception as e2:
-                rollback_fail.append("%s: %s" % (os.path.basename(path), e2))
+                rollback_fail.append("%s（%s: %s）" % (os.path.basename(rb_target), type(e2).__name__, e2))
         cleanup_tmps()
         if rollback_fail:
-            raise _PublishError("替换 %s 失败（%s: %s），且回滚失败：%s —— 目录可能新旧混杂，请不要把本次目录结果当成有效的一组。"
-                                % (os.path.basename(path), type(e).__name__, e, "；".join(rollback_fail)), False)
-        raise _PublishError("替换 %s 失败（%s: %s）；已回滚到本组发布前的状态。" % (os.path.basename(path), type(e).__name__, e), True)
+            raise _PublishError("替换 %s 失败（%s），且回滚失败：%s —— 目录可能新旧混杂，请不要把本次目录结果当成有效的一组。"
+                                % (failed_target, failed_detail, "；".join(rollback_fail)), "rollback_failed")
+        raise _PublishError("替换 %s 失败（%s）；已按旧字节回滚（共恢复 %d 个已替换目标）并清理临时文件。"
+                            % (failed_target, failed_detail, len(replaced)), "rolled_back")
 
 
 RENDER_TARGETS = ("preview_front.png", "preview_back.png", "preview_real.png",
@@ -1348,6 +1359,7 @@ def run_render(a):
             "baseFinish": "flat", "effectiveFinish": "flat", "finishesUsed": ["flat"],
             "visibleFinishesUsed": ["flat"], "appearance": "flat", "watermark": None,
             "annotation": {"required": False, "applied": False},
+            "runId": (str(getattr(a, "run_id", "") or "") or None),
             "elapsedMs": int(round((time.time() - t0) * 1000)),
         }
         _write_json_atomic(receipt, os.path.join(out_dir, "finish.json"))
@@ -1507,6 +1519,8 @@ def run_render(a):
         "watermark": (annotation["text"] if mixed_preview else None),
         "annotation": annotation,
         "zones": report,
+        # runId 由调用方（charm）给的本轮随机 token，仅用于「这份回执是不是本轮写的」；不进种子、不影响画面
+        "runId": (str(getattr(a, "run_id", "") or "") or None),
         "legacy": False,
     }
     if zone_legend is not None:
@@ -1541,20 +1555,27 @@ def run_render(a):
     try:
         _publish_group(out_dir, items, receipt, "finish.json")
     except _PublishError as e:
-        if e.rolled_back:
-            return _die("发布失败（%s）。旧文件已回滚/清理了临时文件；若你看到此信息说明本次没有提交成功回执。" % e, 2)
-        return _die("发布失败且回滚失败：%s" % e, 2)
+        # e 的消息本身已写明状态（未替换 / 已按旧字节回滚 / 回滚失败可能混杂），原样带出
+        return _die("发布失败，本次没有提交成功回执：%s" % e, 2)
     except Exception as e:
         return _die("发布失败（%s: %s）。目录状态不确定，请不要把本次结果当作有效产物。" % (type(e).__name__, e), 2)
 
-    # 发布成功后清掉不属于本次结果的旧分区派生物（mixed → solid / flat 复用同目录时不混入旧文件）
+    # 发布成功后清掉不属于本次结果的旧分区派生物（mixed → solid / flat 复用同目录时不混入旧文件）。
+    # 这是 best-effort：新回执/新图已提交，清理失败不影响新回执自洽（collectOutputs 只认回执里哈希一致的文件），
+    # 但目录里仍可能留旧文件 → 必须可见地警告，不能静默成功。
     produced = {name for name, _data in items}
+    cleanup_errors = []
     for n in DERIVED_FILES:
         if n not in produced:
             try:
                 os.unlink(os.path.join(out_dir, n))
-            except OSError:
+            except FileNotFoundError:
                 pass
+            except OSError as e:
+                cleanup_errors.append("%s（%s）" % (n, e))
+    if cleanup_errors:
+        sys.stderr.write("[finish_render] 警告：新结果已提交（finish.json 是唯一有效凭据），但以下旧派生物清理失败、目录里仍可能残留旧文件：%s。"
+                         "请手动删除或忽略它们；它们不属于本次回执的 outputs。\n" % "；".join(cleanup_errors))
     if not a.quiet:
         extra = ("  scheme=%s policy=%s used=%s visible=%s feasibility=%s"
                  % (scheme, policy, ",".join(used_alloc), ",".join(used_vis), receipt["feasibility"])) if report else ""
@@ -1581,6 +1602,7 @@ def main(argv=None):
     ap.add_argument("--seed", default=None, help="额外确定性盐（可选）")
     ap.add_argument("--ppmm", type=float, default=PPMM, help="输出像素密度 px/mm（默认 14）")
     ap.add_argument("--render-ppmm", type=float, default=RENDER_PPMM, help="超采样渲染密度 px/mm（默认 28）")
+    ap.add_argument("--run-id", dest="run_id", default=None, help="调用方（charm）给的本轮随机 token，只写进回执用于核对「是不是本轮写的」；不进种子、不影响画面")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args(argv)
 

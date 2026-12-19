@@ -29,9 +29,9 @@
  * @module pcb-auto/charm
  */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
-  copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
@@ -1192,7 +1192,11 @@ function buildStagePlan(conf, charmDir) {
   if (conf.finishScheme && conf.finishScheme !== 'solid') renderArgv.push('--finish-scheme', conf.finishScheme)
   if (conf.zonesFile) renderArgv.push('--zones-file', conf.zonesFile)
   if (conf.finishPolicy) renderArgv.push('--finish-policy', conf.finishPolicy)
-  plan.push({ name: 'render', cmd: 'uv', argv: renderArgv, cwd: charmDir, timeoutMs: T.render })
+  // 本轮运行 token：写进回执 runId；之后 collectOutputs 只收 runId 对得上的回执（证明「本轮运行写的」）。
+  // 不进种子、不影响画面；每次 charm 调用/每次 plan 构建都生成新的。
+  const renderRunId = randomUUID()
+  renderArgv.push('--run-id', renderRunId)
+  plan.push({ name: 'render', cmd: 'uv', argv: renderArgv, cwd: charmDir, timeoutMs: T.render, runId: renderRunId })
 
   if (conf.fabcheck) {
     plan.push({
@@ -1355,33 +1359,56 @@ function adaptGerber(ctx, conf, compat) {
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/i
 
 /**
- * 读 out-dir 里本轮提交的 finish.json，并校验它与同目录 design.json 的绑定（inputSha256）。
- * 任何缺失/坏 JSON/类型不对/设计哈希对不上 → null（调用方据此拒收所有渲染派生产物）。
+ * 读 out-dir 的 finish.json，并校验它与同目录 design.json 的绑定（inputSha256）。
+ * 明确三态，不把「缺失」和「坏了/对不上」混成 null：
+ *   { state: 'missing' }                         —— 文件不存在（例如只跑到上游 design、没有 render）
+ *   { state: 'invalid', reason }                 —— 存在但坏 JSON / 结构不对 / 设计哈希对不上 / design.json 缺
+ *   { state: 'valid', receipt }                  —— 结构合法且绑定当前 design.json
+ * 注意：valid 只证明「这组文件与一份绑定当前 design 字节的回执自洽」，**不**证明它是本轮运行写的；
+ * 本轮身份由 runId（charm 生成、传给渲染器写进回执、收集时核对）建立。
  */
-function readFinishReceipt(outDir) {
+export function readFinishReceipt(outDir) {
+  const fp = join(outDir, 'finish.json')
+  if (!isFile(fp)) return { state: 'missing' }
+  let fin
   try {
-    const fin = JSON.parse(readFileSync(join(outDir, 'finish.json'), 'utf8'))
-    if (!fin || typeof fin !== 'object' || Array.isArray(fin)) return null
-    if (!fin.outputs || typeof fin.outputs !== 'object' || Array.isArray(fin.outputs)) return null
-    if (!SHA256_HEX_RE.test(String(fin.inputSha256 || ''))) return null
-    const designFile = join(outDir, 'design.json')
-    if (!isFile(designFile)) return null
+    fin = JSON.parse(readFileSync(fp, 'utf8'))
+  } catch (e) { return { state: 'invalid', reason: `finish.json 不是合法 JSON：${e.message}` } }
+  if (!fin || typeof fin !== 'object' || Array.isArray(fin)) return { state: 'invalid', reason: 'finish.json 顶层不是对象' }
+  if (!fin.outputs || typeof fin.outputs !== 'object' || Array.isArray(fin.outputs)) return { state: 'invalid', reason: 'finish.json.outputs 不是对象' }
+  if (!SHA256_HEX_RE.test(String(fin.inputSha256 || ''))) return { state: 'invalid', reason: 'finish.json.inputSha256 不是 64 位 hex' }
+  const designFile = join(outDir, 'design.json')
+  if (!isFile(designFile)) return { state: 'invalid', reason: '同目录缺 design.json，无法核对回执绑定' }
+  try {
     const designSha = createHash('sha256').update(readFileSync(designFile)).digest('hex')
-    if (designSha !== String(fin.inputSha256).toLowerCase()) return null
-    return fin
-  } catch { return null }
+    if (designSha !== String(fin.inputSha256).toLowerCase()) return { state: 'invalid', reason: 'design.json 的 sha256 与回执 inputSha256 不一致' }
+  } catch (e) { return { state: 'invalid', reason: `读 design.json 失败：${e.message}` } }
+  return { state: 'valid', receipt: fin }
 }
 
 /**
- * 只收「本轮 finish.json.outputs 明确列出、文件名/类型/64 位摘要格式都合法、且与磁盘字节哈希一致」的产物。
- * 主预览与派生产物走同一验证；没有 finish.json（例如上游没跑到 render）时主预览退回存在性检查。
+ * 收集 out-dir 的产物清单：存在的给绝对路径，没产出的给 null。
+ *
+ * 契约（v1.5 起，窄而明确）：
+ *  - 回执 valid：三张主预览（front/back/real）与分区派生产物（zones/zonesBack/zonesJson）**都**按回执条目校验：
+ *    条目必须是对象、file 必须等于约定文件名、sha256 必须是 64 位 hex 且与磁盘字节一致；缺条目/坏条目一律 null。
+ *  - 回执 invalid（坏 JSON/结构不对/设计哈希不符/缺 design）：主预览与派生产物**全部 null**（校验失败不放宽信任）。
+ *  - 回执 missing：默认也全部 null；仅当调用方显式传 `allowWithoutReceipt: true`（兼容旧 out-dir / 只跑上游的
+ *    调用方）时，主预览退回「存在即可」的 p(name)，派生产物仍为 null。
+ *  - `expectedRunId`：给出时要求回执 `runId` 与之相等，否则视为 invalid（用于证明「本轮运行写的」）。
+ *  - 其余文件（design/preprocess/report/eda/gerber 等）不由渲染回执管辖，仍按存在性给出。
  */
-export function collectOutputs(outDir) {
+export function collectOutputs(outDir, opts = {}) {
+  const { allowWithoutReceipt = false, expectedRunId = null } = opts || {}
   const p = (name) => {
     const f = join(outDir, name)
     return isFile(f) ? f : null
   }
-  const fin = readFinishReceipt(outDir)
+  const res = readFinishReceipt(outDir)
+  let fin = res.state === 'valid' ? res.receipt : null
+  if (fin && expectedRunId !== null && expectedRunId !== undefined) {
+    if (String(fin.runId || '') !== String(expectedRunId)) { fin = null; res.state = 'invalid'; res.reason = '回执 runId 与本轮 token 不一致（不是本轮写的）' }
+  }
   const verified = (name, key) => {
     const f = p(name)
     if (!f || !fin) return null
@@ -1394,7 +1421,11 @@ export function collectOutputs(outDir) {
       return actual === String(ent.sha256).toLowerCase() ? f : null
     } catch { return null }
   }
-  const main = (name, key) => (fin ? verified(name, key) : p(name))
+  const main = (name, key) => {
+    if (fin) return verified(name, key)
+    if (res.state === 'missing' && allowWithoutReceipt) return p(name)
+    return null
+  }
   return {
     // 预清洗产物：关掉 preprocess 时它不存在 ⇒ null（不是空串，见上面的注释）。
     preprocessedImage: p('preprocessed.png'),
@@ -1411,6 +1442,94 @@ export function collectOutputs(outDir) {
     edaPayload: p('eda_payload.json'),
     gerberZip: p('Gerber.zip'),
     manifest: p('board-manifest.json'),
+  }
+}
+
+/** 上游平涂三图的名字（与 finish_render.py 的 outputs 键一一对应）。 */
+const UPSTREAM_PREVIEWS = [['front', 'preview_front.png'], ['back', 'preview_back.png'], ['real', 'preview_real.png']]
+
+/**
+ * design 阶段开始前把 out-dir 里已有的这三张预览 + 旧来源清单移进隐藏备份目录。
+ * 这样 design 之后还留在根目录的三图只可能是本轮 design 写出的；旧图即便 mtime 很新也不会被当成本轮来源。
+ * 返回 { dir, moved: [{name, from, to}], failed: [name] }。
+ */
+export function isolateUpstreamPreviews(outDir) {
+  const dir = join(outDir, `.upstream_old_${process.pid}_${Date.now()}`)
+  const rec = { dir, moved: [], failed: [] }
+  try { unlinkSync(join(outDir, 'upstream_previews.json')) } catch { /* 本来就没有 */ }
+  for (const [, name] of UPSTREAM_PREVIEWS) {
+    const from = join(outDir, name)
+    if (!isFile(from)) continue
+    try {
+      mkdirSync(dir, { recursive: true })
+      const to = join(dir, name)
+      renameSync(from, to)
+      rec.moved.push({ name, from, to })
+    } catch { rec.failed.push(name) }
+  }
+  return rec
+}
+
+/** 把备份里根目录已不存在的文件移回去（design 失败/缺产物时恢复旧状态）；随后删空备份目录。 */
+export function restoreUpstreamPreviews(outDir, rec) {
+  if (!rec) return
+  for (const m of rec.moved) {
+    try {
+      if (!existsSync(m.from) && existsSync(m.to)) renameSync(m.to, m.from)
+    } catch { /* 恢复失败：保留备份目录里的副本，不删它 */ }
+  }
+  discardUpstreamBackup(rec)
+}
+
+/** 丢弃备份（design 成功后旧平涂三图已过时）；只删备份目录里登记过的文件，成功才删空目录。 */
+export function discardUpstreamBackup(rec) {
+  if (!rec) return
+  let left = 0
+  for (const m of rec.moved) {
+    try { if (existsSync(m.to)) unlinkSync(m.to) } catch { left++ }
+  }
+  if (!left) { try { rmdirSync(rec.dir) } catch { /* 空目录删不掉也无妨 */ } }
+}
+
+/**
+ * design 成功后写 upstream_previews.json（临时文件 + rename 原子替换），并丢弃旧图备份。
+ * 强来源的前提：调用方在 design 前用 isolateUpstreamPreviews 把旧三图移走了，所以这里根目录里存在
+ * 的三图只可能是本轮 design 写出的；mtime 只作 sanity（不早于本阶段开始）。
+ * 返回 { ok: true, manifest } 或 { ok: false, warning }（失败时撤掉旧清单，不写坏文件）。
+ */
+export function recordUpstreamManifest(outDir, designBackup, designStartedMs) {
+  const manifestPath = join(outDir, 'upstream_previews.json')
+  let tmpManifest = null
+  try {
+    if (designBackup && designBackup.failed.length) {
+      throw new Error(`旧 ${designBackup.failed.join('/')} 隔离失败（仍留在根目录），无法证明根目录三图都由本轮 design 写出`)
+    }
+    const shaOf = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
+    const previews = {}
+    for (const [key, fn] of UPSTREAM_PREVIEWS) {
+      const fp = join(outDir, fn)
+      if (!isFile(fp)) throw new Error(`design 阶段结束后缺 ${fn}（旧图已隔离，说明本轮 design 没有写出它）`)
+      if (statSync(fp).mtimeMs < designStartedMs - 2000) throw new Error(`${fn} 的修改时间早于本次 design 阶段`)
+      previews[key] = { file: fn, sha256: shaOf(fp) }
+    }
+    const manifest = {
+      schema: 'charm-upstream-previews/1',
+      designSha256: shaOf(join(outDir, 'design.json')),
+      previews,
+      writtenAt: new Date().toISOString(),
+      method: 'design-stage-isolated',   // 旧三图在 design 前被移走 → 这里的三图是本轮 design 写出的
+    }
+    tmpManifest = join(outDir, `.upstream_previews.${process.pid}.tmp`)
+    writeFileSync(tmpManifest, JSON.stringify(manifest, null, 2) + '\n')
+    renameSync(tmpManifest, manifestPath)
+    tmpManifest = null
+    return { ok: true, manifest }
+  } catch (e) {
+    try { unlinkSync(manifestPath) } catch { /* 已不存在 */ }
+    return { ok: false, warning: `上游平涂来源清单（upstream_previews.json）没能写出：${e.message}。之后 --finish flat 将无法证明保留的是上游平涂（会标 legacySource=unverified，校验不了旧清单）` }
+  } finally {
+    if (tmpManifest) { try { unlinkSync(tmpManifest) } catch { /* ignore */ } }
+    discardUpstreamBackup(designBackup)   // 旧平涂图已被本轮 design 取代
   }
 }
 
@@ -1689,24 +1808,30 @@ export async function charmOp(args = {}, opt = {}) {
   // 与 design 完全同形 —— 所以不需要第二套退出码语义。
   let preprocessReading = null
   let upstreamManifestWarning = null
+  let renderRunId = null
   for (const name of ['preprocess', 'design', 'export', 'gerber', 'render']) {
     const spec = plan.find((s) => s.name === name)
     if (!spec) continue
-    // design 重跑前先撤掉旧清单：本次 design 失败时不会留一份指向旧图的 provenance。
-    if (name === 'design') {
-      try { unlinkSync(join(conf.outDir, 'upstream_previews.json')) } catch { /* 本来就没有 */ }
-    }
     const designStartedMs = Date.now()
+    let designBackup = null
+    if (name === 'design') {
+      // 隔离：旧三图 + 旧清单先移进隐藏备份目录。之后根目录的三图只能来自本轮 design；
+      // design 失败/缺产物时再把旧图移回（见下面两个失败分支）。
+      designBackup = isolateUpstreamPreviews(conf.outDir)
+    }
     const { rec, r } = await execStage(ctx, spec)
     if (rec.exitCode !== 0) {
+      if (designBackup) restoreUpstreamPreviews(conf.outDir, designBackup)
       return { ...stageEnvelope(ctx, rec, r, charmDir), dir: conf.outDir }
     }
     const check = checkStageOutputs(name, conf.outDir)
     if (check.missing.length) {
+      if (designBackup) restoreUpstreamPreviews(conf.outDir, designBackup)
       return missingOutputsEnvelope(ctx, name, conf.outDir, check)
     }
     // 读数只在前一步成功、产物已验之后才取：失败路径的理由在 stderr，不在这些旁注里。
     if (name === 'preprocess') preprocessReading = parsePreprocessReadout(r.out)
+    if (name === 'render' && spec.runId) renderRunId = spec.runId
     if (name === 'design') {
       /*
        * 上游平涂三图此刻刚由 design 阶段写出，还没有被 render 的拟真渲染覆盖。
@@ -1717,32 +1842,8 @@ export async function charmOp(args = {}, opt = {}) {
        * （否则可能是上一轮遗留的旧图，不给它背书）。任何一步失败：撤掉旧清单并记一条 warning，
        * 让 flat 走 legacySource=unverified / 或明确失败，而不是让旧清单冒充本轮来源。
        */
-      const manifestPath = join(conf.outDir, 'upstream_previews.json')
-      let tmpManifest = null
-      try {
-        const shaOf = (f) => createHash('sha256').update(readFileSync(f)).digest('hex')
-        const previews = {}
-        for (const [key, fn] of [['front', 'preview_front.png'], ['back', 'preview_back.png'], ['real', 'preview_real.png']]) {
-          const fp = join(conf.outDir, fn)
-          if (!isFile(fp)) throw new Error(`design 阶段结束后缺 ${fn}`)
-          if (statSync(fp).mtimeMs < designStartedMs - 2000) throw new Error(`${fn} 的修改时间早于本次 design 阶段，可能是上一轮遗留文件`)
-          previews[key] = { file: fn, sha256: shaOf(fp) }
-        }
-        tmpManifest = join(conf.outDir, `.upstream_previews.${process.pid}.tmp`)
-        writeFileSync(tmpManifest, JSON.stringify({
-          schema: 'charm-upstream-previews/1',
-          designSha256: shaOf(join(conf.outDir, 'design.json')),
-          previews,
-          writtenAt: new Date().toISOString(),
-        }, null, 2) + '\n')
-        renameSync(tmpManifest, manifestPath)
-        tmpManifest = null
-      } catch (e) {
-        upstreamManifestWarning = `上游平涂来源清单（upstream_previews.json）没能写出：${e.message}。之后 --finish flat 将无法证明保留的是上游平涂（会标 legacySource=unverified，校验不了旧清单）`
-        try { unlinkSync(manifestPath) } catch { /* 已不存在 */ }
-      } finally {
-        if (tmpManifest) { try { unlinkSync(tmpManifest) } catch { /* ignore */ } }
-      }
+      const dm = recordUpstreamManifest(conf.outDir, designBackup, designStartedMs)
+      if (!dm.ok) upstreamManifestWarning = dm.warning
     }
   }
 
@@ -1858,7 +1959,8 @@ export async function charmOp(args = {}, opt = {}) {
     }
   }
 
-  const outputs = collectOutputs(conf.outDir)
+  // 本轮 token：render 阶段确实以这个 runId 调了渲染器；回执里 runId 对不上（或缺失）→ 主预览/派生产物全部 null
+  const outputs = collectOutputs(conf.outDir, { expectedRunId: renderRunId })
   const at = now()
   const sha = (() => {
     try { return createHash('sha256').update(readFileSync(conf.imagePath)).digest('hex') } catch { return '' }
